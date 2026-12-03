@@ -195,12 +195,31 @@ namespace Sem
         }
 
         /// <summary>Yeni sürüm: hizmet tarafından ProgramData\Sem\guncelle\Sem.exe /guncelle olarak başlatılır.</summary>
+        /// <summary>Durdurulan hizmetin süreci gerçekten kapanana kadar bekler (15 sn), kapanmazsa kapatır;
+        /// yoksa yeni hizmet bağlantı noktasını açamaz ve bilgisayar panelde kapalı görünür.</summary>
+        static void EskiSureciBekle()
+        {
+            var ben = System.Diagnostics.Process.GetCurrentProcess();
+            for (int i = 0; i < 30; i++)
+            {
+                var eski = System.Diagnostics.Process.GetProcessesByName("Sem").Where(p =>
+                {
+                    try { return p.Id != ben.Id && p.SessionId == ben.SessionId && string.Equals(p.MainModule.FileName, AjanAyar.KurulumExe, StringComparison.OrdinalIgnoreCase); }
+                    catch { return false; }
+                }).ToList();
+                if (eski.Count == 0) return;
+                if (i == 29) foreach (var p in eski) try { p.Kill(); p.WaitForExit(5000); Gunluk.Yaz("Güncelleme: kapanmayan eski hizmet süreci kapatıldı"); } catch { }
+                else Thread.Sleep(500);
+            }
+        }
+
         public static int KendiniGuncelle()
         {
             try
             {
                 Thread.Sleep(2000);
                 HizmetiDurdur();
+                EskiSureciBekle();
                 DefenderIstisnasi();
                 PaylasimPortlari(true);
                 ExeKopyala();

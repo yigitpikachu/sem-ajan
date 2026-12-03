@@ -910,9 +910,17 @@ namespace Sem.Yonetici
                     var acKap = ayarlar; var plan = AcKapPlani(acKap, kopya);
                     Parallel.ForEach(kopya, new ParallelOptions { MaxDegreeOfParallelism = 16 }, p =>
                     {
+                        Mesaj d;
+                        try { d = Baglanti.Gonder(p.Ip, new Mesaj("DURUM"), 3000); }
+                        catch (Exception e)
+                        {
+                            p.Acik = false;
+                            p.Hata = e.Message.StartsWith("Şifre") ? e.Message : "";
+                            return;
+                        }
+                        // Bilgisayar cevap verdi: sonraki işlerden biri hata verse de "açık" görünür, hata günlüğe yazılır
                         try
                         {
-                            var d = Baglanti.Gonder(p.Ip, new Mesaj("DURUM"), 3000);
                             bool ilk = p.SonDurum == null;
                             p.SonDurum = d; p.Acik = true; p.Hata = ""; p.SonGorulme = DateTime.Now;
                             if (d["mac"] != "") p.Mac = d["mac"];
@@ -977,11 +985,7 @@ namespace Sem.Yonetici
                                 p.SonSaglik = sg;
                             }
                         }
-                        catch (Exception e)
-                        {
-                            p.Acik = false;
-                            p.Hata = e.Message.StartsWith("Şifre") ? e.Message : "";
-                        }
+                        catch (Exception e) { PanelKaydi("durum işleme (" + p.Ad + "): " + e.GetType().Name + ": " + e.Message + " @ " + (e.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim()); }
                     });
                     lock (pcKilit) Depo.ListeYaz(pcler);
                     SabahPlaniTazele(kopya);

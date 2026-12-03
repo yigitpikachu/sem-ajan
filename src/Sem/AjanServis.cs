@@ -450,19 +450,49 @@ namespace Sem.Ajan
         // ---------------------------------------------------------------- Komutlar (TCP)
         void TcpDongu()
         {
+            int mesgul = 0;
             while (calisiyor)
             {
                 try
                 {
                     tcp = new TcpListener(IPAddress.Any, Sabitler.TcpPort);
                     tcp.Start();
+                    if (mesgul > 0) Gunluk.Yaz("TCP: bağlantı noktası açıldı");
+                    mesgul = 0;
                     while (calisiyor)
                     {
                         var c = tcp.AcceptTcpClient();
                         new Thread(() => Karsila(c)) { IsBackground = true }.Start();
                     }
                 }
+                catch (SocketException e) when (e.SocketErrorCode == SocketError.AddressAlreadyInUse && calisiyor)
+                {
+                    // Güncellemeden sonra eski hizmet süreci kapanamayıp bağlantı noktasını tutuyorsa panel bilgisayarı
+                    // kapalı görür. 10 saniye beklenir, hâlâ meşgulse eski Sem hizmet süreci kapatılır.
+                    if (mesgul == 0) Gunluk.Yaz("TCP: bağlantı noktası meşgul, eski süreç bekleniyor");
+                    if (++mesgul == 4) EskiHizmetleriKapat();
+                    Thread.Sleep(3000);
+                }
                 catch (Exception e) { if (calisiyor) { Gunluk.Yaz("TCP: " + e.Message); Thread.Sleep(3000); } }
+            }
+        }
+
+        static void EskiHizmetleriKapat()
+        {
+            var ben = Process.GetCurrentProcess();
+            foreach (var p in Process.GetProcessesByName("Sem"))
+            {
+                try
+                {
+                    // Hizmetler 0. oturumda çalışır; ekran ve panel kullanıcının oturumundadır, onlara dokunulmaz
+                    if (p.Id == ben.Id || p.SessionId != ben.SessionId) continue;
+                    // Güncelleyici (ProgramData\Sem\guncelle\Sem.exe) ayrı yoldan çalışır; yalnız aynı dosyadan çalışan eski hizmet
+                    string yol; try { yol = p.MainModule.FileName; } catch { continue; }
+                    if (!string.Equals(yol, ben.MainModule.FileName, StringComparison.OrdinalIgnoreCase)) continue;
+                    p.Kill(); p.WaitForExit(5000);
+                    Gunluk.Yaz("TCP: bağlantı noktasını tutan eski Sem süreci kapatıldı (" + p.Id + ")");
+                }
+                catch (Exception e) { Gunluk.Yaz("TCP: eski süreç kapatılamadı: " + e.Message); }
             }
         }
 
