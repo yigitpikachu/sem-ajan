@@ -195,6 +195,54 @@ namespace Sem.Ortak
     }
 
     /// <summary>Ağdaki Sem bilgisayarları (UDP keşif cevabı).</summary>
+    /// <summary>
+    /// Yerel ağ bağdaştırıcıları: Tailscale, VPN, sanal makine bağdaştırıcıları ve 169.254 (adres alamamış)
+    /// adresleri yok sayılır; yoksa bilgisayar listeye yanlış adresle düşer, telefonlar görünmez.
+    /// </summary>
+    public static class AgArayuz
+    {
+        static readonly string[] SanalAd = { "tailscale", "vpn", "virtual", "hyper-v", "vmware", "virtualbox", "wireguard", "zerotier", "hamachi", "tap-", "tun", "bluetooth", "wi-fi direct", "loopback", "npcap", "teredo", "isatap" };
+
+        public static bool Sanal(NetworkInterface ni)
+        {
+            if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) return true;
+            var ad = ((ni.Description ?? "") + " " + (ni.Name ?? "")).ToLowerInvariant();
+            return SanalAd.Any(x => ad.Contains(x));
+        }
+
+        /// <summary>Okul ağında kullanılabilecek IPv4 mü (169.254 ve 100.64/10 Tailscale aralığı değil).</summary>
+        public static bool UygunIp(IPAddress ip)
+        {
+            if (ip == null || ip.AddressFamily != AddressFamily.InterNetwork) return false;
+            var b = ip.GetAddressBytes();
+            if (b[0] == 169 && b[1] == 254) return false;
+            if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return false;
+            if (b[0] == 127) return false;
+            return true;
+        }
+
+        public static bool UygunIp(string ip) { IPAddress a; return IPAddress.TryParse(ip ?? "", out a) && UygunIp(a); }
+
+        /// <summary>Açık, gerçek ağ bağdaştırıcıları ve IPv4 adresleri. Hiç yoksa (yalnız sanal varsa) hepsi.</summary>
+        public static List<(NetworkInterface ni, UnicastIPAddressInformation adres)> Adresler()
+        {
+            var tum = new List<(NetworkInterface, UnicastIPAddressInformation, bool)>();
+            try
+            {
+                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                    foreach (var u in ni.GetIPProperties().UnicastAddresses)
+                        if (u.Address.AddressFamily == AddressFamily.InterNetwork)
+                            tum.Add((ni, u, !Sanal(ni) && UygunIp(u.Address)));
+                }
+            }
+            catch { }
+            var iyi = tum.Where(x => x.Item3).Select(x => (x.Item1, x.Item2)).ToList();
+            return iyi.Count > 0 ? iyi : tum.Select(x => (x.Item1, x.Item2)).ToList();
+        }
+    }
+
     public class KesifSonucu
     {
         public string Ip = "", Ad = "", Surum = "", Isim = "", Grup = "", Simge = "", GrupAd = "";
@@ -225,6 +273,9 @@ namespace Sem.Ortak
                         if (p.Length < 2 || p[0] != Sabitler.KesifCevap) continue;
                         var ip = uzak.Address.IsIPv4MappedToIPv6 ? uzak.Address.MapToIPv4() : uzak.Address;
                         Func<int, string> a = i => p.Length > i ? p[i] : "";
+                        // Aynı bilgisayar hem gerçek ağdan hem sanal bağdaştırıcıdan (Tailscale vb.) cevap verebilir: gerçek adres kalır
+                        if (!AgArayuz.UygunIp(ip) && sonuc.Values.Any(x => x.Ad == a(1))) continue;
+                        if (AgArayuz.UygunIp(ip)) foreach (var k in sonuc.Where(x => x.Value.Ad == a(1) && !AgArayuz.UygunIp(x.Key)).Select(x => x.Key).ToList()) sonuc.Remove(k);
                         sonuc[ip.ToString()] = new KesifSonucu { Ip = ip.ToString(), Ad = a(1), Surum = a(2), Isim = a(3), Grup = a(4), Yonetici = a(5) == "1", Simge = a(6), GrupAd = a(7) };
                     }
                     catch (SocketException) { break; }
@@ -258,17 +309,13 @@ namespace Sem.Ortak
         public static IEnumerable<IPAddress> YayinAdresleri()
         {
             var l = new List<IPAddress> { IPAddress.Broadcast };
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            foreach (var (ni, u) in AgArayuz.Adresler())
             {
-                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                foreach (var u in ni.GetIPProperties().UnicastAddresses)
-                {
-                    if (u.Address.AddressFamily != AddressFamily.InterNetwork || u.IPv4Mask == null) continue;
-                    var ip = u.Address.GetAddressBytes(); var mk = u.IPv4Mask.GetAddressBytes();
-                    var b = new byte[4];
-                    for (int i = 0; i < 4; i++) b[i] = (byte)(ip[i] | ~mk[i]);
-                    l.Add(new IPAddress(b));
-                }
+                if (u.IPv4Mask == null) continue;
+                var ip = u.Address.GetAddressBytes(); var mk = u.IPv4Mask.GetAddressBytes();
+                var b = new byte[4];
+                for (int i = 0; i < 4; i++) b[i] = (byte)(ip[i] | ~mk[i]);
+                l.Add(new IPAddress(b));
             }
             return l.Distinct();
         }

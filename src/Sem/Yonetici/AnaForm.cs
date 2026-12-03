@@ -900,7 +900,8 @@ namespace Sem.Yonetici
                         {
                             var p = pcler.FirstOrDefault(x => x.Ad.Equals(kv.Value, StringComparison.OrdinalIgnoreCase));
                             if (p == null) { p = new Pc { Ad = kv.Value }; pcler.Add(p); }
-                            p.Ip = kv.Key;
+                            // Sanal bağdaştırıcı adresi (169.254, Tailscale) kayıtlı gerçek adresin üstüne yazılmaz
+                            if (AgArayuz.UygunIp(kv.Key) || !AgArayuz.UygunIp(p.Ip)) p.Ip = kv.Key;
                         }
                         if (!pcler.Any(x => x.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)))
                             pcler.Add(new Pc { Ad = Environment.MachineName, Ip = "127.0.0.1" });

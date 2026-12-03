@@ -503,11 +503,11 @@ namespace Sem.Ajan
         /// <summary>Bu bilgisayarın ağ geçidi olan IPv4 adresi, MAC'i ve /24 öneki.</summary>
         static (string ip, string mac, string onek) Yerel()
         {
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback))
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && !AgArayuz.Sanal(n)))
             {
                 var ipp = ni.GetIPProperties();
                 if (!ipp.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))) continue;
-                var u = ipp.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
+                var u = ipp.UnicastAddresses.FirstOrDefault(a => AgArayuz.UygunIp(a.Address));
                 if (u == null) continue;
                 var b = u.Address.GetAddressBytes();
                 return (u.Address.ToString(), string.Join("-", ni.GetPhysicalAddress().GetAddressBytes().Select(x => x.ToString("X2"))), b[0] + "." + b[1] + "." + b[2] + ".");

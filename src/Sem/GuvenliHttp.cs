@@ -7,8 +7,16 @@ using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using Org.BouncyCastle.Asn1.X509;
+using Org.BouncyCastle.Crypto;
+using Org.BouncyCastle.Crypto.Generators;
+using Org.BouncyCastle.Crypto.Operators;
+using Org.BouncyCastle.Math;
+using Org.BouncyCastle.Pkcs;
 using Org.BouncyCastle.Security;
+using Org.BouncyCastle.X509;
 using Org.BouncyCastle.Tls;
+using Org.BouncyCastle.Tls.Crypto;
 using Org.BouncyCastle.Tls.Crypto.Impl.BC;
 
 namespace Sem
@@ -22,17 +30,86 @@ namespace Sem
 
     public static class GuvenliHttp
     {
+        // ---------------------------------------------------------------- Kimlik sertifikası
+        // Yeni LocalSend sürümleri şifreli bağlantıda karşı tarafın da sertifika göstermesini istiyor (certificate_required).
+        // Bilgisayara bir kez kendi imzalı sertifika üretilir ve saklanır; LocalSend kimliği (fingerprint) onun SHA-256 özetidir.
+        static readonly object kilit = new object();
+        static X509Certificate sertifika;
+        static AsymmetricKeyParameter anahtar;
+        static string parmak;
+
+        /// <summary>LocalSend kimliği: sertifikanın SHA-256 özeti (büyük harf onaltılık). Üretilemezse null.</summary>
+        public static string Parmakizi(string klasor)
+        {
+            lock (kilit)
+            {
+                if (parmak != null) return parmak;
+                try { KimlikYukle(Path.Combine(klasor, "ls_kimlik.txt")); }
+                catch (Exception e) { Sem.Ajan.Gunluk.Yaz("LocalSend kimliği: " + e.Message); return null; }
+                return parmak;
+            }
+        }
+
+        static void KimlikYukle(string dosya)
+        {
+            if (File.Exists(dosya))
+            {
+                try
+                {
+                    var l = File.ReadAllLines(dosya);
+                    sertifika = new X509CertificateParser().ReadCertificate(Convert.FromBase64String(l[0]));
+                    anahtar = PrivateKeyFactory.CreateKey(Convert.FromBase64String(l[1]));
+                }
+                catch { sertifika = null; }
+            }
+            if (sertifika == null)
+            {
+                var g = new RsaKeyPairGenerator(); g.Init(new KeyGenerationParameters(new SecureRandom(), 2048));
+                var cift = g.GenerateKeyPair();
+                var ad = new X509Name("CN=Sem");
+                var u = new X509V3CertificateGenerator();
+                u.SetSerialNumber(BigInteger.ProbablePrime(120, new Random()));
+                u.SetIssuerDN(ad); u.SetSubjectDN(ad);
+                u.SetNotBefore(DateTime.UtcNow.AddDays(-1)); u.SetNotAfter(DateTime.UtcNow.AddYears(20));
+                u.SetPublicKey(cift.Public);
+                sertifika = u.Generate(new Asn1SignatureFactory("SHA256WITHRSA", cift.Private));
+                anahtar = cift.Private;
+                Directory.CreateDirectory(Path.GetDirectoryName(dosya));
+                File.WriteAllLines(dosya, new[] { Convert.ToBase64String(sertifika.GetEncoded()), Convert.ToBase64String(PrivateKeyInfoFactory.CreatePrivateKeyInfo(anahtar).GetDerEncoded()) });
+            }
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                parmak = BitConverter.ToString(sha.ComputeHash(sertifika.GetEncoded())).Replace("-", "");
+        }
+
         class Istemci : DefaultTlsClient
         {
             public Istemci() : base(new BcTlsCrypto(new SecureRandom())) { }
             protected override ProtocolVersion[] GetSupportedVersions() => ProtocolVersion.TLSv13.DownTo(ProtocolVersion.TLSv12);
-            public override TlsAuthentication GetAuthentication() => new Dogrulama();
+            public override TlsAuthentication GetAuthentication() => new Dogrulama(m_context);
         }
 
         class Dogrulama : TlsAuthentication
         {
+            readonly TlsContext ctx;
+            public Dogrulama(TlsContext c) { ctx = c; }
             public void NotifyServerCertificate(TlsServerCertificate c) { }
-            public TlsCredentials GetClientCredentials(CertificateRequest r) => null;
+
+            public TlsCredentials GetClientCredentials(CertificateRequest r)
+            {
+                if (sertifika == null) return null;
+                var crypto = (BcTlsCrypto)ctx.Crypto;
+                var tc = new BcTlsCertificate(crypto, sertifika.GetEncoded());
+                bool tls13 = TlsUtilities.IsTlsV13(ctx);
+                var cert = tls13 ? new Certificate(r.GetCertificateRequestContext(), new[] { new CertificateEntry(tc, null) }) : new Certificate(new TlsCertificate[] { tc });
+                var istenen = r.SupportedSignatureAlgorithms;
+                var tercih = tls13
+                    ? new[] { SignatureAndHashAlgorithm.rsa_pss_rsae_sha256, SignatureAndHashAlgorithm.rsa_pss_rsae_sha384 }
+                    : new[] { new SignatureAndHashAlgorithm(HashAlgorithm.sha256, SignatureAlgorithm.rsa), SignatureAndHashAlgorithm.rsa_pss_rsae_sha256 };
+                SignatureAndHashAlgorithm secilen = null;
+                foreach (var t in tercih) if (istenen == null || istenen.Contains(t)) { secilen = t; break; }
+                if (secilen == null) secilen = tercih[0];
+                return new BcDefaultTlsCredentialedSigner(new TlsCryptoParameters(ctx), crypto, anahtar, cert, secilen);
+            }
         }
 
         /// <summary>

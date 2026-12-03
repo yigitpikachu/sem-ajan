@@ -314,7 +314,8 @@ namespace Sem.Ajan
         // ================================================================== LocalSend: bilgi
         const int LsPort = 53317;
         static readonly IPAddress LsGrup = IPAddress.Parse("224.0.0.167");
-        string Parmak => "sem-" + Ayar.Parmakizi;
+        // Şifreli bağlantıda telefon, kimliğin sertifikayla eşleşmesini bekleyebilir: kimlik = sertifika özeti
+        string Parmak => GuvenliHttp.Parmakizi(AjanAyar.Klasor) ?? "sem-" + Ayar.Parmakizi;
         string LsAd => Ayar.Yonetici ? "Müdür" : Ayar.Isim;
 
         Dictionary<string, object> Bilgi(bool tam = true)
@@ -343,7 +344,8 @@ namespace Sem.Ajan
         void CihazKaydet(Dictionary<string, object> d, string ip)
         {
             var parmak = Str(d, "fingerprint");
-            if (parmak == "" || parmak == Parmak || parmak.StartsWith("sem-")) return;
+            // Diğer Sem bilgisayarları telefon listesine girmez (eskiler "sem-" kimliğiyle, yeniler "Sem Ajan" modeliyle duyurur)
+            if (parmak == "" || parmak == Parmak || parmak.StartsWith("sem-") || Str(d, "deviceModel") == "Sem Ajan") return;
             var c = new LsCihaz
             {
                 Parmak = parmak, Ad = Str(d, "alias"), Model = Str(d, "deviceModel"), Tur = Str(d, "deviceType"), Ip = ip,
@@ -391,21 +393,7 @@ namespace Sem.Ajan
             }
         }
 
-        static List<IPAddress> YerelIpler()
-        {
-            var l = new List<IPAddress>();
-            try
-            {
-                foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                    foreach (var u in ni.GetIPProperties().UnicastAddresses)
-                        if (u.Address.AddressFamily == AddressFamily.InterNetwork) l.Add(u.Address);
-                }
-            }
-            catch { }
-            return l;
-        }
+        static List<IPAddress> YerelIpler() => AgArayuz.Adresler().Select(x => x.adres.Address).Distinct().ToList();
 
         /// <summary>Duyuru cevabı: önce HTTP ile kayıt, olmazsa çoklu yayınla "announce=false".</summary>
         void KayitCevabi(Dictionary<string, object> d, string ip)
