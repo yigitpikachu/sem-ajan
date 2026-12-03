@@ -10,7 +10,7 @@
     <Product>Sem Ajan</Product>
     <Company>Sem Özel Eğitim ve Rehabilitasyon Merkezi</Company>
     <AssemblyTitle>Sem Bilgisayar Yönetimi</AssemblyTitle>
-    <Version>1.7.3</Version>
+    <Version>1.7.4</Version>
     
     
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -27,6 +27,7 @@
     <PackageReference Include="HidSharp" Version="2.6.4" />
     <PackageReference Include="RAMSPDToolkit-NDD" Version="1.4.2" />
     <PackageReference Include="System.Memory" Version="4.6.3" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
     <PackageReference Include="System.Threading.AccessControl" Version="10.0.3" />
     <Reference Include="LibreHardwareMonitorLib">
       <HintPath>$(PkgLibreHardwareMonitorLib)\runtimes\win-x64\lib\net472\LibreHardwareMonitorLib.dll</HintPath>

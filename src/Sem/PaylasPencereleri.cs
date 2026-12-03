@@ -382,7 +382,7 @@ namespace Sem.Ajan
         readonly Giris mesaj;
         readonly FlowLayoutPanel liste;
         readonly Buton gonder, yenile;
-        readonly Label durum;
+        readonly Label durum; string hataMetni = "";
         readonly PaylasKanali kanal = new PaylasKanali();
         readonly Dictionary<string, CihazKarti> kartlar = new Dictionary<string, CihazKarti>();
         int bekleyen;
@@ -410,6 +410,7 @@ namespace Sem.Ajan
 
             durum = Yazi.Etiket("Cihazlar aranıyor…", 9f, false, Renk.Yazi2, false);
             durum.SetBounds(0, Icerik.Height - Tema.S(40), g - Tema.S(260), Tema.S(40)); durum.TextAlign = ContentAlignment.MiddleLeft;
+            durum.Click += (s, e) => { if (hataMetni != "" && durum.ForeColor == Renk.Pembe) MesajKutusu.Bilgi(this, "Gönderilemedi", hataMetni, true); };
             durum.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
             yenile = new Buton("", Ik.Yenile, ButonTuru.Sade) { Size = Tema.S(40, 40), Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
             gonder = new Buton("Gönder", Ik.GonderOk, ButonTuru.Birincil) { Height = Tema.S(40), Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
@@ -550,7 +551,10 @@ namespace Sem.Ajan
                     if (bekleyen == 0)
                     {
                         int ok = kartlar.Values.Count(x => x.Durum == 2), hata = kartlar.Values.Count(x => x.Durum == 3);
-                        durum.Text = hata == 0 ? "Gönderildi" + (ok > 1 ? " (" + ok + " cihaz)" : "") : ok + " başarılı, " + hata + " başarısız. Kartın altında nedeni yazıyor.";
+                        // Hatanın tamamı aşağıda okunur; sığmazsa tıklayınca tam metin açılır
+                        hataMetni = string.Join("\n", kartlar.Values.Where(x => x.Durum == 3).Select(x => x.Ad + ": " + x.Not));
+                        durum.Text = hata == 0 ? "Gönderildi" + (ok > 1 ? " (" + ok + " cihaz)" : "") : (ok > 0 ? ok + " başarılı. " : "") + hataMetni;
+                        durum.AutoEllipsis = true; durum.Cursor = hata > 0 ? Cursors.Hand : Cursors.Default;
                         durum.ForeColor = hata == 0 ? Renk.YesilKoyu : Renk.Pembe;
                         gonder.Text = "Tekrar gönder";
                         Guncelle();

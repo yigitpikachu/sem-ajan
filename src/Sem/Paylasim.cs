@@ -687,7 +687,22 @@ namespace Sem.Ajan
                 gonder(new[] { "BITTI", hedef, "1", fl.Count == 0 ? "Mesaj iletildi" : fl.Count + " dosya gönderildi" });
                 Gunluk.Yaz("Gönderildi: " + ad + ", " + fl.Count + " dosya");
             }
-            catch (Exception e) { gonder(new[] { "BITTI", hedef, "0", e.Message }); }
+            catch (Exception e)
+            {
+                // Tam ayrıntı günlüğe; pencereye anlaşılır kısa metin
+                Gunluk.Yaz("Gönderilemedi (" + ad + "): " + HataDetayi(e));
+                gonder(new[] { "BITTI", hedef, "0", e is KullaniciHatasi ? e.Message : "Gönderilemedi: " + HataDetayi(e) });
+            }
+        }
+
+        /// <summary>Kullanıcıya olduğu gibi gösterilecek, açıklaması hazır hata.</summary>
+        class KullaniciHatasi : Exception { public KullaniciHatasi(string m) : base(m) { } }
+
+        static string HataDetayi(Exception e)
+        {
+            var l = new List<string>();
+            for (var x = e; x != null && l.Count < 4; x = x.InnerException) if (!l.Contains(x.Message)) l.Add(x.Message);
+            return string.Join(" → ", l);
         }
 
         string SemGonder(string ip, List<FileInfo> fl, string metin, Action<int> ilerleme)
@@ -738,7 +753,8 @@ namespace Sem.Ajan
         string TelefonaGonder(string parmak, List<FileInfo> fl, string metin, Action<int> ilerleme)
         {
             LsCihaz c; lock (cihazlar) cihazlar.TryGetValue(parmak, out c);
-            if (c == null) throw new Exception("Telefon artık görünmüyor, LocalSend açık mı?");
+            if (c == null) throw new KullaniciHatasi("Telefon artık görünmüyor. Telefonda LocalSend açık mı?");
+            Tazele(c);
             var taban = c.Protokol + "://" + c.Ip + ":" + c.Port + "/api/localsend/v2/";
             var files = new Dictionary<string, object>();
             var idler = new Dictionary<string, FileInfo>();
@@ -757,69 +773,72 @@ namespace Sem.Ajan
             var govde = Json.Serialize(new Dictionary<string, object> { ["info"] = GonderenBilgi(), ["files"] = files });
             int kod; string cevap;
             try { cevap = HttpIstek("POST", taban + "prepare-upload", govde, 120000, out kod); }
-            catch (WebException e) when (e.Response is HttpWebResponse hr)
+            catch (HttpKodHatasi e)
             {
-                kod = (int)hr.StatusCode;
-                throw new Exception(kod == 403 ? "Telefonda reddedildi" : kod == 401 ? "Telefonda PIN açık, kapatın" : kod == 409 ? "Telefon başka bir aktarımla meşgul" : "Telefon hata verdi (" + kod + ")");
+                throw new KullaniciHatasi(e.Kod == 403 ? "Telefonda reddedildi" : e.Kod == 401 ? "Telefonda PIN açık; LocalSend ayarlarından kapatın" : e.Kod == 409 ? "Telefon başka bir aktarımla meşgul" : "Telefon hata verdi (" + e.Kod + ")");
             }
             if (kod == 204 || idler.Count == 0) return c.Ad;
             var d = Json.DeserializeObject(cevap) as Dictionary<string, object>;
             var oturum = Str(d, "sessionId");
             var jetonlar = d != null && d.ContainsKey("files") ? d["files"] as Dictionary<string, object> : null;
-            if (jetonlar == null) throw new Exception("Telefon beklenmeyen cevap verdi");
+            if (jetonlar == null) throw new Exception("Telefon beklenmeyen cevap verdi: " + (cevap.Length > 200 ? cevap.Substring(0, 200) : cevap));
             long toplam = Math.Max(1, fl.Sum(f => f.Length)), giden = 0;
             foreach (var kv in idler)
             {
                 if (!jetonlar.ContainsKey(kv.Key)) continue; // telefon bu dosyayı istemedi
                 var url = taban + "upload?sessionId=" + Uri.EscapeDataString(oturum) + "&fileId=" + kv.Key + "&token=" + Uri.EscapeDataString(Str(jetonlar, kv.Key));
-                var istek = Istek("POST", url, 30 * 60 * 1000);
-                istek.ContentType = "application/octet-stream";
-                istek.ContentLength = kv.Value.Length;
-                istek.AllowWriteStreamBuffering = false;
+                long onceki = giden; int son = -1;
                 using (var fs = new FileStream(kv.Value.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var s = istek.GetRequestStream())
                 {
-                    var buf = new byte[1 << 16]; int n; long simdiki = giden; int son = -1;
-                    while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                    try
                     {
-                        s.Write(buf, 0, n); simdiki += n;
-                        int y = (int)(simdiki * 100 / toplam);
-                        if (y != son) { son = y; ilerleme(y); }
+                        int _;
+                        GuvenliHttp.Iste("POST", url, "application/octet-stream", fs, kv.Value.Length, 30 * 60 * 1000, out _, n =>
+                        {
+                            int y = (int)((onceki + n) * 100 / toplam);
+                            if (y != son) { son = y; ilerleme(y); }
+                        });
                     }
+                    catch (HttpKodHatasi e) { throw new KullaniciHatasi(e.Kod == 403 ? "Telefonda aktarım iptal edildi" : "Telefon dosyayı almadı (" + e.Kod + ")"); }
                 }
-                using (var yr = (HttpWebResponse)istek.GetResponse()) { }
                 giden += kv.Value.Length;
             }
             return c.Ad;
         }
 
-        static HttpWebRequest Istek(string yontem, string url, int zamanAsimi)
+        /// <summary>
+        /// Gönderimden hemen önce telefonun güncel durumunu sorar: telefonda "Şifreleme" açılıp kapatıldıysa
+        /// eski bilgi (http/https) yanlış kalmasın. Önce bilinen yöntem, olmazsa diğeri denenir.
+        /// </summary>
+        void Tazele(LsCihaz c)
         {
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            var r = (HttpWebRequest)WebRequest.Create(url);
-            r.Method = yontem; r.Timeout = zamanAsimi; r.ReadWriteTimeout = zamanAsimi; r.Proxy = null; r.KeepAlive = false;
-            // Telefonlardaki LocalSend kendi imzaladığı sertifikayı kullanır; yerel ağda olduğu için kabul edilir.
-            r.ServerCertificateValidationCallback = (a, b, c, d) => true;
-            return r;
+            Exception ilkHata = null;
+            foreach (var proto in new[] { c.Protokol, c.Protokol == "https" ? "http" : "https" })
+            {
+                try
+                {
+                    var cevap = HttpIstek("POST", proto + "://" + c.Ip + ":" + c.Port + "/api/localsend/v2/register", Json.Serialize(Bilgi()), 5000);
+                    var d = Json.DeserializeObject(cevap) as Dictionary<string, object>;
+                    if (proto != c.Protokol) Gunluk.Yaz("Telefon " + c.Ad + ": bağlantı " + c.Protokol + " yerine " + proto + " ile kuruldu");
+                    c.Protokol = proto; c.Goruldu = DateTime.Now;
+                    if (d != null && Str(d, "alias") != "") c.Ad = Str(d, "alias");
+                    return;
+                }
+                catch (HttpKodHatasi) { c.Protokol = proto; return; } // telefon cevap verdi; yöntem doğru
+                catch (Exception e) { if (ilkHata == null) ilkHata = e; }
+            }
+            Gunluk.Yaz("Telefon " + c.Ad + " (" + c.Ip + ") cevap vermedi: " + HataDetayi(ilkHata));
+            throw new KullaniciHatasi("Telefon cevap vermedi. Telefonun ekranı açık ve LocalSend açık olsun; aynı Wi-Fi'ye bağlı olduğundan emin olun.");
         }
 
         static string HttpIstek(string yontem, string url, string json, int zamanAsimi) { int _; return HttpIstek(yontem, url, json, zamanAsimi, out _); }
 
+        /// <summary>LocalSend isteği: şifreli bağlantı gömülü TLS 1.3/1.2 ile (Windows 10'un kendi bileşeni TLS 1.3 bilmez).</summary>
         static string HttpIstek(string yontem, string url, string json, int zamanAsimi, out int kod)
         {
-            var r = Istek(yontem, url, zamanAsimi);
-            if (json != null)
-            {
-                var b = Encoding.UTF8.GetBytes(json);
-                r.ContentType = "application/json"; r.ContentLength = b.Length;
-                using (var s = r.GetRequestStream()) s.Write(b, 0, b.Length);
-            }
-            using (var yr = (HttpWebResponse)r.GetResponse())
-            using (var sr = new StreamReader(yr.GetResponseStream(), Encoding.UTF8))
-            {
-                kod = (int)yr.StatusCode;
-                return sr.ReadToEnd();
-            }
+            if (json == null) return GuvenliHttp.Iste(yontem, url, null, null, 0, zamanAsimi, out kod);
+            var b = Encoding.UTF8.GetBytes(json);
+            using (var ms = new MemoryStream(b)) return GuvenliHttp.Iste(yontem, url, "application/json", ms, b.Length, zamanAsimi, out kod);
         }
 
         // ================================================================== Eski LocalSend programını kaldırma (Sem onun yerini alır)

@@ -399,6 +399,63 @@ namespace Sem.Ajan
         static string IslemAdiKisa(string islem) => islem;
 
         // ================================================================ Uzun işlemler (arka planda, ilerlemeli)
+        /// <summary>
+        /// Panelden gönderilen kurulum dosyasını sessiz kurar. İşlem kaydına geçer: sürerken dakika görünür,
+        /// bitince sonuç (çıkış kodunun anlamıyla) Etkinlik'e ve Teşhis'e düşer. Soru soran kurulum 10 dakikada durdurulur.
+        /// </summary>
+        public static Mesaj Kurulum(string dosya, string arg)
+        {
+            var r = new Kayit { Id = DateTime.Now.Ticks.ToString("x"), Bas = Simdi(), Islem = "kurulum", Ad = Path.GetFileName(dosya), Asama = "Kuruluyor" };
+            lock (ik) suren.Add(r.Id);
+            Yaz(r);
+            new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    bool msi = dosya.EndsWith(".msi", StringComparison.OrdinalIgnoreCase);
+                    var psi = new ProcessStartInfo(msi ? "msiexec.exe" : dosya, msi ? "/i \"" + dosya + "\" /qn /norestart " + arg : arg) { UseShellExecute = false, CreateNoWindow = true };
+                    using (var p = Process.Start(psi))
+                    {
+                        var bas = DateTime.Now; int sonDk = -1;
+                        while (!p.WaitForExit(5000))
+                        {
+                            int dk = (int)(DateTime.Now - bas).TotalMinutes;
+                            if (dk != sonDk) { sonDk = dk; r.Asama = "Kuruluyor · " + (dk == 0 ? "az önce başladı" : dk + " dk"); Yaz(r); }
+                            if (dk >= 10)
+                            {
+                                try { Calistir("taskkill.exe", "/T /F /PID " + p.Id); } catch { }
+                                Bitir(r, false, r.Ad + ": 10 dakikada bitmedi, durduruldu. Kurulum ekranı soru soruyor olabilir; sessiz kurulum parametresi (" + (arg == "" ? "boş" : arg) + ") bu program için yanlış olabilir.");
+                                return;
+                            }
+                        }
+                        int kod = p.ExitCode;
+                        bool ok = kod == 0 || kod == 3010 || kod == 1641;
+                        Bitir(r, ok, r.Ad + ": " + KurulumKodu(kod));
+                    }
+                }
+                catch (Exception e) { Bitir(r, false, r.Ad + ": başlatılamadı (" + e.Message + ")"); }
+                finally { try { File.Delete(dosya); } catch { } }
+            }) { IsBackground = true }.Start();
+            var m = Mesaj.Basari("Kurulum başladı; sonucu Etkinlik'te ve Teşhis > Yapılan işlemler'de görünecek"); m["id"] = r.Id; return m;
+        }
+
+        static string KurulumKodu(int kod)
+        {
+            switch (kod)
+            {
+                case 0: return "kuruldu.";
+                case 3010: return "kuruldu; bilgisayar yeniden başlatılınca tamamlanır.";
+                case 1641: return "kuruldu; kurulum yeniden başlatma istedi.";
+                case 1602: return "kurulum iptal edildi.";
+                case 1603: return "kurulum hata verdi (genel hata, 1603). Program zaten kurulu ya da açık olabilir.";
+                case 1618: return "başka bir kurulum sürdüğü için yapılamadı (1618). Biraz sonra tekrar deneyin.";
+                case 1638: return "bu programın başka bir sürümü zaten kurulu (1638).";
+                case 1633: return "bu kurulum dosyası bu Windows için uygun değil (1633).";
+                case 5: return "izin verilmedi (5).";
+                default: return "bitti ama hata kodu döndü (" + kod + "). Sessiz kurulum parametresi yanlış olabilir.";
+            }
+        }
+
         static void UzunCalistir(Kayit r)
         {
             (bool ok, string sonuc, string ek) x;

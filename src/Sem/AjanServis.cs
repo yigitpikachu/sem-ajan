@@ -711,16 +711,7 @@ namespace Sem.Ajan
                     Directory.CreateDirectory(klasor);
                     var dosya = Path.Combine(klasor, Path.GetFileName(m["ad"]));
                     File.WriteAllBytes(dosya, m.Veri);
-                    var arg = m["arguman"];
-                    Arkaplan("Program kurulumu: " + Path.GetFileName(dosya), () =>
-                    {
-                        int kod = dosya.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)
-                            ? Calistir("msiexec.exe", "/i \"" + dosya + "\" /qn /norestart " + arg, true)
-                            : Calistir(dosya, arg, true);
-                        try { File.Delete(dosya); } catch { }
-                        return kod == 0 || kod == 3010 ? "tamamlandı" : "bitti, çıkış kodu " + kod;
-                    });
-                    return Mesaj.Basari("Kurulum başladı, sonucu Etkinlik sayfasında görünecek");
+                    return Performans.Kurulum(dosya, m["arguman"]);
                 }
 
                 case "YAZICI_KUR":

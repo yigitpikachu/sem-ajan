@@ -78,6 +78,7 @@ namespace Sem.Yonetici
                 case "acilis": return "Açılıştan çıkar: " + ad;
                 case "checkup": return "Tam check-up";
                 case "tamvirus": return "Tam virüs taraması";
+                case "kurulum": return ad == "" ? "Program kurulumu" : "Program kurulumu: " + ad;
                 case "sicaklik": return "Sıcaklık ölçümünü aç";
                 case "geri": return "Geri al";
                 default: return islem;
