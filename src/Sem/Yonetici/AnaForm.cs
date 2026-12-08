@@ -490,9 +490,9 @@ namespace Sem.Yonetici
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!cikiliyor && (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.None))
+            if (!cikiliyor && (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.None || e.CloseReason == CloseReason.TaskManagerClosing))
             {
-                // Kapat düğmesi ve Alt+Q (dışarıdan gelen WM_CLOSE, sebebi "None") pencereyi gizler; Sem Ajan saatin yanında çalışmaya devam eder.
+                // Kapat düğmesi ve Alt+Q (dışarıdan gelen WM_CLOSE; WinForms bunu "TaskManagerClosing" sayar) pencereyi gizler; Sem Ajan saatin yanında çalışmaya devam eder.
                 e.Cancel = true; Hide();
                 return;
             }
