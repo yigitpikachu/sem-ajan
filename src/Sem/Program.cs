@@ -56,6 +56,19 @@ namespace Sem
                     catch (AbandonedMutexException) { ilk = true; }
                     // Zaten açıksa (ör. saatin yanında bekliyorsa) o pencereyi öne getir.
                     if (!ilk) { if (!tepsi) goster.Set(); return 0; }
+                    // Panel sessizce çökmesin: hata panel.log'a yazılır; arka plan iş parçacığında çökerse kendini yeniden açar
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                    Application.ThreadException += (s, e) => PanelHatasi("hata (ekran): " + e.Exception);
+                    AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+                    {
+                        PanelHatasi("çöktü: " + e.ExceptionObject);
+                        try
+                        {
+                            if ((DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds > 60)
+                            { Process.Start(new ProcessStartInfo(Application.ExecutablePath, "/yonetim /tepsi /yeniden") { UseShellExecute = false }); }
+                        }
+                        catch { }
+                    };
                     try { Application.Run(new Yonetici.AnaForm(tepsi, goster, jeton)); }
                     finally { try { m.ReleaseMutex(); } catch { } }
                 }
@@ -71,6 +84,16 @@ namespace Sem
             }
             Application.Run(new KurulumForm());
             return 0;
+        }
+
+        static void PanelHatasi(string s)
+        {
+            try
+            {
+                var f = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sem", "panel.log");
+                System.IO.File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  [" + Sem.Ortak.Sabitler.Surum + " pid " + Process.GetCurrentProcess().Id + "] " + s + Environment.NewLine, System.Text.Encoding.UTF8);
+            }
+            catch { }
         }
 
         // Ayrı metotta: LibreHardwareMonitor türleri yalnızca bu modda yüklenir

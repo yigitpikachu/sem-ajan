@@ -43,6 +43,7 @@ namespace Sem.Ajan
             try { SagTikMenusu(); } catch { }
             // Açık yönetim paneli varsa yeni sürüme geçsin (güncellemeden sonra bu taraf yeni sürümle açılır)
             try { EventWaitHandle ys; if (EventWaitHandle.TryOpenExisting(@"Local\SemYeniSurum", out ys)) using (ys) ys.Set(); } catch { }
+            try { PaneliGeriGetir(); } catch { }
             // Ana bilgisayarda Sem Ajan simgesi varken ayrı "Sem Paylaş" simgesi gösterilmez (ikisi tek simgede)
             var simgeBekci = new System.Windows.Forms.Timer { Interval = 10000 };
             simgeBekci.Tick += (s, e) => TepsiAyarla(paylasimAcik);
@@ -89,6 +90,27 @@ namespace Sem.Ajan
         }
 
         bool paylasimAcik;
+
+        /// <summary>Ana bilgisayarda güncellemeden sonra yönetim paneli (saatin yanındaki simge) kapanmış kaldıysa
+        /// yeni sürümle yeniden açar. Yalnız Windows açılışında paneli başlatan kısayol varsa ve bu açılış bir sürüm değişikliğiyse.</summary>
+        static void PaneliGeriGetir()
+        {
+            var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "Sem Ajan.lnk");
+            if (!File.Exists(lnk)) return;
+            var k = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sem");
+            Directory.CreateDirectory(k);
+            var f = Path.Combine(k, "ekran_surum.txt");
+            var eski = File.Exists(f) ? File.ReadAllText(f).Trim() : "";
+            File.WriteAllText(f, Sabitler.Surum);
+            if (eski == "" || eski == Sabitler.Surum) return;
+            new Thread(() =>
+            {
+                // Açık panel kendisi geçer (en geç ~1 dk). 2 dakika sonra hiç panel yoksa saatin yanına yeni sürümle açılır.
+                Thread.Sleep(120000);
+                if (PanelAcik()) return;
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, "/yonetim /tepsi") { UseShellExecute = false }); Gunluk.Yaz("Güncelleme: yönetim paneli yeni sürümle açıldı"); } catch { }
+            }) { IsBackground = true }.Start();
+        }
 
         static bool PanelAcik()
         {

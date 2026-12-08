@@ -283,7 +283,12 @@ namespace Sem.Yonetici
             Baglanti.Anahtar = ayar.Anahtar; // durum için; işlem yapmadan önce şifre sorulur
             Basla();
             // Güncelleme sonrası yeniden açılış: pencere açıktıysa şifre sormadan geri gelsin
-            if (acJetonu != "" && JetonGecerli(acJetonu)) { oturumAcik = true; PaneliAc(); Tost("Sem Ajan " + Sabitler.Surum + " sürümüne geçildi."); }
+            if (acJetonu != "" && JetonGecerli(acJetonu))
+            {
+                oturumAcik = true; PaneliAc();
+                if (Environment.GetCommandLineArgs().Any(a => a.Equals("/kucuk", StringComparison.OrdinalIgnoreCase))) WindowState = FormWindowState.Minimized;
+                Tost("Sem Ajan " + Sabitler.Surum + " sürümüne geçildi.");
+            }
         }
 
         static string JetonDosyasi => Path.Combine(Depo.Klasor, "yeniden.jeton");
@@ -313,6 +318,8 @@ namespace Sem.Yonetici
                 try { File.WriteAllText(JetonDosyasi, jeton); arg += " /ac:" + jeton; } catch { }
             }
             else if (pencereAcik) arg = "/yonetim /yeniden";
+            if (pencereAcik && WindowState == FormWindowState.Minimized) arg += " /kucuk";
+            PanelKaydi("yeni sürümle açılıyor: " + System.Text.RegularExpressions.Regex.Replace(arg, "/ac:\\S+", "/ac:…"));
             Process.Start(new ProcessStartInfo(AjanAyar.KurulumExe, arg) { UseShellExecute = false });
             Cik();
         }
@@ -515,6 +522,9 @@ namespace Sem.Yonetici
                 if (v.ProductName != "Sem Ajan" || new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart) <= Version.Parse(Sabitler.Surum)) return;
                 yeni = v.FileMajorPart + "." + v.FileMinorPart + "." + v.FileBuildPart;
                 if (!Visible) { PanelKaydi("gizli, yeni sürümle açılıyor"); YeniSurumeGec(false); return; }
+                // Panel o an kullanılmıyorsa (küçültülmüş ya da başka programdaysa, açık bir pencere yoksa) sessizce yeni sürümle aynı hâlde yeniden açılır
+                if ((WindowState == FormWindowState.Minimized || Form.ActiveForm == null) && !Application.OpenForms.Cast<Form>().Any(f => f != this && f.Visible))
+                { PanelKaydi("kullanılmıyor, yeni sürümle yeniden açılıyor"); YeniSurumeGec(true); return; }
                 if (yeniSurumGoruldu == null) { yeniSurumGoruldu = DateTime.Now; Kaydet("Yeni sürüm kuruldu: " + yeni + "."); PanelKaydi("yeni sürüm kartı"); }
                 // Açık panelde hemen "Yeniden aç" kartı: tek tıkla yeni sürüme geçilir
                 SurumKartiGoster(yeni);
