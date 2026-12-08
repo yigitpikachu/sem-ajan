@@ -140,7 +140,7 @@ namespace Sem.Yonetici
             var k = Anahtar();
             if (onbellek == null || k != onbellekAnahtar || onbellek.Width != Width || onbellek.Height != Height)
             {
-                if (onbellek == null || onbellek.Width != Width || onbellek.Height != Height) { onbellek?.Dispose(); onbellek = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb); }
+                if (onbellek == null || onbellek.Width != Width || onbellek.Height != Height) { onbellek?.Dispose(); onbellek = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb); }
                 using (var g = Graphics.FromImage(onbellek))
                 {
                     // Opak zemin: ClearType yazı ve gölge doğru karışsın (kartlar hep zemin renginin üstünde)

@@ -394,6 +394,9 @@ namespace Sem.Yonetici
             };
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+
         protected override CreateParams CreateParams
         {
             get
@@ -462,6 +465,20 @@ namespace Sem.Yonetici
             // WM_NCCALCSIZE: Windows'un çerçeve hesabı HİÇ çalıştırılmaz (base çağrılırsa iç alanı kalın çerçeve kadar daraltır ve
             // üstte/yanda o çerçeve görünür). İç alan = pencerenin tamamı; büyütülünce MaximizedBounds çalışma alanına sığdırır.
             if (m.Msg == 0x83 && m.WParam != IntPtr.Zero && !Tema.Mono) { m.Result = IntPtr.Zero; return; }
+            if (!Tema.Mono)
+            {
+                // İç alan pencerenin tamamı olduğundan Windows'un başlık çubuğunu çizmesine izin verilmez; yoksa etkinleşince,
+                // başlık ya da simge değişince eski tip başlık çubuğu pencerenin üstüne çizilir.
+                if (m.Msg == 0x85 || m.Msg == 0xAE || m.Msg == 0xAF) { m.Result = IntPtr.Zero; return; } // WM_NCPAINT, WM_NCUAHDRAWCAPTION, WM_NCUAHDRAWFRAME
+                if (m.Msg == 0x86) { m.LParam = (IntPtr)(-1); base.WndProc(ref m); m.Result = (IntPtr)1; return; } // WM_NCACTIVATE: yeniden çizmeden
+                if ((m.Msg == 0x0C || m.Msg == 0x80) && IsHandleCreated) // WM_SETTEXT, WM_SETICON: çizim için görünmez sayılır
+                {
+                    int st = GetWindowLong(Handle, -16);
+                    SetWindowLong(Handle, -16, st & ~0x10000000);
+                    try { base.WndProc(ref m); } finally { SetWindowLong(Handle, -16, st); }
+                    return;
+                }
+            }
             base.WndProc(ref m);
             if (m.Msg == 0x84) // WM_NCHITTEST: kenardan boyutlandırma
             {
@@ -473,9 +490,9 @@ namespace Sem.Yonetici
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (!cikiliyor && e.CloseReason == CloseReason.UserClosing)
+            if (!cikiliyor && (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.None))
             {
-                // Kapat düğmesi pencereyi gizler; Sem Ajan saatin yanında çalışmaya devam eder.
+                // Kapat düğmesi ve Alt+Q (dışarıdan gelen WM_CLOSE, sebebi "None") pencereyi gizler; Sem Ajan saatin yanında çalışmaya devam eder.
                 e.Cancel = true; Hide();
                 return;
             }
