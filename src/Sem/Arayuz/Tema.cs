@@ -1,4 +1,4 @@
-// Sem arayüz tasarım dili: sıcak kırık beyaz zemin, logodaki dört renk, yuvarlak köşeler, Fluent ikonlar.
+﻿// Sem arayüz tasarım dili: sıcak kırık beyaz zemin, logodaki dört renk, yuvarlak köşeler, Fluent ikonlar.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -20,6 +20,10 @@ namespace Sem.Arayuz
         public static readonly Color Turuncu = Color.FromArgb(240, 152, 40);
         public static readonly Color Pembe = Color.FromArgb(222, 0, 122);
         public static readonly Color PembeKoyu = Color.FromArgb(186, 0, 102);
+
+        // Durum renkleri: hata kırmızı (pembe yalnızca logoda kalır)
+        public static readonly Color Hata = Color.FromArgb(220, 53, 69);
+        public static readonly Color HataKoyu = Color.FromArgb(184, 36, 52);
 
         // Zemin ve yüzeyler (sıcak kırık beyaz, kurum sitesindeki #fffdf8 tonundan)
         public static readonly Color Zemin = Color.FromArgb(247, 247, 244);
@@ -71,7 +75,7 @@ namespace Sem.Arayuz
         {
             using (var g = Graphics.FromHwnd(IntPtr.Zero)) Olcek = Math.Max(1f, g.DpiX / 96f);
             var mevcut = FontFamily.Families.Select(f => f.Name).ToList();
-            yaziAilesi = new[] { "Segoe UI Variable Text", "Segoe UI", "Inter", "DejaVu Sans" }.FirstOrDefault(mevcut.Contains) ?? FontFamily.GenericSansSerif.Name;
+            yaziAilesi = new[] { "Segoe UI", "Inter", "DejaVu Sans" }.FirstOrDefault(mevcut.Contains) ?? FontFamily.GenericSansSerif.Name;
             try
             {
                 byte[] b;
@@ -99,10 +103,40 @@ namespace Sem.Arayuz
         public static Point P(int x, int y) => new Point(S(x), S(y));
         public static Padding Pd(int l, int t, int r, int b) => new Padding(S(l), S(t), S(r), S(b));
 
-        /// <summary>Yazı tipi; boyut punto cinsinden (DPI'ya Windows kendisi ölçekler).</summary>
-        public static Font Yazi(float boyut, FontStyle stil = FontStyle.Regular) => new Font(yaziAilesi, boyut, stil);
+        // Yazı ölçeği: bütün arayüz bu birkaç boyutu kullanır (8.5 küçük etiket, 9 ikincil, 10 gövde, 12 bölüm başlığı).
+        // Eski çağrılardaki ara boyutlar en yakın basamağa oturtulur; 14 ve üstü (sayfa başlığı, büyük sayılar) olduğu gibi kalır.
+        public static float Basamak(float boyut)
+        {
+            if (boyut < 8.75f) return 8.5f;
+            if (boyut < 9.5f) return 9f;
+            if (boyut < 11f) return 10f;
+            if (boyut <= 13.5f) return 12f;
+            return boyut;
+        }
+
+        static readonly System.Collections.Generic.Dictionary<string, Font> yaziOnbellek = new System.Collections.Generic.Dictionary<string, Font>();
+        static readonly bool yariKalinVar = FontFamily.Families.Any(f => f.Name == "Segoe UI Semibold");
+
+        /// <summary>Yazı tipi; boyut punto cinsinden. Önbellekten gelir: çağıran Dispose ETMEMELİ.</summary>
+        public static Font Yazi(float boyut, FontStyle stil = FontStyle.Regular)
+        {
+            if ((stil & FontStyle.Bold) != 0) return YaziKalin(boyut);
+            return Onbellek(yaziAilesi, Basamak(boyut), stil);
+        }
+        /// <summary>Vurgulu yazı: Segoe UI Semibold (yoksa kalın). Önbellekten gelir, Dispose edilmez.</summary>
         public static Font YaziKalin(float boyut) =>
-            FontFamily.Families.Any(f => f.Name == "Segoe UI Semibold") ? new Font("Segoe UI Semibold", boyut) : new Font(yaziAilesi, boyut, FontStyle.Bold);
+            yariKalinVar ? Onbellek("Segoe UI Semibold", Basamak(boyut), FontStyle.Regular) : Onbellek(yaziAilesi, Basamak(boyut), FontStyle.Bold);
+
+        static Font Onbellek(string aile, float boyut, FontStyle stil)
+        {
+            var k = aile + "|" + boyut + "|" + (int)stil;
+            lock (yaziOnbellek)
+            {
+                if (!yaziOnbellek.TryGetValue(k, out var f)) yaziOnbellek[k] = f = new Font(aile, boyut, stil);
+                return f;
+            }
+        }
+
         static readonly bool sistemdeIkon = FontFamily.Families.Any(f => f.Name == "FluentSystemIcons-Regular");
         public static Font Ikon(float boyut) =>
             sistemdeIkon ? new Font("FluentSystemIcons-Regular", boyut, GraphicsUnit.Point)
@@ -175,13 +209,51 @@ namespace Sem.Arayuz
         public static void YaziCiz(Graphics g, string metin, Font f, Color renk, RectangleF alan,
             StringAlignment yatay = StringAlignment.Near, StringAlignment dikey = StringAlignment.Center, bool tekSatir = true)
         {
-            using (var b = new SolidBrush(renk))
-            using (var sf = new StringFormat { Alignment = yatay, LineAlignment = dikey, Trimming = StringTrimming.EllipsisCharacter })
+            metin = metin ?? "";
+            // Opak renkte Windows'un kendi yazı motoru (ClearType, eşit harf aralığı). Yarı saydam renkte TextRenderer
+            // saydamlığı yok saydığı için GDI+ ile, ızgaraya oturtulmuş yumuşatmayla çizilir.
+            if (renk.A == 255 && !Mono)
             {
-                if (tekSatir) sf.FormatFlags |= StringFormatFlags.NoWrap;
-                g.DrawString(metin ?? "", f, b, alan, sf);
+                var b = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.PreserveGraphicsTranslateTransform;
+                b |= yatay == StringAlignment.Center ? TextFormatFlags.HorizontalCenter : yatay == StringAlignment.Far ? TextFormatFlags.Right : TextFormatFlags.Left;
+                b |= dikey == StringAlignment.Center ? TextFormatFlags.VerticalCenter : dikey == StringAlignment.Far ? TextFormatFlags.Bottom : TextFormatFlags.Top;
+                b |= tekSatir ? TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis : TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis;
+                var r = Rectangle.Round(alan);
+                TextRenderer.DrawText(g, metin, f, r, renk, b);
+                return;
             }
+            var eski = g.TextRenderingHint;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            using (var br = new SolidBrush(renk))
+            using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = yatay, LineAlignment = dikey, Trimming = StringTrimming.EllipsisCharacter })
+            {
+                sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+                if (tekSatir) sf.FormatFlags |= StringFormatFlags.NoWrap;
+                g.DrawString(metin, f, br, alan, sf);
+            }
+            g.TextRenderingHint = eski;
         }
+
+        /// <summary>Ortak boş durum: ortada yuvarlak zeminli simge, kısa başlık ve tek satır açıklama.</summary>
+        public static void BosCiz(Graphics g, Rectangle alan, string ikon, string baslik, string alt)
+        {
+            Kaliteli(g);
+            int cap = S(52);
+            float y = alan.Y + Math.Max(S(24), alan.Height * 0.36f - S(60));
+            var daire = new RectangleF(alan.X + (alan.Width - cap) / 2f, y, cap, cap);
+            using (var b = new SolidBrush(Renk.Hover)) g.FillEllipse(b, daire);
+            IkonCiz(g, ikon, 16f, Renk.Yazi3, daire);
+            YaziCiz(g, baslik, YaziKalin(10f), Renk.Yazi, new RectangleF(alan.X + S(16), daire.Bottom + S(14), alan.Width - S(32), S(22)), StringAlignment.Center);
+            if (!string.IsNullOrEmpty(alt))
+                YaziCiz(g, alt, Yazi(9f), Renk.Yazi2, new RectangleF(alan.X + S(32), daire.Bottom + S(38), alan.Width - S(64), S(40)), StringAlignment.Center, StringAlignment.Near, false);
+        }
+
+        /// <summary>Yazının genişliği; YaziCiz ile aynı motorla ölçülür.</summary>
+        public static float Olc(Graphics g, string metin, Font f) =>
+            Mono ? g.MeasureString(metin ?? "", f).Width
+                 : TextRenderer.MeasureText(g, metin ?? "", f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+
+        public static readonly bool Mono = Type.GetType("Mono.Runtime") != null;
 
         // ---------------------------------------------------------------- Windows 11 pencere süsleri
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);

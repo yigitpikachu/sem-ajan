@@ -1,4 +1,4 @@
-// Caps Lock / Num Lock göstergesi: klavyelerin çoğunda ışık olmadığı için tuşa basınca ekranın alt ortasında
+﻿// Caps Lock / Num Lock göstergesi: klavyelerin çoğunda ışık olmadığı için tuşa basınca ekranın alt ortasında
 // Mac tarzı küçük, yarı saydam bir kutu belirir ve kaybolur. Tıklamayı engellemez, odak çalmaz.
 // Yalnızca tuşa basıldığında çalışır (düşük seviye klavye kancası); boşta işlemci kullanmaz.
 using System;
@@ -24,6 +24,18 @@ namespace Sem.Ajan
         [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int kod, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] static extern short GetKeyState(int vk);
         [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string ad);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        delegate bool PencereSayici(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(PencereSayici f, IntPtr l);
+        const int VK_Q = 0x51, VK_LMENU = 0xA4, VK_RMENU = 0xA5, VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_LWIN = 0x5B, VK_RWIN = 0x5C, WM_CLOSE = 0x10;
+        static bool gostergeAcik, altQAcik;
 
         static IntPtr kanca = IntPtr.Zero;
         static KancaIsleyici isleyici; // çöp toplayıcı silmesin
@@ -32,10 +44,12 @@ namespace Sem.Ajan
         static bool? sonCaps, sonNum;
         static Pencere pencere;
 
-        /// <summary>UI iş parçacığından çağrılır. ac=false kancayı kaldırır.</summary>
-        public static void Ayarla(Control uiKontrol, bool ac)
+        /// <summary>UI iş parçacığından çağrılır. Gösterge ya da Alt+Q açıksa klavye kancası kurulur, ikisi de kapalıysa kaldırılır.</summary>
+        public static void Ayarla(Control uiKontrol, bool gosterge, bool altQ = false)
         {
-            ui = uiKontrol;
+            ui = uiKontrol; gostergeAcik = gosterge; altQAcik = altQ;
+            bool ac = gosterge || altQ;
+            if (!gosterge) { try { pencere?.Close(); } catch { } pencere = null; }
             if (ac && kanca == IntPtr.Zero)
             {
                 isleyici = Kanca;
@@ -61,7 +75,14 @@ namespace Sem.Ajan
             {
                 int vk = Marshal.ReadInt32(l); int m = w.ToInt32();
                 bool asagi = m == WM_KEYDOWN || m == WM_SYSKEYDOWN, yukari = m == WM_KEYUP || m == WM_SYSKEYUP;
-                if (vk == VK_CAPITAL || vk == VK_NUMLOCK)
+                // Sol Alt + Q: öndeki programı kapat. AltGr (Sağ Alt + Ctrl) ile Q = @ olduğundan yalnız sol Alt, Ctrl/Shift/Win basılı değilken.
+                if (altQAcik && vk == VK_Q && m == WM_SYSKEYDOWN && Basili(VK_LMENU) && !Basili(VK_RMENU) && !Basili(VK_CONTROL) && !Basili(VK_SHIFT) && !Basili(VK_LWIN) && !Basili(VK_RWIN))
+                {
+                    var on = GetForegroundWindow();
+                    try { ui.BeginInvoke((Action)(() => OndekiniKapat(on))); } catch { }
+                    return (IntPtr)1; // tuş programa gitmesin (Office'teki Alt+Q ile çakışmasın)
+                }
+                if (gostergeAcik && (vk == VK_CAPITAL || vk == VK_NUMLOCK))
                 {
                     bool caps = vk == VK_CAPITAL;
                     // Basılı tutunca gelen tekrarlar sayılmaz
@@ -70,6 +91,44 @@ namespace Sem.Ajan
                 }
             }
             return CallNextHookEx(kanca, kod, w, l);
+        }
+
+        static bool Basili(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+        // Kapatılmayacaklar: masaüstü/görev çubuğu, Windows kabuğu ve Sem'in kendisi
+        static readonly string[] Korunan = { "explorer", "sem", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "searchui",
+            "textinputhost", "lockapp", "dwm", "csrss", "winlogon", "logonui", "systemsettingsadminflows" };
+
+        /// <summary>Öndeki programın bütün pencerelerine WM_CLOSE gönderir: program normal kapanır, kaydedilmemiş belge varsa sorar.</summary>
+        static void OndekiniKapat(IntPtr on)
+        {
+            // Alt bırakılınca programın menü çubuğu seçilmesin: araya etkisiz bir tuş (0xE8) girer
+            try { keybd_event(0xE8, 0, 0, UIntPtr.Zero); keybd_event(0xE8, 0, 2, UIntPtr.Zero); } catch { }
+            try
+            {
+                if (on == IntPtr.Zero) return;
+                var sinif = new System.Text.StringBuilder(64); GetClassName(on, sinif, 64);
+                var sn = sinif.ToString();
+                if (sn == "Progman" || sn == "WorkerW" || sn == "Shell_TrayWnd" || sn == "Shell_SecondaryTrayWnd") return;
+                GetWindowThreadProcessId(on, out uint pid);
+                if (pid == 0 || pid == (uint)Process.GetCurrentProcess().Id) return;
+                string ad;
+                using (var pr = Process.GetProcessById((int)pid)) ad = pr.ProcessName.ToLowerInvariant();
+                if (Array.IndexOf(Korunan, ad) >= 0) return;
+                // Mağaza uygulamalarının hepsi aynı çerçeve sürecinde: yalnız öndeki pencere kapatılır
+                if (ad == "applicationframehost") { PostMessage(on, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); return; }
+                var liste = new System.Collections.Generic.List<IntPtr>();
+                EnumWindows((h, l) =>
+                {
+                    GetWindowThreadProcessId(h, out uint p2);
+                    if (p2 == pid && IsWindowVisible(h) && GetWindow(h, 4 /* GW_OWNER */) == IntPtr.Zero) liste.Add(h);
+                    return true;
+                }, IntPtr.Zero);
+                if (!liste.Contains(on)) liste.Insert(0, on);
+                foreach (var h in liste) PostMessage(h, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                Gunluk.Yaz("Alt+Q: " + ad + " kapatıldı (" + liste.Count + " pencere)");
+            }
+            catch (Exception e) { Gunluk.Yaz("Alt+Q: " + e.Message); }
         }
 
         static void Bildir(bool caps)
@@ -179,7 +238,7 @@ namespace Sem.Ajan
 
             static Font Yazi(float px, bool kalin)
             {
-                foreach (var ad in kalin ? new[] { "Segoe UI Variable Display Semib", "Segoe UI Semibold", "Inter SemiBold", "Inter" } : new[] { "Segoe UI Variable Text", "Segoe UI", "Inter" })
+                foreach (var ad in kalin ? new[] { "Segoe UI Semibold", "Inter SemiBold", "Inter" } : new[] { "Segoe UI", "Inter" })
                 {
                     try { var f = new Font(ad, px, kalin && (ad == "Inter") ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); if (f.Name == ad) return f; f.Dispose(); } catch { }
                 }
@@ -194,7 +253,7 @@ namespace Sem.Ajan
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; // ızgaraya oturan yumuşatma: küçük yazıda net harf
                     g.Clear(Color.Transparent);
                     // Yumuşak, geniş gölge
                     for (int i = golge; i > 0; i -= 2)
@@ -247,7 +306,7 @@ namespace Sem.Ajan
                     }
                     // Ad ve durum
                     var parca = metin.Split('|');
-                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+                    using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
                     {
                         using (var f = Yazi(Tema.S(15), true)) using (var b = new SolidBrush(beyaz))
                             g.DrawString(parca[0], f, b, new RectangleF(kutu.X, kutu.Y + Tema.S(112), w, Tema.S(22)), sf);

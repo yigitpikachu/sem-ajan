@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -175,7 +175,11 @@ namespace Sem.Yonetici
         // Bilgisayara özel saat (bütün açık günlerde geçerli); yoksa programdaki saat
         public Dictionary<string, string> AcilisOzel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> KapanisOzel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        public bool YoneticiAyarli;          // Müdür bilgisayarının kapanışı bu ekrandan ayarlandı mı (yoksa dokunulmaz)
+        public bool YoneticiAyarli;
+        // Alt+Q (öndeki programı kapat): bilgisayar bilgisayar. Hiç ayarlanmadıysa yalnız Müdür bilgisayarında açık.
+        public bool AltQTanimli;
+        public HashSet<string> AltQ = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public bool AltQAcik(Pc p) => AltQTanimli ? AltQ.Contains(p.Ad) : p.SonDurum?["yonetici"] == "1" || p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);          // Müdür bilgisayarının kapanışı bu ekrandan ayarlandı mı (yoksa dokunulmaz)
 
         /// <summary>Bu bilgisayarın o günkü kapanma saati: merkez kapalıysa ya da "Hiç" ise boş.</summary>
         public string KapanisSaati(string pc, int gun) =>
@@ -222,6 +226,8 @@ namespace Sem.Yonetici
                 if (d.TryGetValue("acilis_ozel", out u)) a.AcilisOzel = SozlukOku(u);
                 if (d.TryGetValue("kapanis_ozel", out u)) a.KapanisOzel = SozlukOku(u);
                 a.YoneticiAyarli = b("yonetici_ayarli", false);
+                a.AltQTanimli = b("alt_q_tanimli", false);
+                if (d.TryGetValue("alt_q", out u)) foreach (var x in u.Split(';').Where(x => x != "")) a.AltQ.Add(x);
             }
             catch { }
             return a;
@@ -240,7 +246,7 @@ namespace Sem.Yonetici
                     "acilmayan=" + string.Join(";", Acilmayan), "kapanmayan=" + string.Join(";", Kapanmayan) };
                 for (int g = 0; g < 7; g++) l.Add("kapanma_" + AjanAyar.GunKod[g] + "=" + Kapanma[g]);
                 for (int g = 0; g < 7; g++) l.Add("acilis_" + AjanAyar.GunKod[g] + "=" + Acilis[g]);
-                l.Add("acilis_ozel=" + SozlukYaz(AcilisOzel)); l.Add("kapanis_ozel=" + SozlukYaz(KapanisOzel)); l.Add("yonetici_ayarli=" + b(YoneticiAyarli));
+                l.Add("acilis_ozel=" + SozlukYaz(AcilisOzel)); l.Add("kapanis_ozel=" + SozlukYaz(KapanisOzel)); l.Add("yonetici_ayarli=" + b(YoneticiAyarli)); l.Add("alt_q_tanimli=" + b(AltQTanimli)); l.Add("alt_q=" + string.Join(";", AltQ));
                 File.WriteAllLines(Dosya_, l);
             }
             catch { }

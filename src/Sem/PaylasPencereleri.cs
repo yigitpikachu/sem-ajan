@@ -170,7 +170,7 @@ namespace Sem.Ajan
                             if (a[2] == "1")
                             {
                                 giris.Visible = false; yanitla.Visible = false; kopyala.Visible = false;
-                                durum.Text = "✓ Yanıt gönderildi"; durum.ForeColor = Renk.Yesil; durum.Visible = true; diz();
+                                durum.Text = "Yanıt gönderildi"; durum.ForeColor = Renk.Yesil; durum.Visible = true; diz();
                                 var z = new System.Windows.Forms.Timer { Interval = 2500 }; z.Tick += (s2, e2) => { z.Dispose(); Close(); }; z.Start();
                             }
                             else Hata(a.Length > 3 ? a[3] : "Gönderilemedi");
@@ -181,7 +181,7 @@ namespace Sem.Ajan
                 }
                 kanal.Gonder("GONDER", hedef, "", t);
             };
-            this.hata = m => { giris.Enabled = true; yanitla.Enabled = true; yanitla.Text = "Gönder"; durum.Text = m; durum.ForeColor = Renk.PembeKoyu; durum.Visible = true; diz(); giris.Focus(); };
+            this.hata = m => { giris.Enabled = true; yanitla.Enabled = true; yanitla.Text = "Gönder"; durum.Text = m; durum.ForeColor = Renk.HataKoyu; durum.Visible = true; diz(); giris.Focus(); };
 
             yanitla.Click += (s, e) =>
             {
@@ -410,7 +410,7 @@ namespace Sem.Ajan
 
             durum = Yazi.Etiket("Cihazlar aranıyor…", 9f, false, Renk.Yazi2, false);
             durum.SetBounds(0, Icerik.Height - Tema.S(40), g - Tema.S(260), Tema.S(40)); durum.TextAlign = ContentAlignment.MiddleLeft;
-            durum.Click += (s, e) => { if (hataMetni != "" && durum.ForeColor == Renk.Pembe) MesajKutusu.Bilgi(this, "Gönderilemedi", hataMetni, true); };
+            durum.Click += (s, e) => { if (hataMetni != "" && durum.ForeColor == Renk.Hata) MesajKutusu.Bilgi(this, "Gönderilemedi", hataMetni, true); };
             durum.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
             yenile = new Buton("", Ik.Yenile, ButonTuru.Sade) { Size = Tema.S(40, 40), Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
             gonder = new Buton("Gönder", Ik.GonderOk, ButonTuru.Birincil) { Height = Tema.S(40), Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
@@ -429,7 +429,7 @@ namespace Sem.Ajan
             Ekle(ilk);
             Shown += (s, e) =>
             {
-                if (!kanal.Baglan()) { durum.Text = "Sem Ajan hizmetine ulaşılamadı."; durum.ForeColor = Renk.Pembe; return; }
+                if (!kanal.Baglan()) { durum.Text = "Sem Ajan hizmetine ulaşılamadı."; durum.ForeColor = Renk.Hata; return; }
                 Ara();
             };
             FormClosed += (s, e) => kanal.Dispose();
@@ -555,14 +555,14 @@ namespace Sem.Ajan
                         hataMetni = string.Join("\n", kartlar.Values.Where(x => x.Durum == 3).Select(x => x.Ad + ": " + x.Not));
                         durum.Text = hata == 0 ? "Gönderildi" + (ok > 1 ? " (" + ok + " cihaz)" : "") : (ok > 0 ? ok + " başarılı. " : "") + hataMetni;
                         durum.AutoEllipsis = true; durum.Cursor = hata > 0 ? Cursors.Hand : Cursors.Default;
-                        durum.ForeColor = hata == 0 ? Renk.YesilKoyu : Renk.Pembe;
+                        durum.ForeColor = hata == 0 ? Renk.YesilKoyu : Renk.Hata;
                         gonder.Text = "Tekrar gönder";
                         Guncelle();
                     }
                     break;
                 }
                 case "KOPTU":
-                    if (!IsDisposed && bekleyen > 0) { durum.Text = "Hizmet bağlantısı koptu."; durum.ForeColor = Renk.Pembe; bekleyen = 0; Guncelle(); }
+                    if (!IsDisposed && bekleyen > 0) { durum.Text = "Hizmet bağlantısı koptu."; durum.ForeColor = Renk.Hata; bekleyen = 0; Guncelle(); }
                     break;
             }
         }
@@ -657,7 +657,7 @@ namespace Sem.Ajan
                 SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
                 BackColor = Renk.Zemin; Cursor = Cursors.Hand;
                 Size = Tema.S(186, 64); Margin = Tema.Pd(4, 4, 4, 4);
-                if (tur == "telefon" || tur == "diger") { Simge = Ik.Telefon; Alt = grupYaModel != "" ? grupYaModel : "Telefon"; renk = Renk.Pembe; }
+                if (tur == "telefon" || tur == "diger") { Simge = Ik.Telefon; Alt = grupYaModel != "" ? grupYaModel : "Telefon"; renk = Renk.Hata; }
                 else
                 {
                     Simge = simge != "" ? simge : Ik.Masaustu;
@@ -689,10 +689,10 @@ namespace Sem.Ajan
                 float x = ik.Right + Tema.S(10), w = r.Right - x - Tema.S(28);
                 Tema.YaziCiz(g, Ad, Tema.YaziKalin(9.75f), Renk.Yazi, new RectangleF(x, r.Y + Tema.S(11), w, Tema.S(20)));
                 string alt = Durum == 2 ? "Gönderildi" : Durum == 3 ? (Not != "" ? Not : "Gönderilemedi") : Durum == 1 ? (Ilerleme > 0 ? "%" + (int)(Ilerleme * 100) : "Onay bekleniyor…") : Alt;
-                Tema.YaziCiz(g, alt, Tema.Yazi(8.5f), Durum == 2 ? Renk.YesilKoyu : Durum == 3 ? Renk.Pembe : Renk.Yazi2, new RectangleF(x, r.Y + Tema.S(31), w + Tema.S(20), Tema.S(18)));
+                Tema.YaziCiz(g, alt, Tema.Yazi(8.5f), Durum == 2 ? Renk.YesilKoyu : Durum == 3 ? Renk.Hata : Renk.Yazi2, new RectangleF(x, r.Y + Tema.S(31), w + Tema.S(20), Tema.S(18)));
                 var kose = new RectangleF(r.Right - Tema.S(26), r.Y + Tema.S(8), Tema.S(18), Tema.S(18));
                 if (Durum == 2) Tema.IkonCiz(g, Ik.TikDaire, 11f, Renk.Yesil, kose);
-                else if (Durum == 3) Tema.IkonCiz(g, Ik.HataDaire, 11f, Renk.Pembe, kose);
+                else if (Durum == 3) Tema.IkonCiz(g, Ik.HataDaire, 11f, Renk.Hata, kose);
                 else if (Secili) { using (var b = new SolidBrush(Renk.Mavi)) g.FillEllipse(b, kose); Tema.IkonCiz(g, Ik.Tik, 7.5f, Color.White, kose); }
             }
         }

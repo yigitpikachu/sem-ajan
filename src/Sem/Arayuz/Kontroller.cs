@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -16,7 +16,7 @@ namespace Sem.Arayuz
     {
         public string Ikon { get; set; } = "";
         public ButonTuru Tur { get; set; } = ButonTuru.Ikincil;
-        public float Yaricap { get; set; } = 10;
+        public float Yaricap { get; set; } = 8;
         public bool Dikey { get; set; }  // ikon üstte, yazı altta (işlem çubuğu için)
         bool uzerinde, basili;
 
@@ -45,7 +45,7 @@ namespace Sem.Arayuz
         {
             using (var g = CreateGraphics())
             {
-                var w = g.MeasureString(Text, Font).Width;
+                var w = Tema.Olc(g, Text, Font);
                 if (Dikey) { dogal = Math.Max(Tema.S(60), (int)w + Tema.S(14)); Width = dogal; Height = Tema.S(62); }
                 else { dogal = (int)w + Tema.S(Ikon != "" ? 52 : 32) - (Text == "" ? Tema.S(20) : 0); Width = dogal; }
             }
@@ -105,7 +105,7 @@ namespace Sem.Arayuz
             switch (Tur)
             {
                 case ButonTuru.Birincil: ana = Renk.Mavi; break;
-                case ButonTuru.Tehlike: ana = Renk.Pembe; break;
+                case ButonTuru.Tehlike: ana = Renk.Hata; break;
                 case ButonTuru.Basari: ana = Renk.Yesil; break;
                 case ButonTuru.Uyari: ana = Renk.Turuncu; break;
                 default: ana = Color.Empty; break;
@@ -136,7 +136,7 @@ namespace Sem.Arayuz
                     // Basılı tutma: düğme alttan yukarı dolar
                     var eski = g.Clip; g.SetClip(p, CombineMode.Intersect);
                     float h = r.Height * ilerleme;
-                    var renk = ForeColorOzel != Color.Empty ? ForeColorOzel : Renk.Pembe;
+                    var renk = ForeColorOzel != Color.Empty ? ForeColorOzel : Renk.Hata;
                     using (var b = new SolidBrush(Renk.Acik(renk, tamamlandi ? 70 : 46))) g.FillRectangle(b, r.X, r.Bottom - h, r.Width, h);
                     g.Clip = eski;
                 }
@@ -152,7 +152,7 @@ namespace Sem.Arayuz
             if (Ikon != "" && Text != "")
             {
                 // İkon + yazı grubunu ortala
-                float yw = g.MeasureString(Text, Font).Width;
+                float yw = Tema.Olc(g, Text, Font);
                 float toplam = Tema.S(22) + yw;
                 float x0 = Math.Max(Tema.S(10), (Width - toplam) / 2f);
                 Tema.IkonCiz(g, Ikon, 12f, ikonRenk, new RectangleF(x0 - Tema.S(2), 0, Tema.S(22), Height));
@@ -164,6 +164,19 @@ namespace Sem.Arayuz
 
         /// <summary>Sade düğmelerde ikonun özel rengi (ör. kapat için pembe).</summary>
         public Color ForeColorOzel { get; set; } = Color.Empty;
+    }
+
+    /// <summary>Boş liste yerine görünen ortak boş durum (simge, başlık, açıklama).</summary>
+    public class BosPanel : Control
+    {
+        readonly string ikon, baslik, alt;
+        public BosPanel(string ikon, string baslik, string alt)
+        {
+            this.ikon = ikon; this.baslik = baslik; this.alt = alt;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent; Height = Tema.S(240);
+        }
+        protected override void OnPaint(PaintEventArgs e) => Tema.BosCiz(e.Graphics, ClientRectangle, ikon, baslik, alt);
     }
 
     /// <summary>Yuvarlak kenarlı, odaklanınca mavi halkası çıkan metin kutusu.</summary>
@@ -345,7 +358,7 @@ namespace Sem.Arayuz
         };
 
         /// <summary>Kurum sitesindeki gibi küçük, harf aralıklı, büyük harfli üst başlık.</summary>
-        public static Label UstBaslik(string metin, Color? renk = null) => Etiket(metin.ToUpper(new System.Globalization.CultureInfo("tr-TR")), 8f, true, renk ?? Renk.Mavi);
+        public static Label UstBaslik(string metin, Color? renk = null) => Etiket(metin.ToUpper(new System.Globalization.CultureInfo("tr-TR")), 8.5f, true, renk ?? Renk.Yazi3);
     }
 
     /// <summary>
@@ -531,7 +544,7 @@ namespace Sem.Arayuz
         {
             int pad = Tema.S(5), satir = Tema.S(30), ayrac = Tema.S(9), gen = 0;
             using (var g = CreateGraphics())
-                foreach (var o in ogeler) if (!o.Ayrac) gen = Math.Max(gen, (int)Math.Ceiling(g.MeasureString(o.Metin, yazi).Width));
+                foreach (var o in ogeler) if (!o.Ayrac) gen = Math.Max(gen, (int)Math.Ceiling(Tema.Olc(g, o.Metin, yazi)));
             int w = gen + Tema.S(12 + 18 + 10 + 18), y = pad;
             foreach (var o in ogeler) { int h = o.Ayrac ? ayrac : satir; o.Alan = new Rectangle(pad, y, w - 2 * pad, h); y += h; }
             ClientSize = new Size(w, y + pad);
@@ -586,9 +599,9 @@ namespace Sem.Arayuz
                 var o = ogeler[i]; var r = o.Alan;
                 if (o.Ayrac) { using (var pen = new Pen(Renk.Cizgi)) g.DrawLine(pen, r.X + Tema.S(8), r.Y + r.Height / 2, r.Right - Tema.S(8), r.Y + r.Height / 2); continue; }
                 if (i == uzerinde)
-                    using (var yol = Tema.Yuvarlak(r, Tema.S(6))) using (var b = new SolidBrush(o.Tehlike ? Renk.Acik(Renk.Pembe, 22) : Renk.Hover)) g.FillPath(b, yol);
-                var renk = o.Tehlike ? Renk.Pembe : Renk.Yazi;
-                Tema.IkonCiz(g, o.Ikon, 10f, o.Tehlike ? Renk.Pembe : Renk.Yazi2, new RectangleF(r.X + Tema.S(7), r.Y, Tema.S(20), r.Height));
+                    using (var yol = Tema.Yuvarlak(r, Tema.S(6))) using (var b = new SolidBrush(o.Tehlike ? Renk.Acik(Renk.Hata, 22) : Renk.Hover)) g.FillPath(b, yol);
+                var renk = o.Tehlike ? Renk.Hata : Renk.Yazi;
+                Tema.IkonCiz(g, o.Ikon, 10f, o.Tehlike ? Renk.Hata : Renk.Yazi2, new RectangleF(r.X + Tema.S(7), r.Y, Tema.S(20), r.Height));
                 Tema.YaziCiz(g, o.Metin, yazi, renk, new RectangleF(r.X + Tema.S(35), r.Y, r.Width - Tema.S(40), r.Height));
             }
             Tema.PencereKenari(g, Width, Height, dwmYuvarlak, Tema.S(10));

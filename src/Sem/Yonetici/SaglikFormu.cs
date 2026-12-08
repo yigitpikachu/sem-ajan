@@ -1,4 +1,4 @@
-// Merkez > Bilgisayar sağlığı: her bilgisayarın Teşhis özeti tek ekranda; seçilenlere toplu bakım.
+﻿// Merkez > Bilgisayar sağlığı: her bilgisayarın Teşhis özeti tek ekranda; seçilenlere toplu bakım.
 // Arka planda 6 saatte bir açık bilgisayarlar taranır, yeni ciddi sorun Etkinlik'e düşer.
 using System;
 using System.Collections.Concurrent;
@@ -264,7 +264,7 @@ namespace Sem.Yonetici
             sk.Teshis.Click += (s, e) => ac();
             foreach (var c in new Control[] { pn, sk.Ad, sk.Alt, sk.Rozet }) c.Click += (s, e) => ac();
             pn.Controls.AddRange(new Control[] { daire, sk.Ad, sk.Rozet, sk.Alt, sk.Teshis });
-            pn.Paint += (s, e) => { using (var pen = new Pen(Renk.Cizgi)) e.Graphics.DrawRectangle(pen, 0, 0, pn.Width - 1, pn.Height - 1); using (var br = new SolidBrush(sk.Renk)) e.Graphics.FillRectangle(br, 0, 0, Tema.S(3), pn.Height); };
+            pn.Paint += (s, e) => { using (var pen = new Pen(Renk.Cizgi)) e.Graphics.DrawRectangle(pen, 0, 0, pn.Width - 1, pn.Height - 1); };
             satirlar[p.Ad] = sk;
             return kap;
         }
@@ -280,7 +280,7 @@ namespace Sem.Yonetici
             if (!p.Acik) { renk = Renk.Yazi3; rozet = "Kapalı"; }
             else if (tar) { renk = Renk.Mavi; rozet = "Taranıyor…"; }
             else if (d != null && d.Hata != "") { renk = Renk.Yazi3; rozet = "Okunamadı"; }
-            else if (sv == 2) { renk = Renk.PembeKoyu; rozet = "Sorun var"; }
+            else if (sv == 2) { renk = Renk.HataKoyu; rozet = "Sorun var"; }
             else if (sv == 1) { renk = Renk.Turuncu; rozet = "Dikkat"; }
             else if (sv >= -1 && d != null) { renk = Renk.YesilKoyu; rozet = "İyi"; }
             else { renk = Renk.Yazi3; rozet = "Taranmadı"; }
@@ -291,7 +291,7 @@ namespace Sem.Yonetici
             {
                 alt = p.Acik ? (tar ? "Bilgiler alınıyor…" : "Henüz taranmadı") : "Bilgisayar kapalı";
                 var son0 = d?.Islemler.FirstOrDefault();
-                if (son0 != null) alt += " · son işlem: " + IslemKaydi.Adi(son0.Islem, son0.Ad) + (son0.Durum == "t" ? " ✓" : " (sorunlu: " + son0.Sonuc + ")");
+                if (son0 != null) alt += " · son işlem: " + IslemKaydi.Adi(son0.Islem, son0.Ad) + (son0.Durum == "t" ? " (tamam)" : " (sorunlu: " + son0.Sonuc + ")");
             }
             else if (d.Hata != "") alt = d.Hata;
             else
@@ -300,7 +300,7 @@ namespace Sem.Yonetici
                 alt = en == null ? "Belirgin bir sorun görünmüyor" : en.Baslik + (adet > 1 ? " · ve " + (adet - 1) + " konu daha" : "");
                 alt += " · " + d.Zaman.ToString("d MMM HH:mm", tr) + (p.Acik ? "" : " (kapanmadan önce)");
                 var son = d.Islemler.FirstOrDefault(i => !i.Suruyor && (DateTime.Now - i.Bit).TotalHours < 24);
-                if (son != null) alt += " · son işlem: " + IslemKaydi.Adi(son.Islem, son.Ad) + (son.Durum == "t" ? " ✓" : " (sorunlu)");
+                if (son != null) alt += " · son işlem: " + IslemKaydi.Adi(son.Islem, son.Ad) + (son.Durum == "t" ? " (tamam)" : " (sorunlu)");
             }
             // Yalnızca değişen yazı/renk güncellenir
             if (sk.Rozet.Text != rozet) sk.Rozet.Text = rozet;
@@ -311,7 +311,7 @@ namespace Sem.Yonetici
             var adRenk = p.Acik ? Renk.Yazi : Renk.Yazi3;
             if (sk.Ad.ForeColor != adRenk) sk.Ad.ForeColor = adRenk;
             sk.Teshis.Enabled = p.Acik; sk.Pn.Cursor = sk.Daire.Cursor = p.Acik ? Cursors.Hand : Cursors.Default;
-            if (sk.Renk != renk) { sk.Renk = renk; sk.Pn.Invalidate(new Rectangle(0, 0, Tema.S(4), sk.Pn.Height)); }
+            sk.Renk = renk;
         }
     }
 }

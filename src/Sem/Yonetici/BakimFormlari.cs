@@ -1,4 +1,4 @@
-// Uzaktan kontrol, bilgisayar bilgileri (envanter) ve program kurma (winget) pencereleri.
+﻿// Uzaktan kontrol, bilgisayar bilgileri (envanter) ve program kurma (winget) pencereleri.
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -314,7 +314,7 @@ namespace Sem.Yonetici
                 sb.Append("\r\n" + Q("Program") + ";" + Q("Sürüm") + "\r\n");
                 foreach (var p in veri["programlar"].Split('\n').Where(x => x.Length > 1)) { var a = p.Split('|'); sb.Append(Q(a[0]) + ";" + Q(a.Length > 1 ? a[1] : "") + "\r\n"); }
                 File.WriteAllText(d.FileName, sb.ToString(), new UTF8Encoding(true));
-                durum.Text = "✓ Kaydedildi";
+                durum.Text = "Kaydedildi";
             }
         }
     }
@@ -353,7 +353,7 @@ namespace Sem.Yonetici
         {
             this.hedefler = hedefler;
             int g = Icerik.Width;
-            mod = new HapSecici(("Kur", Renk.Mavi), ("Kurulu olanlar / Kaldır", Renk.PembeKoyu)) { Location = new Point(0, 0), Width = g - Tema.S(170) };
+            mod = new HapSecici(("Kur", Renk.Mavi), ("Kurulu olanlar / Kaldır", Renk.HataKoyu)) { Location = new Point(0, 0), Width = g - Tema.S(170) };
             var ust = Yazi.Etiket(hedefler.Count == 1 ? hedefler[0].Baslik : hedefler.Count + " bilgisayar seçili", 9.5f, false, Renk.Yazi2, false);
             ust.SetBounds(g - Tema.S(170), Tema.S(8), Tema.S(170), Tema.S(24)); ust.TextAlign = ContentAlignment.TopRight;
             var kart = new KartPanel { Location = new Point(0, Tema.S(46)), Size = new Size(g, Icerik.Height - Tema.S(46 + 140)), Padding = Tema.Pd(6, 8, 6, 8), BackColor = Renk.Zemin, Golge = false };
@@ -629,11 +629,11 @@ namespace Sem.Yonetici
                 var ad = Yazi.Etiket(b.Pc.Baslik, 12f, true, Renk.Yazi, false); ad.SetBounds(0, y, g / 2, Tema.S(28));
                 int kal = b.Ogeler.Count(o => o.Kod == "K"), top = b.Ogeler.Count(o => o.Kod == "T"), sil = b.Ogeler.Count(o => o.Kod == "S");
                 var ozet = Yazi.Etiket(b.Sonuc ?? (b.Hata != null ? b.Hata : calisiyor && b.Ogeler.Count == 0 ? "Taranıyor…" : kal + " kalır  ·  " + top + " toplanır  ·  " + sil + " silinir"),
-                    9.5f, false, b.Hata != null ? Renk.PembeKoyu : b.Sonuc != null ? Renk.YesilKoyu : Renk.Yazi2, false);
+                    9.5f, false, b.Hata != null ? Renk.HataKoyu : b.Sonuc != null ? Renk.YesilKoyu : Renk.Yazi2, false);
                 ozet.SetBounds(g / 2, y + Tema.S(4), g / 2, Tema.S(24)); ozet.TextAlign = ContentAlignment.TopRight; ozet.AutoEllipsis = true;
                 govde.Controls.Add(ad); govde.Controls.Add(ozet);
                 y += Tema.S(36);
-                foreach (var (kod, baslik, renk) in new[] { ("S", "Silinecek", Renk.PembeKoyu), ("T", "Materyaller klasörüne toplanacak", Renk.Mavi) })
+                foreach (var (kod, baslik, renk) in new[] { ("S", "Silinecek", Renk.HataKoyu), ("T", "Materyaller klasörüne toplanacak", Renk.Mavi) })
                 {
                     var l = b.Ogeler.Where(o => o.Kod == kod).ToList();
                     if (l.Count == 0) continue;
@@ -683,7 +683,7 @@ namespace Sem.Yonetici
                     {
                         var m = new Mesaj("MASAUSTU_DUZENLE"); m["plan"] = x.plan;
                         var c = Baglanti.Gonder(x.b.Pc.Ip, m, 300000);
-                        x.b.Sonuc = c.Tamam ? "✓ " + c["aciklama"] : null;
+                        x.b.Sonuc = c.Tamam ? "" + c["aciklama"] : null;
                         if (!c.Tamam) x.b.Hata = c["aciklama"];
                     }
                     catch (Exception e) { x.b.Hata = e.Message; }
@@ -715,11 +715,19 @@ namespace Sem.Yonetici
             SabitBoyut = true;
             int g = Icerik.Width;
             var govde = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
-            var kutu = InceKaydirma.Sar(govde); kutu.SetBounds(0, 0, g, Icerik.Height - Tema.S(48));
-            var durum = Yazi.Etiket("Lisans bilgileri alınıyor…", 9.5f, false, Renk.Yazi2, false);
-            durum.SetBounds(0, Icerik.Height - Tema.S(36), g, Tema.S(36)); durum.TextAlign = ContentAlignment.MiddleLeft;
-            kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; durum.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            // Özet satırı tablonun üstünde; tablo kalan alanı kaplar
+            var durum = Yazi.Etiket(pcler.Count == 0 ? "" : "Lisans bilgileri alınıyor…", 10f, true, Renk.Yazi2, false);
+            durum.SetBounds(0, 0, g, Tema.S(28)); durum.TextAlign = ContentAlignment.MiddleLeft;
+            var kutu = InceKaydirma.Sar(govde); kutu.SetBounds(0, Tema.S(40), g, Icerik.Height - Tema.S(40));
+            kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; durum.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Icerik.Controls.Add(kutu); Icerik.Controls.Add(durum);
+            if (pcler.Count == 0)
+            {
+                durum.Visible = false; kutu.Top = 0; kutu.Height = Icerik.Height;
+                kutu.Visible = false;
+                Icerik.Controls.Add(new BosPanel(Ik.Kalkan, "Açık bilgisayar yok", "Windows ve Office lisans durumu açık bilgisayarlardan okunur.") { Bounds = new Rectangle(0, 0, g, Tema.S(240)), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right });
+                return;
+            }
             int w = g - Tema.S(26);
             var b1 = Yazi.UstBaslik("Bilgisayar", Renk.Yazi3); b1.Location = new Point(0, 0);
             var b2 = Yazi.UstBaslik("Windows", Renk.Yazi3); b2.Location = new Point(Tema.S(190), 0);
@@ -756,13 +764,13 @@ namespace Sem.Yonetici
                         BeginInvoke((Action)(() =>
                         {
                             var (wl, ol) = satirlar[p];
-                            wl.Text = win; wl.ForeColor = winOk ? Renk.YesilKoyu : Renk.PembeKoyu;
-                            ol.Text = off; ol.ForeColor = offOk ? Renk.YesilKoyu : off == "Kurulu değil" ? Renk.Yazi3 : Renk.PembeKoyu;
+                            wl.Text = win; wl.ForeColor = winOk ? Renk.YesilKoyu : Renk.HataKoyu;
+                            ol.Text = off; ol.ForeColor = offOk ? Renk.YesilKoyu : off == "Kurulu değil" ? Renk.Yazi3 : Renk.HataKoyu;
                         }));
                     }
                     catch { }
                 });
-                try { BeginInvoke((Action)(() => { durum.Text = sorunlu == 0 ? "✓ Hepsi lisanslı" : sorunlu + " bilgisayarda lisans sorunu var"; durum.ForeColor = sorunlu == 0 ? Renk.YesilKoyu : Renk.PembeKoyu; })); } catch { }
+                try { BeginInvoke((Action)(() => { durum.Text = sorunlu == 0 ? satirlar.Count + " bilgisayarın hepsi lisanslı" : satirlar.Count + " bilgisayardan " + sorunlu + " tanesinde lisans sorunu var"; durum.ForeColor = sorunlu == 0 ? Renk.YesilKoyu : Renk.HataKoyu; })); } catch { }
             });
         }
     }

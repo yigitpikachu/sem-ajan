@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -225,7 +225,7 @@ namespace Sem.Ajan
                     break;
                 }
                 case "TUS_GOSTERGE":
-                    try { TusGostergesi.Ayarla(gizli, p.Length > 1 && p[1] == "1"); } catch (Exception e) { Gunluk.Yaz("Tuş göstergesi: " + e.Message); }
+                    try { TusGostergesi.Ayarla(gizli, p.Length > 1 && p[1] == "1", p.Length > 2 && p[2] == "1"); } catch (Exception e) { Gunluk.Yaz("Tuş göstergesi: " + e.Message); }
                     break;
                 case "KABUK":
                     try { KlasikMenu(p.Length > 1 && p[1] == "1"); } catch (Exception e) { Gunluk.Yaz("Klasik menü: " + e.Message); }
@@ -248,7 +248,7 @@ namespace Sem.Ajan
                         gizli.BeginInvoke((Action)(() =>
                         {
                             if (hata == null) new BildirimForm("Yazdırılıyor", kimden + ": " + Path.GetFileName(yol), Ik.YaziciIk, Renk.Mavi).Show();
-                            else new BildirimForm("Yazdırılamadı", Path.GetFileName(yol) + "\n" + hata, Ik.Uyari, Renk.Pembe, () => KlasorAc(Path.GetDirectoryName(yol))).Show();
+                            else new BildirimForm("Yazdırılamadı", Path.GetFileName(yol) + "\n" + hata, Ik.Uyari, Renk.Hata, () => KlasorAc(Path.GetDirectoryName(yol))).Show();
                         }));
                     });
                     break;

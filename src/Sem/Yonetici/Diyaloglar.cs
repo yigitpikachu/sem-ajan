@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -63,7 +63,7 @@ namespace Sem.Yonetici
             var b = Yazi.Etiket("Sem Ajan", 17f, true, Renk.Yazi, false); b.TextAlign = ContentAlignment.MiddleCenter; b.SetBounds(0, Tema.S(122), g, Tema.S(36));
             var a = Yazi.Etiket("Devam etmek için yönetici şifrenizi girin.", 10f, false, Renk.Yazi2, false); a.TextAlign = ContentAlignment.MiddleCenter; a.SetBounds(0, Tema.S(160), g, Tema.S(24));
             sifre = new Giris(true) { Location = new Point(0, Tema.S(212)), Width = g, Ipucu = "Yönetici şifresi" };
-            var hata = Yazi.Etiket("", 9f, false, Renk.Pembe, false); hata.TextAlign = ContentAlignment.MiddleCenter; hata.SetBounds(0, Tema.S(258), g, Tema.S(22));
+            var hata = Yazi.Etiket("", 9f, false, Renk.Hata, false); hata.TextAlign = ContentAlignment.MiddleCenter; hata.SetBounds(0, Tema.S(258), g, Tema.S(22));
             var gir = new Buton("Giriş yap", Ik.Sag, ButonTuru.Birincil) { Location = new Point(0, Tema.S(290)), Width = g, Height = Tema.S(48) };
             Icerik.Controls.AddRange(new Control[] { logo, b, a, sifre, hata, gir });
             int deneme = 0;
@@ -474,7 +474,7 @@ namespace Sem.Yonetici
             yeni1 = new Giris(true) { Location = new Point(0, Tema.S(164)), Width = g, Ipucu = "En az 4 karakter" };
             Diyalog.Baslik(Icerik, "Yeni şifre tekrar", Tema.S(220));
             yeni2 = new Giris(true) { Location = new Point(0, Tema.S(244)), Width = g };
-            var hata = Yazi.Etiket("", 9f, false, Renk.Pembe); hata.Location = new Point(0, Tema.S(294));
+            var hata = Yazi.Etiket("", 9f, false, Renk.Hata); hata.Location = new Point(0, Tema.S(294));
             Icerik.Controls.AddRange(new Control[] { eski, yeni1, yeni2, hata });
             var ok = Diyalog.AltDugmeler(this, "Değiştir", ButonTuru.Birincil, Ik.Anahtar);
             ok.Click += (s, e) =>
@@ -518,7 +518,7 @@ namespace Sem.Yonetici
                     }
                     catch (Exception e) { hata = e.Message; }
                 }
-                BeginInvoke((Action)(() => { UseWaitCursor = false; Git(hedef); durumSonra = "✓ " + ok + " dosya gönderildi" + (hata != "" ? "  ·  Hata: " + hata : ""); }));
+                BeginInvoke((Action)(() => { UseWaitCursor = false; Git(hedef); durumSonra = "" + ok + " dosya gönderildi" + (hata != "" ? "  ·  Hata: " + hata : ""); }));
             });
         }
 
@@ -634,7 +634,7 @@ namespace Sem.Yonetici
                     }
                     catch (Exception e) { hata = e.Message; }
                 }
-                BeginInvoke((Action)(() => { UseWaitCursor = false; durum.Text = "✓ " + ok + " dosya indirildi" + (hata != "" ? "  ·  Hata: " + hata : "") + "  →  " + hedef; }));
+                BeginInvoke((Action)(() => { UseWaitCursor = false; durum.Text = "" + ok + " dosya indirildi" + (hata != "" ? "  ·  Hata: " + hata : "") + "  →  " + hedef; }));
             });
         }
 
@@ -765,7 +765,7 @@ namespace Sem.Yonetici
                     BeginInvoke((Action)(() =>
                     {
                         if (yok) { Durum("Henüz yayınlanmış sürüm yok", Ik.Bilgi, Renk.Mavi); notlar.Text = "Yeni bir sürüm yayınlanınca burada görünecek."; }
-                        else { Durum("Denetlenemedi", Ik.Uyari, Renk.Pembe); notlar.Text = "İnternet bağlantısını kontrol edin. (" + e.Message + ")"; }
+                        else { Durum("Denetlenemedi", Ik.Uyari, Renk.Hata); notlar.Text = "İnternet bağlantısını kontrol edin. (" + e.Message + ")"; }
                         Diz();
                     }));
                 }
@@ -784,7 +784,7 @@ namespace Sem.Yonetici
                 }
                 catch (Exception e)
                 {
-                    BeginInvoke((Action)(() => { dagit.Enabled = true; dagit.Text = "Tekrar dene"; Durum("İndirilemedi", Ik.Uyari, Renk.Pembe); notlar.Text = e.Message; Diz(); }));
+                    BeginInvoke((Action)(() => { dagit.Enabled = true; dagit.Text = "Tekrar dene"; Durum("İndirilemedi", Ik.Uyari, Renk.Hata); notlar.Text = e.Message; Diz(); }));
                 }
             });
         }
@@ -818,12 +818,12 @@ namespace Sem.Yonetici
             var g = e.Graphics; Tema.Kaliteli(g);
             alanlar.Clear();
             float x = 0;
-            using (var f = Tema.Yazi(9.5f))
+            var f = Tema.Yazi(9.5f);
                 for (int i = 0; i < secenekler.Length; i++)
                 {
                     var (metin, renk) = secenekler[i];
                     bool s = i == secili;
-                    float w = g.MeasureString(metin, f).Width + Tema.S(renk == Color.Empty ? 24 : 40);
+                    float w = Tema.Olc(g, metin, f) + Tema.S(renk == Color.Empty ? 24 : 40);
                     var r = new RectangleF(x, 0.5f, w, Height - 1.5f);
                     alanlar.Add(r);
                     using (var yol = Tema.Yuvarlak(r, r.Height / 2))
@@ -852,8 +852,10 @@ namespace Sem.Yonetici
         public string GorunenAd => ad.Text.Trim();
         public string Grup => Gruplar.Liste[grup.Secili].Kod;
         public string Simge { get; private set; }
+        readonly Anahtar altQ;
+        public bool AltQ => altQ.Acik;
 
-        public PcDuzenleForm(Pc pc) : base("Bilgisayarı düzenle", 520, 470)
+        public PcDuzenleForm(Pc pc, bool altQAcik) : base("Bilgisayarı düzenle", 520, 556)
         {
             int g = Icerik.Width;
             Simge = pc.Simge;
@@ -872,7 +874,8 @@ namespace Sem.Yonetici
                 b.Click += (s, e) => { Simge = (string)b.Tag; foreach (var x in simgeler) { x.Tur = x == b ? ButonTuru.Birincil : ButonTuru.Ikincil; x.Invalidate(); } };
                 simgeler.Add(b); akis.Controls.Add(b);
             }
-            Icerik.Controls.AddRange(new Control[] { a, ad, grup, akis });
+            altQ = new Anahtar("Alt+Q ile öndeki programı kapat", "Sol Alt + Q, öndeki programı kapatır. Kaydedilmemiş belge varsa program yine sorar.") { Location = new Point(0, Tema.S(328)), Width = g, Acik = altQAcik };
+            Icerik.Controls.AddRange(new Control[] { a, ad, grup, akis, altQ });
             var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil, Ik.Tik);
             ok.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
             ad.Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; DialogResult = DialogResult.OK; Close(); } };
@@ -922,7 +925,7 @@ namespace Sem.Yonetici
             sat.Nokta.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); using (var b = new SolidBrush(renk)) e.Graphics.FillEllipse(b, Tema.S(1), Tema.S(1), Tema.S(11), Tema.S(11)); };
             sat.Ad = new Giris { Text = ad, Width = g - Tema.S(76), Ipucu = "Grup adı, ör. Öğretmenler odası" };
             sat.Ad.Kutu.MaxLength = 30;
-            sat.Sil = new Buton("", Ik.Sil, ButonTuru.Sade) { Size = Tema.S(38, 38), ForeColorOzel = Renk.Pembe, TabStop = false };
+            sat.Sil = new Buton("", Ik.Sil, ButonTuru.Sade) { Size = Tema.S(38, 38), ForeColorOzel = Renk.Hata, TabStop = false };
             if (kod == Gruplar.Varsayilan) { sat.Sil.Visible = false; new ToolTip().SetToolTip(sat.Ad.Kutu, "Gruba atanmamış bilgisayarlar burada durur."); }
             else new ToolTip().SetToolTip(sat.Sil, "Grubu sil");
             sat.Sil.Click += (s, e) =>
@@ -1093,7 +1096,7 @@ namespace Sem.Yonetici
                     BeginInvoke((Action)(() =>
                     {
                         if (img != null) { var eski = son; son = img; resim.Image = img; eski?.Dispose(); durum.Text = "Canlı  ·  " + DateTime.Now.ToString("HH:mm:ss"); durum.ForeColor = Renk.YesilKoyu; }
-                        else { durum.Text = hata; durum.ForeColor = Renk.Pembe; }
+                        else { durum.Text = hata; durum.ForeColor = Renk.Hata; }
                     }));
                 }
                 catch { img?.Dispose(); }
@@ -1207,7 +1210,7 @@ namespace Sem.Yonetici
             var d1 = dugme("Duyuru gönder", Ik.Megafon, ButonTuru.Ikincil);
             var d2 = dugme("Bugün kapanmasın", Ik.Duraklat, ButonTuru.Ikincil);
             var d3 = dugme("Hepsini kilitle  (basılı tutun)", Ik.Kilit, ButonTuru.Ikincil);
-            d3.BasiliTut = true; d3.ForeColorOzel = Renk.Pembe;
+            d3.BasiliTut = true; d3.ForeColorOzel = Renk.Hata;
             var d4 = dugme("Paneli aç", Ik.Ac, ButonTuru.Birincil);
             d1.Click += (s, e) => { Close(); duyuru(); };
             d2.Click += (s, e) => { Close(); bugunKapanmasin(); };

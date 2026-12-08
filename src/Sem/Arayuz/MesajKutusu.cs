@@ -22,7 +22,7 @@ namespace Sem.Arayuz
 
         public static bool? Sor(IWin32Window sahip, string baslik, string metin, string evet = "Evet", bool tehlike = false)
         {
-            using (var f = Olustur(baslik, metin, tehlike ? Ik.Uyari : Ik.Bilgi, tehlike ? Renk.Pembe : Renk.Mavi))
+            using (var f = Olustur(baslik, metin, tehlike ? Ik.Uyari : Ik.Bilgi, tehlike ? Renk.Hata : Renk.Mavi))
             {
                 bool? sonuc = null;
                 var ok = new Buton(evet, "", tehlike ? ButonTuru.Tehlike : ButonTuru.Birincil);

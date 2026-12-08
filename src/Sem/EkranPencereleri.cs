@@ -118,7 +118,7 @@ namespace Sem.Ajan
             Text = "Sem - Bilgisayar kapanıyor"; TopMost = true; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen;
             int g = Icerik.Width;
 
-            var ust = Yazi.UstBaslik("Bilgisayar kapanıyor", Renk.Pembe);
+            var ust = Yazi.UstBaslik("Bilgisayar kapanıyor", Renk.Hata);
             ust.Location = new Point((g - ust.PreferredWidth) / 2, 0);
             var bas = Yazi.Etiket(neden, 13f, true, Renk.Yazi, false);
             bas.TextAlign = ContentAlignment.MiddleCenter; bas.SetBounds(0, Tema.S(22), g, Tema.S(56));
@@ -146,7 +146,7 @@ namespace Sem.Ajan
             sifrePanel = new Panel { Location = new Point(0, y), Size = new Size(g, Tema.S(70)), Visible = false, BackColor = Renk.Zemin };
             sifre = new Giris(true) { Width = g - Tema.S(110), Location = new Point(0, 0), Ipucu = "Yönetici şifresi" };
             var onay = new Buton("Onayla", "", ButonTuru.Birincil) { Location = new Point(g - Tema.S(100), 0), Size = Tema.S(100, 42) };
-            hata = Yazi.Etiket("", 9f, false, Renk.Pembe);
+            hata = Yazi.Etiket("", 9f, false, Renk.Hata);
             hata.Location = new Point(Tema.S(4), Tema.S(48));
             sifrePanel.Controls.AddRange(new Control[] { sifre, onay, hata });
             Icerik.Controls.Add(sifrePanel);
@@ -191,8 +191,8 @@ namespace Sem.Ajan
                 var g = e.Graphics; Tema.Kaliteli(g);
                 float k = Tema.S(10);
                 var r = new RectangleF(k, k, Width - k * 2 - 1, Height - k * 2 - 1);
-                using (var pen = new Pen(Renk.Acik(Renk.Pembe, 30), k)) g.DrawEllipse(pen, r);
-                using (var pen = new Pen(Renk.Pembe, k) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var pen = new Pen(Renk.Acik(Renk.Hata, 30), k)) g.DrawEllipse(pen, r);
+                using (var pen = new Pen(Renk.Hata, k) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     if (Oran > 0.002f) g.DrawArc(pen, r, -90, 360 * Math.Min(1, Oran));
                 Tema.YaziCiz(g, Metin, Tema.YaziKalin(28f), Renk.Yazi, new RectangleF(0, -Tema.S(10), Width, Height), StringAlignment.Center);
                 Tema.YaziCiz(g, AltMetin, Tema.Yazi(9f), Renk.Yazi2, new RectangleF(0, Tema.S(34), Width, Height), StringAlignment.Center);
@@ -269,7 +269,7 @@ namespace Sem.Ajan
         void Gonder()
         {
             var metin = not.Text.Trim();
-            if (metin == "" && !ekle.Acik) { durum.Text = "Lütfen kısaca ne olduğunu yazın."; durum.ForeColor = Renk.PembeKoyu; return; }
+            if (metin == "" && !ekle.Acik) { durum.Text = "Lütfen kısaca ne olduğunu yazın."; durum.ForeColor = Renk.HataKoyu; return; }
             gonder.Enabled = false; durum.Text = "Gönderiliyor…"; durum.ForeColor = Renk.Yazi2;
             ekran.Gonder("SORUN", metin, ekle.Acik ? resim : "", Environment.UserName);
             var t = new Timer { Interval = 8000 };
@@ -281,7 +281,7 @@ namespace Sem.Ajan
         {
             if (IsDisposed) return;
             if (ok) { Close(); new BildirimForm("Sorun bildirildi", "Yönetime iletildi. En kısa sürede bakılacak.", Ik.TikDaire, Renk.YesilKoyu).Show(); return; }
-            gonder.Enabled = true; durum.Text = "Gönderilemedi. Biraz sonra tekrar deneyin."; durum.ForeColor = Renk.PembeKoyu;
+            gonder.Enabled = true; durum.Text = "Gönderilemedi. Biraz sonra tekrar deneyin."; durum.ForeColor = Renk.HataKoyu;
         }
     }
 }

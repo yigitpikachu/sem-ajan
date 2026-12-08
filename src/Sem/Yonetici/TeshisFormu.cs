@@ -1,4 +1,4 @@
-// Teşhis ve hızlandır: bilgisayarın son 2 günlük performans kaydını ve Windows hata günlüklerini inceleyip
+﻿// Teşhis ve hızlandır: bilgisayarın son 2 günlük performans kaydını ve Windows hata günlüklerini inceleyip
 // yavaşlığın muhtemel nedenlerini düz Türkçe yazar; yazılımdan kaynaklananlar tek tıkla çözülür.
 using System;
 using System.Collections.Generic;
@@ -451,14 +451,14 @@ namespace Sem.Yonetici
             var g = e.Graphics; Tema.Kaliteli(g);
             g.Clear(Renk.Yuzey);
             using (var pen = new Pen(Renk.Cizgi)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
-            var seriler = new (string ad, Color renk, Func<PerfOlcum, int> d)[] { ("İşlemci hızı", Renk.Mavi, x => x.Hiz), ("İşlemci yükü", Renk.Yazi3, x => x.Cpu), ("RAM", Renk.Pembe, x => x.Ram) };
+            var seriler = new (string ad, Color renk, Func<PerfOlcum, int> d)[] { ("İşlemci hızı", Renk.Mavi, x => x.Hiz), ("İşlemci yükü", Renk.Yazi3, x => x.Cpu), ("RAM", Renk.Hata, x => x.Ram) };
             float lx = Tema.S(12);
-            using (var f = Tema.Yazi(8.5f))
+            var f = Tema.Yazi(8.5f);
                 foreach (var s in seriler)
                 {
                     using (var b = new SolidBrush(s.renk)) g.FillEllipse(b, lx, Tema.S(10), Tema.S(8), Tema.S(8));
-                    using (var b = new SolidBrush(Renk.Yazi2)) g.DrawString(s.ad, f, b, lx + Tema.S(11), Tema.S(5));
-                    lx += g.MeasureString(s.ad, f).Width + Tema.S(26);
+                    Tema.YaziCiz(g, s.ad, f, Renk.Yazi2, new RectangleF(lx + Tema.S(11), Tema.S(5), Tema.S(200), Tema.S(18)), StringAlignment.Near, StringAlignment.Near);
+                    lx += Tema.Olc(g, s.ad, f) + Tema.S(26);
                 }
             var r = new RectangleF(Tema.S(12), Tema.S(28), Width - Tema.S(24), Height - Tema.S(46));
             using (var pen = new Pen(Renk.Cizgi) { DashStyle = DashStyle.Dot }) foreach (var y in new[] { 0, 50, 100 }) g.DrawLine(pen, r.Left, r.Bottom - r.Height * y / 100f, r.Right, r.Bottom - r.Height * y / 100f);
@@ -485,10 +485,11 @@ namespace Sem.Yonetici
                     if (noktalar.Count > 1) g.DrawLines(pen, noktalar.ToArray());
                 }
             }
-            using (var f = Tema.Yazi(8f)) using (var b = new SolidBrush(Renk.Yazi3))
+            var fz = Tema.Yazi(8f); using (var b = new SolidBrush(Renk.Yazi3))
             {
-                g.DrawString(t0.ToString("d MMM HH:mm", new CultureInfo("tr-TR")), f, b, r.Left, r.Bottom + Tema.S(2));
-                var son = t1.ToString("d MMM HH:mm", new CultureInfo("tr-TR")); g.DrawString(son, f, b, r.Right - g.MeasureString(son, f).Width, r.Bottom + Tema.S(2));
+                var alt = new RectangleF(r.Left, r.Bottom + Tema.S(2), r.Width, Tema.S(18));
+                Tema.YaziCiz(g, t0.ToString("d MMM HH:mm", new CultureInfo("tr-TR")), fz, Renk.Yazi3, alt, StringAlignment.Near, StringAlignment.Near);
+                Tema.YaziCiz(g, t1.ToString("d MMM HH:mm", new CultureInfo("tr-TR")), fz, Renk.Yazi3, alt, StringAlignment.Far, StringAlignment.Near);
             }
         }
     }
@@ -600,7 +601,7 @@ namespace Sem.Yonetici
         Control Kart(Bulgu b)
         {
             int w = liste.Genislik;
-            var renk = b.Olasilik == 2 ? Renk.PembeKoyu : b.Olasilik == 1 ? Renk.Turuncu : Renk.Yazi2;
+            var renk = b.Olasilik == 2 ? Renk.HataKoyu : b.Olasilik == 1 ? Renk.Turuncu : Renk.Yazi2;
             var olas = b.Olasilik == 2 ? "Yüksek ihtimal" : b.Olasilik == 1 ? "Orta" : b.Olasilik == 0 ? "Düşük" : "Bakım";
             var p = new Panel { Width = w, BackColor = Renk.Yuzey, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             var t = Yazi.Etiket(b.Baslik, 10.5f, true, renk, false); t.SetBounds(Tema.S(14), Tema.S(10), w - Tema.S(200), Tema.S(24)); t.AutoEllipsis = true;
@@ -623,14 +624,14 @@ namespace Sem.Yonetici
                 p.Controls.Add(c);
                 if (son != null && !suruyor)
                 {
-                    var sn = Yazi.Etiket("Son: " + son.Bit.ToString("d MMM HH:mm", new CultureInfo("tr-TR")) + " · " + son.Sonuc, 8.75f, false, son.Durum == "t" ? Renk.YesilKoyu : Renk.PembeKoyu, false);
+                    var sn = Yazi.Etiket("Son: " + son.Bit.ToString("d MMM HH:mm", new CultureInfo("tr-TR")) + " · " + son.Sonuc, 8.75f, false, son.Durum == "t" ? Renk.YesilKoyu : Renk.HataKoyu, false);
                     sn.SetBounds(c.Right + Tema.S(12), y + (c.Height - Tema.S(20)) / 2, w - c.Right - Tema.S(26), Tema.S(20)); sn.AutoEllipsis = true; sn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
                     p.Controls.Add(sn);
                 }
                 y += c.Height + Tema.S(6);
             }
             p.Height = y + Tema.S(10);
-            p.Paint += (s, e) => { using (var pen = new Pen(Renk.Cizgi)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); using (var br = new SolidBrush(renk)) e.Graphics.FillRectangle(br, 0, 0, Tema.S(3), p.Height); };
+            p.Paint += (s, e) => { using (var pen = new Pen(Renk.Cizgi)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); };
             var kap = new Panel { Width = w, Height = p.Height + Tema.S(10), BackColor = Renk.Zemin, Anchor = p.Anchor };
             kap.Controls.Add(p); p.Location = Point.Empty;
             return Sar(kap);
@@ -722,7 +723,7 @@ namespace Sem.Yonetici
         {
             int w = liste.Genislik;
             var tr = new CultureInfo("tr-TR");
-            var renk = x.Suruyor ? Renk.Mavi : x.Durum == "t" ? Renk.YesilKoyu : x.Durum == "y" ? Renk.Turuncu : Renk.PembeKoyu;
+            var renk = x.Suruyor ? Renk.Mavi : x.Durum == "t" ? Renk.YesilKoyu : x.Durum == "y" ? Renk.Turuncu : Renk.HataKoyu;
             var p = new Panel { Width = w, BackColor = Renk.Yuzey, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             var baslik = x.Islem == "geri" ? "Geri al: " + IslemKaydi.Adi(islemler.FirstOrDefault(k => k.Id == x.Ad)?.Islem ?? "", islemler.FirstOrDefault(k => k.Id == x.Ad)?.Ad ?? "").TrimEnd(' ', ':') : IslemKaydi.Adi(x.Islem, x.Ad);
             var t = Yazi.Etiket(baslik, 10f, true, Renk.Yazi, false); t.SetBounds(Tema.S(14), Tema.S(9), w - Tema.S(220), Tema.S(22)); t.AutoEllipsis = true;
@@ -751,12 +752,11 @@ namespace Sem.Yonetici
             }
             else
             {
-                d.Text = x.Durum == "t" ? "✓ Tamamlandı" : x.Durum == "y" ? "Yarıda kaldı" : "Sorun var";
+                d.Text = x.Durum == "t" ? "Tamamlandı" : x.Durum == "y" ? "Yarıda kaldı" : "Sorun var";
                 a.Text = x.Bas.ToString("d MMM HH:mm", tr) + (x.Bit > x.Bas ? " · " + IslemKaydi.Sure(x.Bit - x.Bas) + " sürdü" : "");
-                var sn = Yazi.Etiket(x.Sonuc, 9.25f, false, x.Durum == "t" ? Renk.Yazi : renk, false);
-                int sh; using (var g = CreateGraphics()) sh = (int)Math.Ceiling(g.MeasureString(x.Sonuc, sn.Font, w - Tema.S(28)).Height) + Tema.S(2);
-                sn.SetBounds(Tema.S(14), y - Tema.S(2), w - Tema.S(28), sh); sn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-                p.Controls.Add(sn); y += sh + Tema.S(4);
+                var sn = AsamaSatirlari(x.Sonuc, w - Tema.S(28), x.Durum == "t" ? Renk.Yazi : renk);
+                sn.Location = new Point(Tema.S(14), y - Tema.S(2));
+                p.Controls.Add(sn); y += sn.Height + Tema.S(6);
                 // Sonraki adım: tarama hata bulduysa açılışta onarım
                 var sonraki = x.Ek == "diskonar" ? ("diskonar", "Açılışta onar") : x.Ek == "dism" ? ("dism", "Windows onarımını başlat") : x.Ek == "sfc" && x.Islem == "dism" ? ("sfc", "Sistem dosyalarını onar") : x.Ek == "tamvirus" ? ("tamvirus", "Tam virüs taraması yap") : (null, null);
                 if (sonraki.Item1 != null && !islemler.Any(k => k.Islem == sonraki.Item1 && k.Bas > x.Bas))
@@ -789,9 +789,55 @@ namespace Sem.Yonetici
                 }
             }
             p.Height = y + Tema.S(6);
-            p.Paint += (s, e) => { using (var pen = new Pen(Renk.Cizgi)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); using (var br = new SolidBrush(renk)) e.Graphics.FillRectangle(br, 0, 0, Tema.S(3), p.Height); };
+            p.Paint += (s, e) => { using (var pen = new Pen(Renk.Cizgi)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1); };
             var kap = new Panel { Width = w, Height = p.Height + Tema.S(8), BackColor = Renk.Zemin, Anchor = p.Anchor };
             kap.Controls.Add(p); p.Location = Point.Empty;
+            return kap;
+        }
+
+        /// <summary>"Virüs: temiz / Disk: temiz / ..." sonucunu aşama aşama satırlara böler; her satırın başında durum simgesi olur.</summary>
+        Control AsamaSatirlari(string sonuc, int w, Color tekRenk)
+        {
+            var kap = new Panel { Width = w, BackColor = Renk.Yuzey, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            var parcalar = (sonuc ?? "").Split(new[] { " / " }, StringSplitOptions.RemoveEmptyEntries).Select(z => z.Trim()).Where(z => z != "").ToList();
+            int y = 0;
+            if (parcalar.Count <= 1)
+            {
+                var l = Yazi.Etiket(sonuc ?? "", 9f, false, tekRenk, false);
+                int h; using (var g = CreateGraphics()) h = (int)Math.Ceiling(g.MeasureString(sonuc ?? "", l.Font, w).Height) + Tema.S(2);
+                l.SetBounds(0, 0, w, h); l.Anchor = kap.Anchor; kap.Controls.Add(l); kap.Height = h; return kap;
+            }
+            var tr = new CultureInfo("tr-TR");
+            int baslikG = Tema.S(130);
+            foreach (var parca in parcalar)
+            {
+                string bas = "", metin = parca;
+                int iki = parca.IndexOf(':');
+                if (iki > 0 && iki < 28) { bas = parca.Substring(0, iki).Trim(); metin = parca.Substring(iki + 1).Trim(); }
+                var k = parca.ToLower(tr);
+                string ik; Color rk;
+                if (k.Contains("onarılamadı") || k.Contains("başarısız") || k.Contains("yapılamadı") || k.Contains("alınamadı")) { ik = Ik.HataDaire; rk = Renk.Hata; }
+                else if (k.Contains("onarıldı") || k.Contains("karantina")) { ik = Ik.TikDaire; rk = Renk.Turuncu; }
+                else if (k.Contains("tehdit") || k.Contains("bozuk") || k.Contains("hata")) { ik = Ik.Uyari; rk = Renk.Turuncu; }
+                else if (k.Contains("temiz") || k.Contains("sorun bulunmadı") || k.Contains("alındı") || k.Contains("güncellendi") || k.Contains("tamam")) { ik = Ik.TikDaire; rk = Renk.YesilKoyu; }
+                else { ik = Ik.Bilgi; rk = Renk.Yazi3; }
+                var tf = Tema.Yazi(9f);
+                int mx = bas != "" ? baslikG : Tema.S(24), mw = w - mx;
+                int h; using (var g = CreateGraphics()) h = Math.Max(Tema.S(22), (int)Math.Ceiling(g.MeasureString(metin, tf, mw).Height) + Tema.S(4));
+                var simge = new Panel { BackColor = Renk.Yuzey }; simge.SetBounds(0, y, Tema.S(20), Tema.S(22));
+                var ik2 = ik; var rk2 = rk;
+                simge.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.IkonCiz(e.Graphics, ik2, 10f, rk2, new RectangleF(0, 0, simge.Width, simge.Height)); };
+                kap.Controls.Add(simge);
+                if (bas != "")
+                {
+                    var bl = Yazi.Etiket(bas, 9f, true, Renk.Yazi, false); bl.SetBounds(Tema.S(24), y + Tema.S(2), baslikG - Tema.S(28), Tema.S(20)); bl.AutoEllipsis = true;
+                    kap.Controls.Add(bl);
+                }
+                var ml = Yazi.Etiket(metin, 9f, false, Renk.Yazi2, false); ml.SetBounds(mx, y + Tema.S(2), mw, h - Tema.S(2)); ml.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+                kap.Controls.Add(ml);
+                y += h + Tema.S(2);
+            }
+            kap.Height = y;
             return kap;
         }
 

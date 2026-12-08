@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -149,7 +149,7 @@ namespace Sem.Yonetici
         void AdCiz(Graphics g, Font f, float x, float y, float w, float h)
         {
             var ad = Pc.Baslik;
-            float aw = Math.Min(w - Tema.S(14), g.MeasureString(ad, f).Width);
+            float aw = Math.Min(w - Tema.S(14), Tema.Olc(g, ad, f));
             Tema.YaziCiz(g, ad, f, Pc.Acik ? Renk.Yazi : Renk.Yazi2, new RectangleF(x, y, aw + Tema.S(4), h));
             using (var b = new SolidBrush(DurumRenk)) g.FillEllipse(b, x + aw + Tema.S(6), y + h / 2 - Tema.S(3.5f), Tema.S(7), Tema.S(7));
             if (Pc.Acik && Saglik != "") Tema.IkonCiz(g, Ik.Uyari, 9.5f, Renk.Turuncu, new RectangleF(x + aw + Tema.S(15), y, Tema.S(18), h));
@@ -174,8 +174,8 @@ namespace Sem.Yonetici
             var p = Pc; var d = p.SonDurum;
             float lift = kalkma * Tema.S(3);
             var r = new RectangleF(Tema.S(4), Tema.S(4) - lift, Width - Tema.S(8), Height - Tema.S(12));
-            Tema.YuzenKart(g, r, Tema.S(14), secili ? Color.FromArgb(245, 250, 254) : Renk.Yuzey, kalkma);
-            if (secili) using (var pen = new Pen(Renk.Mavi, Tema.S(1.5f))) using (var yol = Tema.Yuvarlak(RectangleF.Inflate(r, -0.75f, -0.75f), Tema.S(13.5f))) g.DrawPath(pen, yol);
+            Tema.YuzenKart(g, r, Tema.S(12), secili ? Color.FromArgb(245, 250, 254) : Renk.Yuzey, kalkma);
+            if (secili) using (var pen = new Pen(Renk.Mavi, Tema.S(1.5f))) using (var yol = Tema.Yuvarlak(RectangleF.Inflate(r, -0.75f, -0.75f), Tema.S(11.5f))) g.DrawPath(pen, yol);
 
             float y0;
             if (onizleme)
@@ -201,10 +201,16 @@ namespace Sem.Yonetici
                     }
                     else
                     {
-                        using (var b = new SolidBrush(p.Acik ? Color.FromArgb(243, 243, 240) : Color.FromArgb(237, 237, 233))) g.FillRectangle(b, pr);
-                        Tema.IkonCiz(g, p.Acik ? Ik.Kamera : p.Ikon, 20f, Renk.Acik(Renk.Yazi3, 150), new RectangleF(pr.X, pr.Y - Tema.S(10), pr.Width, pr.Height));
+                        // Açıkken görüntü beklenirken hafif zemin; kapalıyken gri kutu yok, kart sade kalır (ekran kapalı gibi koyu, ince bir çerçeve)
+                        if (p.Acik) using (var b = new SolidBrush(Color.FromArgb(244, 244, 241))) g.FillRectangle(b, pr);
+                        else
+                        {
+                            using (var b = new SolidBrush(Color.FromArgb(250, 250, 248))) g.FillRectangle(b, pr);
+                            using (var pen = new Pen(Renk.Cizgi)) using (var cy = Tema.Yuvarlak(RectangleF.Inflate(pr, -0.5f, -0.5f), Tema.S(8))) g.DrawPath(pen, cy);
+                        }
+                        Tema.IkonCiz(g, p.Acik ? Ik.Kamera : SifreHata ? Ik.Uyari : Ik.Guc, 16f, p.Acik ? Renk.Acik(Renk.Yazi3, 150) : SifreHata ? Renk.Turuncu : Renk.CizgiKoyu, new RectangleF(pr.X, pr.Y - Tema.S(10), pr.Width, pr.Height));
                         string m = p.Acik ? (p.OnizlemeHata != "" ? p.OnizlemeHata : "Görüntü bekleniyor…") : KapaliYazi();
-                        Tema.YaziCiz(g, m, Tema.Yazi(8.5f), Renk.Yazi3, new RectangleF(pr.X + Tema.S(10), pr.Y + pr.Height / 2 + Tema.S(14), pr.Width - Tema.S(20), Tema.S(18)), StringAlignment.Center);
+                        Tema.YaziCiz(g, m, Tema.Yazi(8.5f), Renk.Yazi3, new RectangleF(pr.X + Tema.S(10), pr.Y + pr.Height / 2 + Tema.S(10), pr.Width - Tema.S(20), Tema.S(18)), StringAlignment.Center);
                     }
                     g.Clip = eski;
                 }
@@ -286,7 +292,7 @@ namespace Sem.Yonetici
         {
             Kod = kod;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent; Height = Tema.S(40); Margin = Tema.Pd(0, 6, 0, 2);
+            BackColor = Color.Transparent; Height = Tema.S(40); Margin = Tema.Pd(0, 10, 0, 4);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -294,7 +300,7 @@ namespace Sem.Yonetici
             bool l = link.Contains(e.Location), a = kutu == null && adAlan.Contains(e.Location);
             if (l != linkUzerinde || a != adUzerinde) { linkUzerinde = l; adUzerinde = a; Cursor = l || a ? Cursors.Hand : Cursors.Default; Invalidate(); }
         }
-        protected override void OnMouseLeave(EventArgs e) { linkUzerinde = adUzerinde = false; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { linkUzerinde = adUzerinde = ustunde = false; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
@@ -306,10 +312,10 @@ namespace Sem.Yonetici
         public void AdiDuzenle()
         {
             if (kutu != null) return;
-            var f = Tema.YaziKalin(11.5f);
+            var f = Tema.YaziKalin(12f);
             kutu = new TextBox { BorderStyle = BorderStyle.None, Font = f, Text = Gruplar.Ad(Kod), BackColor = Renk.Yuzey, ForeColor = Renk.Yazi, MaxLength = 24 };
             int h = kutu.PreferredHeight;
-            kutu.SetBounds(Tema.S(30), (Height - h) / 2 + Tema.S(2), Tema.S(220), h);
+            kutu.SetBounds(Tema.S(4), Tema.S(8) + (Tema.S(26) - h) / 2, Tema.S(220), h);
             bool bitti = false;
             Action bitir = null;
             bitir = () =>
@@ -329,50 +335,71 @@ namespace Sem.Yonetici
             kutu.Focus(); kutu.SelectAll();
         }
 
+        bool ustunde;
+        protected override void OnMouseEnter(EventArgs e) { ustunde = true; Invalidate(); base.OnMouseEnter(e); }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
-            var renk = Gruplar.Renk_(Kod);
-            float ort = Height / 2f + Tema.S(2);
+            var renk = Renk.Mavi;
+            // Yazılar alt çizgiye yakın, ortak bir taban çizgisinde durur
+            var satir = new RectangleF(0, Tema.S(8), Width, Tema.S(26));
+            float ort = satir.Y + satir.Height / 2f;
             if (hedef)
-                using (var yol = Tema.Yuvarlak(new RectangleF(0, Tema.S(2), Width - 1, Height - Tema.S(3)), Tema.S(12)))
-                using (var b = new SolidBrush(Renk.Acik(renk, 38))) using (var pen = new Pen(renk, Tema.S(1.5f)))
+                using (var yol = Tema.Yuvarlak(new RectangleF(0, Tema.S(2), Width - 1, Height - Tema.S(3)), Tema.S(8)))
+                using (var b = new SolidBrush(Renk.Acik(renk, 24))) using (var pen = new Pen(Renk.Acik(renk, 160), Tema.S(1.5f)))
                 { g.FillPath(b, yol); g.DrawPath(pen, yol); }
-            using (var b = new SolidBrush(renk)) g.FillEllipse(b, Tema.S(hedef ? 12 : 4), ort - Tema.S(5), Tema.S(10), Tema.S(10));
-            float x0 = Tema.S(hedef ? 30 : 22);
-            using (var f = Tema.YaziKalin(11.5f))
+            float x0 = Tema.S(hedef ? 12 : 2);
+            var f = Tema.YaziKalin(12f);
+            var ad = Gruplar.Ad(Kod);
+            float w = Tema.Olc(g, ad, f);
+            adAlan = new RectangleF(x0 - Tema.S(6), satir.Y, w + Tema.S(12), satir.Height);
+            if (kutu != null)
             {
-                var ad = Gruplar.Ad(Kod);
-                float w = g.MeasureString(ad, f).Width;
-                adAlan = new RectangleF(x0 - Tema.S(6), ort - Tema.S(14), w + Tema.S(12), Tema.S(28));
-                if (kutu != null)
-                {
-                    var r = new RectangleF(kutu.Left - Tema.S(8), kutu.Top - Tema.S(6), kutu.Width + Tema.S(16), kutu.Height + Tema.S(12));
-                    using (var yol = Tema.Yuvarlak(r, Tema.S(8))) using (var b = new SolidBrush(Renk.Yuzey)) using (var pen = new Pen(Renk.Mavi, Tema.S(1.5f)))
-                    { g.FillPath(b, yol); g.DrawPath(pen, yol); }
-                    return;
-                }
-                if (adUzerinde && !hedef) using (var yol = Tema.Yuvarlak(adAlan, Tema.S(8))) using (var b = new SolidBrush(Renk.Hover)) g.FillPath(b, yol);
-                Tema.YaziCiz(g, ad, f, Renk.Yazi, new RectangleF(x0, 0, w + Tema.S(4), Height + Tema.S(4)));
-                if (adUzerinde && !hedef) Tema.IkonCiz(g, Ik.Duzenle, 9f, Renk.Yazi3, new RectangleF(x0 + w + Tema.S(4), ort - Tema.S(10), Tema.S(20), Tema.S(20)));
-                var bilgi = hedef ? "·  Buraya bırakın" : Bilgi;
-                Tema.YaziCiz(g, bilgi, Tema.Yazi(9f), hedef ? renk : Renk.Yazi3, new RectangleF(x0 + w + Tema.S(adUzerinde ? 26 : 4), Tema.S(1), Width / 2f, Height + Tema.S(4)));
+                var r = new RectangleF(kutu.Left - Tema.S(8), kutu.Top - Tema.S(6), kutu.Width + Tema.S(16), kutu.Height + Tema.S(12));
+                using (var yol = Tema.Yuvarlak(r, Tema.S(8))) using (var b = new SolidBrush(Renk.Yuzey)) using (var pen = new Pen(Renk.Mavi, Tema.S(1.5f)))
+                { g.FillPath(b, yol); g.DrawPath(pen, yol); }
+                return;
             }
-            if (hedef) { link = RectangleF.Empty; return; }
-            using (var f = Tema.YaziKalin(9f))
+            if (adUzerinde && !hedef) using (var yol = Tema.Yuvarlak(adAlan, Tema.S(6))) using (var b = new SolidBrush(Renk.Hover)) g.FillPath(b, yol);
+            Tema.YaziCiz(g, ad, f, Renk.Yazi, new RectangleF(x0, satir.Y, w + Tema.S(4), satir.Height));
+            float x = x0 + w + Tema.S(10);
+            if (adUzerinde && !hedef) { Tema.IkonCiz(g, Ik.Duzenle, 9f, Renk.Yazi3, new RectangleF(x - Tema.S(4), satir.Y, Tema.S(20), satir.Height)); x += Tema.S(18); }
+            var bilgi = hedef ? "Buraya bırakın" : Bilgi;
+            var fb = Tema.Yazi(9f);
+            float bw = Tema.Olc(g, bilgi, fb);
+            Tema.YaziCiz(g, bilgi, fb, hedef ? Renk.MaviKoyu : Renk.Yazi3, new RectangleF(x, satir.Y + Tema.S(1), bw + Tema.S(4), satir.Height));
+            x += bw + Tema.S(12);
+            link = RectangleF.Empty;
+            if (!hedef)
             {
-                var t = TumuSecili ? "Seçimi kaldır" : "Hepsini seç";
-                float w = g.MeasureString(t, f).Width + Tema.S(20);
-                link = new RectangleF(Width - w - Tema.S(14), ort - Tema.S(14), w, Tema.S(28));
-                if (linkUzerinde) using (var yol = Tema.Yuvarlak(link, Tema.S(8))) using (var b = new SolidBrush(Renk.Hover)) g.FillPath(b, yol);
-                Tema.YaziCiz(g, t, f, Renk.MaviKoyu, link, StringAlignment.Center);
+                // Sessiz "Seç" düğmesi: normalde yalnız gri yazı, üzerine gelince zeminli
+                var fl = Tema.YaziKalin(9f);
+                var t = TumuSecili ? "Seçimi kaldır" : "Seç";
+                float lw = Tema.Olc(g, t, fl) + Tema.S(20);
+                link = new RectangleF(x - Tema.S(4), ort - Tema.S(12), lw, Tema.S(24));
+                if (linkUzerinde || TumuSecili)
+                    using (var yol = Tema.Yuvarlak(link, Tema.S(6))) using (var b = new SolidBrush(TumuSecili && !linkUzerinde ? Renk.Acik(Renk.Mavi, 30) : Renk.Hover)) g.FillPath(b, yol);
+                Tema.YaziCiz(g, t, fl, TumuSecili ? Renk.MaviKoyu : linkUzerinde || ustunde ? Renk.Yazi : Renk.Yazi3, link, StringAlignment.Center);
+                x = link.Right + Tema.S(12);
             }
+            // İnce ayırıcı çizgi: başlığın kalanını doldurur, grupları birbirinden ayırır
+            if (!hedef) using (var pen = new Pen(Renk.Cizgi)) g.DrawLine(pen, x, ort + 0.5f, Width - Tema.S(16), ort + 0.5f);
         }
     }
 
-    /// <summary>Gönderilen duyurular listesi.</summary>
     class DuyuruListesi : ListBox
     {
+        public string BosBaslik = "", BosAlt = "", BosIkon = Ik.Megafon;
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x000F && Items.Count == 0 && BosBaslik != "")
+                using (var g = CreateGraphics()) { g.Clear(BackColor); Tema.BosCiz(g, ClientRectangle, BosIkon, BosBaslik, BosAlt); }
+        }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (Items.Count == 0) Invalidate(); }
+
+
         public DuyuruListesi()
         {
             DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = Tema.S(72); BorderStyle = BorderStyle.None;
@@ -397,11 +424,11 @@ namespace Sem.Yonetici
             int ulasan = k.Ulasan.Count, okuyan = k.Okuyan.Count(o => k.Ulasan.Contains(o.Key, StringComparer.OrdinalIgnoreCase));
             bool hepsi = ulasan > 0 && okuyan >= ulasan;
             var hap = ulasan == 0 ? "Ulaşmadı" : okuyan + " / " + ulasan + " okudu";
-            using (var f = Tema.YaziKalin(8.5f))
+            var f = Tema.YaziKalin(8.5f);
             {
-                float w = g.MeasureString(hap, f).Width + Tema.S(30);
+                float w = Tema.Olc(g, hap, f) + Tema.S(30);
                 var hr = new RectangleF(b0.Right - w - Tema.S(18), b0.Y + Tema.S(12), w, Tema.S(24));
-                var c = hepsi ? Renk.Yesil : ulasan == 0 ? Renk.Pembe : Renk.Turuncu;
+                var c = hepsi ? Renk.Yesil : ulasan == 0 ? Renk.Hata : Renk.Turuncu;
                 using (var yol = Tema.Yuvarlak(hr, hr.Height / 2)) using (var b = new SolidBrush(Renk.Acik(c, 30))) g.FillPath(b, yol);
                 Tema.IkonCiz(g, hepsi ? Ik.Okundu : Ik.Saat, 8.5f, hepsi ? Renk.YesilKoyu : c, new RectangleF(hr.X + Tema.S(4), hr.Y, Tema.S(22), hr.Height));
                 Tema.YaziCiz(g, hap, f, hepsi ? Renk.YesilKoyu : Renk.Karistir(c, Color.Black, 0.25), new RectangleF(hr.X + Tema.S(24), hr.Y, w - Tema.S(26), hr.Height));
@@ -428,7 +455,7 @@ namespace Sem.Yonetici
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
-            Tema.YuzenKart(g, new RectangleF(Tema.S(2), Tema.S(1), Width - Tema.S(4), Height - Tema.S(8)), Tema.S(14), Renk.Yuzey, 0);
+            Tema.YuzenKart(g, new RectangleF(Tema.S(2), Tema.S(1), Width - Tema.S(4), Height - Tema.S(8)), Tema.S(12), Renk.Yuzey, 0);
             var d = new RectangleF(Tema.S(16), (Height - Tema.S(6) - Tema.S(36)) / 2f, Tema.S(36), Tema.S(36));
             using (var b = new SolidBrush(Renk.Acik(Ton, 26))) g.FillEllipse(b, d);
             Tema.IkonCiz(g, Ikon, 13f, Ton, d);
@@ -526,18 +553,15 @@ namespace Sem.Yonetici
         {
             var g = e.Graphics; Tema.Kaliteli(g);
             if (aktif || uzerinde)
-                using (var p = Tema.Yuvarlak(new RectangleF(0, 0, Width - 1, Height - 1), Tema.S(10)))
+                using (var p = Tema.Yuvarlak(new RectangleF(0, 0, Width - 1, Height - 1), Tema.S(8)))
                 using (var b = new SolidBrush(aktif ? Renk.Yuzey : Renk.Hover)) g.FillPath(b, p);
-            if (aktif)
-                using (var p = Tema.Yuvarlak(new RectangleF(0, Tema.S(11), Tema.S(4), Height - Tema.S(22)), Tema.S(2)))
-                using (var b = new SolidBrush(Renk.Mavi)) g.FillPath(b, p);
-            Tema.IkonCiz(g, ikon, 13f, aktif ? Renk.Mavi : Renk.Yazi2, new RectangleF(Tema.S(10), 0, Tema.S(30), Height));
-            Tema.YaziCiz(g, Text, aktif ? Tema.YaziKalin(10.5f) : Tema.Yazi(10.5f), Renk.Yazi, new RectangleF(Tema.S(46), 0, Width - Tema.S(Rozet != "" ? 84 : 50), Height));
+            Tema.IkonCiz(g, ikon, 12f, aktif ? Renk.Mavi : Renk.Yazi2, new RectangleF(Tema.S(8), 0, Tema.S(30), Height));
+            Tema.YaziCiz(g, Text, Tema.Yazi(10f), aktif ? Renk.Yazi : Renk.Yazi2, new RectangleF(Tema.S(42), 0, Width - Tema.S(Rozet != "" ? 80 : 46), Height));
             if (Rozet != "")
             {
-                using (var f = Tema.YaziKalin(8f))
+                var f = Tema.YaziKalin(8f);
                 {
-                    var w = Math.Max(Tema.S(22), g.MeasureString(Rozet, f).Width + Tema.S(10));
+                    var w = Math.Max(Tema.S(22), Tema.Olc(g, Rozet, f) + Tema.S(10));
                     var r = new RectangleF(Width - w - Tema.S(10), (Height - Tema.S(20)) / 2f, w, Tema.S(20));
                     using (var p = Tema.Yuvarlak(r, r.Height / 2)) using (var b = new SolidBrush(Renk.Acik(Renk.Mavi, 36))) g.FillPath(b, p);
                     Tema.YaziCiz(g, Rozet, f, Renk.MaviKoyu, r, StringAlignment.Center);
@@ -550,6 +574,15 @@ namespace Sem.Yonetici
     class KayitListesi : ListBox
     {
         public class Oge { public DateTime Zaman; public string Metin; public int Tur; /* 0 bilgi, 1 başarılı, 2 hata */ }
+
+        public string BosBaslik = "", BosAlt = "", BosIkon = Ik.Gecmis;
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x000F && Items.Count == 0 && BosBaslik != "")
+                using (var g = CreateGraphics()) { g.Clear(BackColor); Tema.BosCiz(g, ClientRectangle, BosIkon, BosBaslik, BosAlt); }
+        }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); if (Items.Count == 0) Invalidate(); }
 
         public KayitListesi()
         {
@@ -564,7 +597,7 @@ namespace Sem.Yonetici
             var g = e.Graphics; Tema.Kaliteli(g);
             using (var b = new SolidBrush(Renk.Yuzey)) g.FillRectangle(b, e.Bounds);
             var b0 = e.Bounds;
-            Color c = o.Tur == 1 ? Renk.Yesil : o.Tur == 2 ? Renk.Pembe : Renk.Mavi;
+            Color c = o.Tur == 1 ? Renk.Yesil : o.Tur == 2 ? Renk.Hata : Renk.Mavi;
             string ik = o.Tur == 1 ? Ik.TikDaire : o.Tur == 2 ? Ik.HataDaire : Ik.Bilgi;
             Tema.IkonCiz(g, ik, 12f, c, new RectangleF(b0.X + Tema.S(16), b0.Y, Tema.S(28), b0.Height));
             Tema.YaziCiz(g, o.Zaman.ToString("HH:mm:ss"), Tema.Yazi(9f), Renk.Yazi3, new RectangleF(b0.X + Tema.S(52), b0.Y, Tema.S(70), b0.Height));

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -42,6 +42,7 @@ namespace Sem.Ajan
         public string SabahAcilisTarih = ""; // o gün gönderildi mi (yyyy-MM-dd)
         public bool WolHazir;               // ağ kartının uyandırma ayarı açıldı mı
         public bool MesajYanit = true;      // gelen yazı mesajına bildirimden yanıt verilebilsin
+        public bool AltQ;                   // sol Alt + Q öndeki programı kapatır (panelden bilgisayar bilgisayar)
         public bool TusGosterge = true;     // Caps Lock / Num Lock basınca ekranda gösterge
         public bool KlasikMenu = true;      // Windows 11'de klasik (tam) sağ tık menüsü
 
@@ -100,6 +101,7 @@ namespace Sem.Ajan
             if (d.TryGetValue("paylasim", out v)) a.Paylasim = v != "0";
             if (d.TryGetValue("mesaj_yanit", out v)) a.MesajYanit = v != "0";
             if (d.TryGetValue("tus_gosterge", out v)) a.TusGosterge = v != "0";
+            if (d.TryGetValue("alt_q", out v)) a.AltQ = v == "1";
             if (d.TryGetValue("klasik_menu", out v)) a.KlasikMenu = v != "0";
             if (d.TryGetValue("telefon", out v)) a.Telefon = v != "0";
             if (d.TryGetValue("ekran_izni", out v)) a.EkranIzni = v != "0";
@@ -144,6 +146,7 @@ namespace Sem.Ajan
             sb.AppendLine("paylasim=" + (Paylasim ? "1" : "0"));
             sb.AppendLine("mesaj_yanit=" + (MesajYanit ? "1" : "0"));
             sb.AppendLine("tus_gosterge=" + (TusGosterge ? "1" : "0"));
+            sb.AppendLine("alt_q=" + (AltQ ? "1" : "0"));
             sb.AppendLine("klasik_menu=" + (KlasikMenu ? "1" : "0"));
             sb.AppendLine("telefon=" + (Telefon ? "1" : "0"));
             sb.AppendLine("ekran_izni=" + (EkranIzni ? "1" : "0"));

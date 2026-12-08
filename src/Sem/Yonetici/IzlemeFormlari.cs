@@ -1,4 +1,4 @@
-// Baskı ve toner, İnternet ve ağ, Sorun bildirimleri pencereleri (yönetim paneli).
+﻿// Baskı ve toner, İnternet ve ağ, Sorun bildirimleri pencereleri (yönetim paneli).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -215,7 +215,7 @@ namespace Sem.Yonetici
             kart.Controls.AddRange(new Control[] { tonerBas, toner1, toner2, degisti });
             kart.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; tonerBas.Anchor = toner1.Anchor = toner2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; degisti.Anchor = AnchorStyles.Top | AnchorStyles.Right; degisti.BringToFront();
             liste.Kutu.SetBounds(0, Tema.S(138), g, Icerik.Height - Tema.S(138) - Tema.S(40));
-            durum = Yazi.Etiket("Baskı kayıtları alınıyor…", 9.5f, false, Renk.Yazi2, false); durum.SetBounds(0, Icerik.Height - Tema.S(34), g, Tema.S(30));
+            durum = Yazi.Etiket("Baskı kayıtları alınıyor…", 9f, false, Renk.Yazi3, false); durum.SetBounds(0, Icerik.Height - Tema.S(34), g, Tema.S(30));
             liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; durum.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             Icerik.Controls.AddRange(new Control[] { kart, liste.Kutu, durum });
             Shown += (s, e) => { Task.Run(Toner); Task.Run(Baskilar); };
@@ -253,7 +253,7 @@ namespace Sem.Yonetici
                          "Tahminen " + Izleme.Sayi(kalan) + " sayfa" + (c["kalan_gun"] != "" ? " (yaklaşık " + c["kalan_gun"] + " gün)" : "") + " kaldı" +
                          (c["verim_ogrenildi"] == "1" ? "." : "; tahmin bir kartuş " + Izleme.Sayi(long.Parse(c["verim"])) + " sayfa sayılarak yapılıyor, ilk değişimden sonra öğrenilir.");
                 }
-                if (c["uyari"] != "") { t2 = "⚠ " + c["uyari"] + ". " + t2; toner2.ForeColor = Renk.PembeKoyu; } else toner2.ForeColor = Renk.Yazi2;
+                if (c["uyari"] != "") { t2 = "⚠ " + c["uyari"] + ". " + t2; toner2.ForeColor = Renk.HataKoyu; } else toner2.ForeColor = Renk.Yazi2;
                 toner2.Text = t2;
             });
         }
@@ -358,13 +358,13 @@ namespace Sem.Yonetici
             rapor = new Buton("Aylık rapor", Ik.Belge, ButonTuru.Ikincil); rapor.Location = new Point(g - rapor.Width, 0);
             hepsiTanidik = new Buton("Hepsi tanıdık", Ik.TikDaire, ButonTuru.Ikincil) { Visible = false }; hepsiTanidik.Location = new Point(g - hepsiTanidik.Width, 0);
             liste.Kutu.SetBounds(0, Tema.S(50), g, Icerik.Height - Tema.S(50) - Tema.S(40));
-            durum = Yazi.Etiket("", 9.5f, false, Renk.Yazi2, false); durum.SetBounds(0, Icerik.Height - Tema.S(34), g, Tema.S(30));
+            durum = Yazi.Etiket("", 9f, false, Renk.Yazi3, false); durum.SetBounds(0, Icerik.Height - Tema.S(34), g, Tema.S(30));
             liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; durum.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; rapor.Anchor = hepsiTanidik.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             Icerik.Controls.AddRange(new Control[] { sekme, rapor, hepsiTanidik, liste.Kutu, durum });
             sekme.Degisti += (s, e) => Ciz();
             rapor.Click += (s, e) => RaporAc();
             hepsiTanidik.Click += (s, e) => Degistir("tamam", "hepsi", "");
-            Shown += (s, e) => { if (yonetici == null) { durum.Text = "Müdür bilgisayarı kapalı; bu bilgiler orada tutulur."; return; } durum.Text = "Yükleniyor…"; Task.Run(Yukle); };
+            Shown += (s, e) => { if (yonetici == null) { liste.Temizle(); liste.Ekle(new BosPanel(Ik.Kopuk, "Müdür bilgisayarı kapalı", "İnternet kesintileri, hız testleri ve ağdaki cihazlar Müdür bilgisayarında tutulur. Açılınca burada görünür.") { Width = liste.Genislik }, 240); liste.Bitir(); return; } durum.Text = "Yükleniyor…"; Task.Run(Yukle); };
         }
 
         void Ui(Action a) { try { if (!IsDisposed) BeginInvoke(a); } catch { } }
@@ -397,7 +397,7 @@ namespace Sem.Yonetici
             var tr = new CultureInfo("tr-TR");
             var simdi = karne.FirstOrDefault(x => x[0] == "S");
             DateTime ks;
-            if (simdi != null && Izleme.Zaman(simdi[1], out ks)) liste.Metin("İnternet şu an kesik (" + ks.ToString("HH:mm") + "'den beri)", Renk.PembeKoyu, 11f, true, 26);
+            if (simdi != null && Izleme.Zaman(simdi[1], out ks)) liste.Metin("İnternet şu an kesik (" + ks.ToString("HH:mm") + "'den beri)", Renk.HataKoyu, 11f, true, 26);
             else liste.Metin("İnternet şu an bağlı", Renk.YesilKoyu, 11f, true, 26);
             var ay = DateTime.Today.ToString("yyyy-MM");
             var gun = karne.Where(x => x[0] == "G" && x.Length >= 4 && x[1].StartsWith(ay)).ToList();
@@ -419,7 +419,7 @@ namespace Sem.Yonetici
             foreach (var k in tumKes.Take(40))
             {
                 DateTime a, b; Izleme.Zaman(k[1], out a); Izleme.Zaman(k[2], out b);
-                liste.Ikili(Izleme.Sure(b - a) + (k[3] == "ag" ? " · yerel ağ / modem" : " · internet"), a.ToString("d MMMM ddd HH:mm", tr), k[3] == "ag" ? Renk.Turuncu : Renk.PembeKoyu);
+                liste.Ikili(Izleme.Sure(b - a) + (k[3] == "ag" ? " · yerel ağ / modem" : " · internet"), a.ToString("d MMMM ddd HH:mm", tr), k[3] == "ag" ? Renk.Turuncu : Renk.HataKoyu);
             }
             durum.Text = "Yalnızca Müdür bilgisayarı ölçer: dakikada bir kısa ping, günde bir hız testi.";
         }
@@ -437,7 +437,7 @@ namespace Sem.Yonetici
                 var ad = c[2] != "" ? c[2] : sem != null ? sem.Baslik + " (Sem)" : c[3] != "" ? c[3] : "Adsız cihaz";
                 DateTime son; Izleme.Zaman(c[5], out son);
                 var sonM = (DateTime.Now - son).TotalMinutes < 15 ? "şu an ağda" : son.ToString("d MMM HH:mm", tr);
-                liste.Ikili((c[6] == "y" ? "● Yeni · " : "") + ad + "   " + ip, sonM, c[6] == "y" ? Renk.PembeKoyu : (DateTime.Now - son).TotalMinutes < 15 ? Renk.Yazi : Renk.Yazi3, () => Adlandir(mac, c[2], ip));
+                liste.Ikili((c[6] == "y" ? "● Yeni · " : "") + ad + "   " + ip, sonM, c[6] == "y" ? Renk.HataKoyu : (DateTime.Now - son).TotalMinutes < 15 ? Renk.Yazi : Renk.Yazi3, () => Adlandir(mac, c[2], ip));
             }
             durum.Text = "İsim vermek için bir cihaza tıklayın. Ağa yeni bir cihaz katılınca panel haber verir.";
         }
@@ -487,11 +487,9 @@ namespace Sem.Yonetici
         public SorunlarForm() : base("Sorun bildirimleri", 640, 560)
         {
             SabitBoyut = true;
-            liste.Kutu.SetBounds(0, 0, Icerik.Width, Icerik.Height - Tema.S(40));
-            var d = Yazi.Etiket("Öğretmenler saatin yanındaki Sem simgesinden \"Sorun bildir\" der; buraya düşer.", 9.5f, false, Renk.Yazi2, false);
-            d.SetBounds(0, Icerik.Height - Tema.S(34), Icerik.Width, Tema.S(30));
-            liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; d.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            Icerik.Controls.AddRange(new Control[] { liste.Kutu, d });
+            liste.Kutu.SetBounds(0, 0, Icerik.Width, Icerik.Height);
+            liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            Icerik.Controls.Add(liste.Kutu);
             Shown += (s, e) => Ciz();
         }
 
@@ -500,7 +498,7 @@ namespace Sem.Yonetici
             liste.Temizle();
             var l = Izleme.Sorunlar();
             var tr = new CultureInfo("tr-TR");
-            if (l.Count == 0) liste.Metin("Bekleyen sorun bildirimi yok.", Renk.Yazi2);
+            if (l.Count == 0) liste.Ekle(new BosPanel(Ik.Sohbet, "Bekleyen sorun bildirimi yok", "Öğretmenler saatin yanındaki Sem simgesinden \"Sorun bildir\" dediğinde burada görünür.") { Width = liste.Genislik }, 240);
             foreach (var x in l)
             {
                 DateTime z; Izleme.Zaman(x.Zaman, out z);

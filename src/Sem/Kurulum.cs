@@ -287,7 +287,7 @@ namespace Sem
             kur.Location = new Point(0, Icerik.Height - Tema.S(kurulu ? 100 : 52));
             kur.Click += (s, e) => KurTikla(anahtarVar, ayar);
             Icerik.Controls.Add(kur);
-            kaldir = new Buton("Bu bilgisayardan kaldır", Ik.Sil, ButonTuru.Sade) { Visible = kurulu, Anchor = AnchorStyles.Bottom, ForeColorOzel = Renk.Pembe };
+            kaldir = new Buton("Bu bilgisayardan kaldır", Ik.Sil, ButonTuru.Sade) { Visible = kurulu, Anchor = AnchorStyles.Bottom, ForeColorOzel = Renk.Hata };
             kaldir.BoyutAyarla(); kaldir.Location = new Point((g - kaldir.Width) / 2, Icerik.Height - Tema.S(44));
             kaldir.Click += (s, e) => KaldirTikla(ayar);
             Icerik.Controls.Add(kaldir);
@@ -330,7 +330,7 @@ namespace Sem
                 {
                     UseWaitCursor = false;
                     if (hata == null) { Mesaj.Bilgi(this, baslik, basariMetni); Close(); }
-                    else { kur.Enabled = kaldir.Enabled = true; durum.Text = "Hata oluştu"; durum.ForeColor = Renk.Pembe; Uyar("İşlem tamamlanamadı:\n" + hata); }
+                    else { kur.Enabled = kaldir.Enabled = true; durum.Text = "Hata oluştu"; durum.ForeColor = Renk.Hata; Uyar("İşlem tamamlanamadı:\n" + hata); }
                 }));
             }) { IsBackground = true };
             t.Start();
