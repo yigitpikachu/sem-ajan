@@ -1623,10 +1623,49 @@ namespace Sem.Yonetici
                 if (f.Exe == null) return;
                 var exe = f.Exe;
                 // Bu bilgisayar en sona: kendi ajanı da güncellenir; yönetim ekranı açık kalır, sonra yeniden açılması önerilir.
-                Uygula("Sem Ajan " + f.YeniSurum + " sürümüne güncelleniyor", acik, p => new Mesaj("GUNCELLE") { Veri = exe }, 60000);
+                Uygula("Sem Ajan " + f.YeniSurum + " sürümüne güncelleniyor", acik, p => new Mesaj("GUNCELLE") { Veri = exe }, 60000); GuncelleninceYenidenAc();
                 menuGuncelle.Rozet = ""; menuGuncelle.Invalidate();
                 Kaydet("Güncelleme bitince bu pencere de kendiliğinden yeni sürüme geçer (kapatıp açmanız yeterli).", 0);
             }
+        }
+
+        bool yenidenAcmaBekleniyor;
+
+        /// <summary>Elle güncellemeden sonra: bu bilgisayardaki Sem.exe yeni sürüme geçince (en çok 3 dk beklenir)
+        /// panel birkaç saniye sonra şifre sormadan aynı hâliyle yeni sürümle yeniden açılır.</summary>
+        void GuncelleninceYenidenAc()
+        {
+            if (yenidenAcmaBekleniyor) return;
+            yenidenAcmaBekleniyor = true;
+            PanelKaydi("elle güncelleme: yeni sürüm bekleniyor");
+            new Thread(() =>
+            {
+                try
+                {
+                    var bu = Version.Parse(Sabitler.Surum);
+                    for (int i = 0; i < 90 && !IsDisposed; i++)
+                    {
+                        Thread.Sleep(2000);
+                        try
+                        {
+                            if (!File.Exists(AjanAyar.KurulumExe)) continue;
+                            var v = FileVersionInfo.GetVersionInfo(AjanAyar.KurulumExe);
+                            if (v.ProductName != "Sem Ajan" || new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart) <= bu) continue;
+                            PanelKaydi("elle güncelleme: " + v.FileMajorPart + "." + v.FileMinorPart + "." + v.FileBuildPart + " kuruldu, yeniden açılıyor");
+                            Thread.Sleep(4000); // hizmet yeni sürümle ayağa kalksın
+                            BeginInvoke((Action)(() =>
+                            {
+                                try { YeniSurumeGec(Visible); }
+                                catch (Exception ex) { PanelKaydi("elle güncelleme: açılamadı: " + ex.Message); SurumKartiGoster(""); }
+                            }));
+                            return;
+                        }
+                        catch (Exception ex) { PanelKaydi("elle güncelleme: " + ex.Message); }
+                    }
+                    PanelKaydi("elle güncelleme: 3 dakikada yeni sürüm görülmedi");
+                }
+                finally { yenidenAcmaBekleniyor = false; }
+            }) { IsBackground = true }.Start();
         }
 
         void SemGuncelle()
@@ -1645,7 +1684,7 @@ namespace Sem.Yonetici
             if (vi.ProductName != "Sem Ajan") { MK.Bilgi(this, "Geçersiz dosya", "Bu dosya Sem Ajan programı değil.", true); return; }
             if (MK.Sor(this, "Sem Ajan güncellensin mi?", h.Count + " bilgisayardaki Sem Ajan, " + vi.ProductVersion + " sürümüne güncellenecek. Ayarlar korunur.", "Güncelle") != true) return;
             var veri = File.ReadAllBytes(dosya);
-            Uygula("Sem Ajan güncelle (" + vi.ProductVersion + ")", h, p => new Mesaj("GUNCELLE") { Veri = veri }, 60000);
+            Uygula("Sem Ajan güncelle (" + vi.ProductVersion + ")", h, p => new Mesaj("GUNCELLE") { Veri = veri }, 60000); GuncelleninceYenidenAc();
         }
 
         void BilgisayarEkle()
