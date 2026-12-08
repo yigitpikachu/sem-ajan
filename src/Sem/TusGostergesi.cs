@@ -95,8 +95,8 @@ namespace Sem.Ajan
 
         static bool Basili(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
-        // Kapatılmayacaklar: masaüstü/görev çubuğu, Windows kabuğu ve Sem'in kendisi
-        static readonly string[] Korunan = { "explorer", "sem", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "searchui",
+        // Kapatılmayacaklar: masaüstü/görev çubuğu ve Windows kabuğu. Sem paneli kapanabilir (saatin yanına gizlenir); kısayolu dinleyen bu süreç atlanır.
+        static readonly string[] Korunan = { "explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "searchui",
             "textinputhost", "lockapp", "dwm", "csrss", "winlogon", "logonui", "systemsettingsadminflows" };
 
         /// <summary>Öndeki programın bütün pencerelerine WM_CLOSE gönderir: program normal kapanır, kaydedilmemiş belge varsa sorar.</summary>

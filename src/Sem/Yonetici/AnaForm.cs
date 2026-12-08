@@ -57,7 +57,7 @@ namespace Sem.Yonetici
             StartPosition = FormStartPosition.CenterScreen; ClientSize = Tema.S(1240, 800); MinimumSize = Tema.S(860, 680);
             BackColor = Renk.Zemin; Font = Tema.Yazi(10f); DoubleBuffered = true;
             // Kenarlıksız, yuvarlak köşeli pencere: kendi küçült/büyüt/kapat düğmeleri, kenardan boyutlandırma
-            FormBorderStyle = FormBorderStyle.None; Padding = new Padding(Kenar);
+            FormBorderStyle = FormBorderStyle.None; Padding = new Padding(1);
             // Kenara yakın fare olayları (iç denetimlerin üstünde olsa bile) pencereyi boyutlandırır
             Application.AddMessageFilter(new KenarFiltresi(this, () => Tema.S(7)));
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -406,7 +406,8 @@ namespace Sem.Yonetici
             if (!IsHandleCreated) return;
             if (!dwmYuvarlak) dwmYuvarlak = Tema.KoseleriYuvarla(Handle); // Windows 11: sistemin yumuşak köşesi
             bool tam = WindowState == FormWindowState.Maximized;
-            var pd = new Padding(tam ? 0 : Kenar);
+            // Kenar payı yok: boyutlandırma KenarFiltresi ile içerik üstünden de çalışır. Windows 10'da yalnız 1 piksellik kenar çizgisi.
+            var pd = new Padding(tam || dwmYuvarlak ? 0 : 1);
             if (Padding != pd) Padding = pd;
             if (pencereDugmeleri != null) { pencereDugmeleri.Location = new Point(ClientSize.Width - Padding.Right - pencereDugmeleri.Width, Padding.Top); pencereDugmeleri.Invalidate(); }
             if (dwmYuvarlak) return;
@@ -417,7 +418,7 @@ namespace Sem.Yonetici
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; KoseleriAyarla(); }
         bool boyutlaniyor;
         IEnumerable<Control> BoyutPanelleri() => new Control[] { yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, izgara }.Where(c => c != null);
-        protected override void OnResize(EventArgs e) { base.OnResize(e); KoseleriAyarla(); if (!boyutlaniyor) Invalidate(); }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); KoseleriAyarla(); }
         protected override void OnLocationChanged(EventArgs e) { base.OnLocationChanged(e); if (IsHandleCreated) MaximizedBounds = Screen.FromControl(this).WorkingArea; }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -433,18 +434,26 @@ namespace Sem.Yonetici
             Tema.PencereKenari(g, Width, Height, false, 0);
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr r, IntPtr rgn, uint flags);
+
         protected override void WndProc(ref Message m)
         {
+            // Boyut değişince (büyüt, küçült, sürükleyerek boyutlandır, kenara yasla) önce bütün yerleşim yapılır,
+            // çizim kapalı tutulur; sonra pencere tek seferde çizilir. Böylece parça parça, sonradan çizilme görünmez.
+            if (m.Msg == 0x47 && m.LParam != IntPtr.Zero && !Tema.Mono && IsHandleCreated && Visible && WindowState != FormWindowState.Minimized
+                && (System.Runtime.InteropServices.Marshal.ReadInt32(m.LParam, IntPtr.Size * 2 + 16) & 0x1) == 0) // WM_WINDOWPOSCHANGED, SWP_NOSIZE yok
+            {
+                SendMessage(Handle, 0x0B, IntPtr.Zero, IntPtr.Zero); // WM_SETREDRAW kapalı
+                try { base.WndProc(ref m); }
+                finally
+                {
+                    SendMessage(Handle, 0x0B, (IntPtr)1, IntPtr.Zero);
+                    RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0400); // INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW|FRAME
+                }
+                return;
+            }
             base.WndProc(ref m);
             if (m.Msg == 0x83 && m.WParam != IntPtr.Zero) { m.Result = IntPtr.Zero; return; } // WM_NCCALCSIZE: çerçeve yok, tamamı iç alan
-            // Sürükleyerek boyutlandırırken içerik her pikselde yeniden dizilmesin (kasma); bırakınca bir kez dizilir
-            if (m.Msg == 0x231 && !boyutlaniyor) { boyutlaniyor = true; foreach (var c in BoyutPanelleri()) c.SuspendLayout(); SuspendLayout(); }
-            if (m.Msg == 0x232 && boyutlaniyor)
-            {
-                boyutlaniyor = false; ResumeLayout(true);
-                foreach (var c in BoyutPanelleri()) c.ResumeLayout(true);
-                GenislikleriAyarla(); Yerlestir(); Invalidate(true);
-            }
             if (m.Msg == 0x84) // WM_NCHITTEST: kenardan boyutlandırma
             {
                 long lp = m.LParam.ToInt64();
@@ -459,7 +468,6 @@ namespace Sem.Yonetici
             {
                 // Kapat düğmesi pencereyi gizler; Sem Ajan saatin yanında çalışmaya devam eder.
                 e.Cancel = true; Hide();
-                if (!tepsiBilgisiVerildi) { tepsiBilgisiVerildi = true; tepsi.ShowBalloonTip(5000, "Sem Ajan çalışmaya devam ediyor", "Saatin yanındaki simgeden hızlıca duyuru gönderebilir, paneli açabilirsiniz.", ToolTipIcon.None); }
                 return;
             }
             try { tepsi.Visible = false; } catch { }
