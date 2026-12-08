@@ -961,9 +961,9 @@ namespace Sem.Yonetici
     {
         public readonly YonetimAyar Ayar;
         public bool Paylasim, Telefon;
-        readonly Anahtar onizleme, dosya, yazici, program, duvar, duyuru, paylasim, telefon, yanit, klasik;
+        readonly Anahtar onizleme, dosya, yazici, program, duvar, duyuru, paylasim, telefon, yanit, klasik, tusGosterge;
 
-        public AyarlarForm(YonetimAyar mevcut, bool paylasimAcik, bool telefonAcik, Action acKapAc) : base("Ayarlar", 520, 900)
+        public AyarlarForm(YonetimAyar mevcut, bool paylasimAcik, bool telefonAcik, Action acKapAc) : base("Ayarlar", 520, 980)
         {
             int g = Icerik.Width;
             Ayar = mevcut;
@@ -1015,6 +1015,9 @@ namespace Sem.Yonetici
             var knot = Yazi.Etiket("Windows 11'de \"Sem ile gönder\" dahil tüm seçenekler doğrudan görünür; bir sonraki oturum açılışında etkinleşir. Windows 10'a dokunulmaz.", 9f, false, Renk.Yazi2, false);
             knot.SetBounds(0, y, g, Tema.S(52));
             Icerik.Controls.Add(knot);
+            y += Tema.S(56);
+            tusGosterge = new Anahtar("Caps Lock ve Num Lock göstergesi", "") { Location = new Point(0, y), Width = g, Acik = mevcut.TusGosterge };
+            Icerik.Controls.Add(tusGosterge); y += Tema.S(40);
             paylasim.Degisti += (s, e) => { telefon.Enabled = paylasim.Acik; telefon.Invalidate(); };
             telefon.Enabled = paylasim.Acik;
 
@@ -1023,7 +1026,7 @@ namespace Sem.Yonetici
             {
                 Ayar.Onizleme = onizleme.Acik; Ayar.Dosya = dosya.Acik; Ayar.Yazici = yazici.Acik; Ayar.Program = program.Acik;
                 Ayar.Duvar = duvar.Acik; Ayar.Duyurular = duyuru.Acik;
-                Ayar.MesajYanit = yanit.Acik; Ayar.KlasikMenu = klasik.Acik;
+                Ayar.MesajYanit = yanit.Acik; Ayar.KlasikMenu = klasik.Acik; Ayar.TusGosterge = tusGosterge.Acik;
                 Paylasim = paylasim.Acik; Telefon = telefon.Acik;
                 DialogResult = DialogResult.OK; Close();
             };

@@ -224,6 +224,9 @@ namespace Sem.Ajan
                     new SoruKarti(p[2], p[3], p[4], sn, c => Gonder("CEVAP", id, c.ToString())).Show();
                     break;
                 }
+                case "TUS_GOSTERGE":
+                    try { TusGostergesi.Ayarla(gizli, p.Length > 1 && p[1] == "1"); } catch (Exception e) { Gunluk.Yaz("Tuş göstergesi: " + e.Message); }
+                    break;
                 case "KABUK":
                     try { KlasikMenu(p.Length > 1 && p[1] == "1"); } catch (Exception e) { Gunluk.Yaz("Klasik menü: " + e.Message); }
                     break;

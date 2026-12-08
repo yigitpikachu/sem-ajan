@@ -1,0 +1,226 @@
+// Caps Lock / Num Lock göstergesi: klavyelerin çoğunda ışık olmadığı için tuşa basınca ekranın alt ortasında
+// Mac tarzı küçük, yarı saydam bir kutu belirir ve kaybolur. Tıklamayı engellemez, odak çalmaz.
+// Yalnızca tuşa basıldığında çalışır (düşük seviye klavye kancası); boşta işlemci kullanmaz.
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Sem.Arayuz;
+
+namespace Sem.Ajan
+{
+    public static class TusGostergesi
+    {
+        const int WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104, WM_KEYUP = 0x101, WM_SYSKEYUP = 0x105;
+        const int VK_CAPITAL = 0x14, VK_NUMLOCK = 0x90;
+        delegate IntPtr KancaIsleyici(int kod, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, KancaIsleyici f, IntPtr mod, uint thread);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int kod, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+        [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string ad);
+
+        static IntPtr kanca = IntPtr.Zero;
+        static KancaIsleyici isleyici; // çöp toplayıcı silmesin
+        static Control ui;
+        static bool capsBasili, numBasili;
+        static bool? sonCaps, sonNum;
+        static Pencere pencere;
+
+        /// <summary>UI iş parçacığından çağrılır. ac=false kancayı kaldırır.</summary>
+        public static void Ayarla(Control uiKontrol, bool ac)
+        {
+            ui = uiKontrol;
+            if (ac && kanca == IntPtr.Zero)
+            {
+                isleyici = Kanca;
+                using (var p = Process.GetCurrentProcess())
+                using (var m = p.MainModule)
+                    kanca = SetWindowsHookEx(WH_KEYBOARD_LL, isleyici, GetModuleHandle(m.ModuleName), 0);
+                sonCaps = Acik(VK_CAPITAL); sonNum = Acik(VK_NUMLOCK);
+            }
+            else if (!ac && kanca != IntPtr.Zero)
+            {
+                UnhookWindowsHookEx(kanca); kanca = IntPtr.Zero;
+                try { pencere?.Close(); } catch { }
+                pencere = null;
+            }
+        }
+
+        static bool Acik(int vk) => (GetKeyState(vk) & 1) != 0;
+
+        static IntPtr Kanca(int kod, IntPtr w, IntPtr l)
+        {
+            // Burada iş yapılmaz (tüm klavyeyi bekletir): yalnızca UI'a haber verilir
+            if (kod >= 0)
+            {
+                int vk = Marshal.ReadInt32(l); int m = w.ToInt32();
+                bool asagi = m == WM_KEYDOWN || m == WM_SYSKEYDOWN, yukari = m == WM_KEYUP || m == WM_SYSKEYUP;
+                if (vk == VK_CAPITAL || vk == VK_NUMLOCK)
+                {
+                    bool caps = vk == VK_CAPITAL;
+                    // Basılı tutunca gelen tekrarlar sayılmaz
+                    if (asagi && !(caps ? capsBasili : numBasili)) { if (caps) capsBasili = true; else numBasili = true; Bildir(caps); }
+                    else if (yukari) { if (caps) capsBasili = false; else numBasili = false; }
+                }
+            }
+            return CallNextHookEx(kanca, kod, w, l);
+        }
+
+        static void Bildir(bool caps)
+        {
+            try
+            {
+                ui.BeginInvoke((Action)(() =>
+                {
+                    // Tuşun etkisi işlendikten sonra okunur; durum eskimişse beklenen (tersi) kullanılır
+                    var t = new Timer { Interval = 60 };
+                    t.Tick += (s, e) =>
+                    {
+                        t.Dispose();
+                        bool onceki = caps ? sonCaps ?? false : sonNum ?? false;
+                        bool simdi = Acik(caps ? VK_CAPITAL : VK_NUMLOCK);
+                        if (simdi == onceki) simdi = !onceki;
+                        if (caps) sonCaps = simdi; else sonNum = simdi;
+                        Goster(caps, simdi);
+                    };
+                    t.Start();
+                }));
+            }
+            catch { }
+        }
+
+        static void Goster(bool caps, bool acik)
+        {
+            try
+            {
+                if (pencere == null || pencere.IsDisposed) pencere = new Pencere();
+                pencere.Goster(caps ? "⇪" : "123", caps ? (acik ? "Büyük harf açık" : "Büyük harf kapalı") : (acik ? "Sayı kilidi açık" : "Sayı kilidi kapalı"), acik);
+            }
+            catch { }
+        }
+
+        /// <summary>Saydam köşeli, tıklanamayan katmanlı pencere (UpdateLayeredWindow ile piksel başına saydamlık).</summary>
+        class Pencere : Form
+        {
+            [StructLayout(LayoutKind.Sequential)] struct NOKTA { public int x, y; public NOKTA(int a, int b) { x = a; y = b; } }
+            [StructLayout(LayoutKind.Sequential)] struct BOYUT { public int cx, cy; public BOYUT(int a, int b) { cx = a; cy = b; } }
+            [StructLayout(LayoutKind.Sequential, Pack = 1)] struct KARISIM { public byte Op, Flags, Alpha, Format; }
+            [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref NOKTA konum, ref BOYUT boyut, IntPtr src, ref NOKTA srcKonum, int renk, ref KARISIM k, int bayrak);
+            [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+            [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+            [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+            [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+            [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+            [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+            [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr sonra, int x, int y, int cx, int cy, uint f);
+
+            readonly Timer zaman = new Timer { Interval = 16 };
+            Bitmap resim; int adim; NOKTA yer; BOYUT boyut;
+            const int Gir = 10, Bekle = 70, Cik = 20; // kare (≈16 ms): 160 ms belirme, ~1,1 sn bekleme, 320 ms kaybolma
+
+            public Pencere()
+            {
+                FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
+                zaman.Tick += (s, e) => Kare();
+            }
+
+            protected override bool ShowWithoutActivation => true;
+            protected override CreateParams CreateParams
+            {
+                get
+                {
+                    var c = base.CreateParams;
+                    c.ExStyle |= 0x80000 /*LAYERED*/ | 0x20 /*TRANSPARENT*/ | 0x80 /*TOOLWINDOW*/ | 0x8000000 /*NOACTIVATE*/ | 0x8 /*TOPMOST*/;
+                    return c;
+                }
+            }
+
+            public void Goster(string simge, string metin, bool acik)
+            {
+                resim?.Dispose();
+                resim = Ciz(simge, metin, acik);
+                var alan = Screen.FromPoint(Cursor.Position).WorkingArea;
+                yer = new NOKTA(alan.Left + (alan.Width - resim.Width) / 2, alan.Bottom - resim.Height - Tema.S(72));
+                boyut = new BOYUT(resim.Width, resim.Height);
+                if (!Visible) { Show(); }
+                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
+                // Zaten görünüyorsa yeniden belirmez, bekleme baştan başlar
+                adim = adim > 0 && adim <= Gir + Bekle ? Gir : 0;
+                Kare(); zaman.Start();
+            }
+
+            void Kare()
+            {
+                adim++;
+                double a = adim <= Gir ? adim / (double)Gir : adim <= Gir + Bekle ? 1 : 1 - (adim - Gir - Bekle) / (double)Cik;
+                if (a <= 0) { zaman.Stop(); adim = 0; Hide(); return; }
+                // Yumuşak giriş/çıkış
+                a = a * a * (3 - 2 * a);
+                Bas((byte)(255 * a));
+            }
+
+            void Bas(byte alfa)
+            {
+                var ekran = GetDC(IntPtr.Zero); var dc = CreateCompatibleDC(ekran);
+                var hb = resim.GetHbitmap(Color.FromArgb(0)); var eski = SelectObject(dc, hb);
+                try
+                {
+                    var src = new NOKTA(0, 0); var k = new KARISIM { Op = 0, Flags = 0, Alpha = alfa, Format = 1 };
+                    UpdateLayeredWindow(Handle, ekran, ref yer, ref boyut, dc, ref src, 0, ref k, 2);
+                }
+                finally { SelectObject(dc, eski); DeleteObject(hb); DeleteDC(dc); ReleaseDC(IntPtr.Zero, ekran); }
+            }
+
+            static Bitmap Ciz(string simge, string metin, bool acik)
+            {
+                int w = Tema.S(200), h = Tema.S(168), r = Tema.S(22), golge = Tema.S(14);
+                var bmp = new Bitmap(w + 2 * golge, h + 2 * golge, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.Clear(Color.Transparent);
+                    // Yumuşak gölge
+                    for (int i = golge; i > 0; i -= 2)
+                        using (var p = Yuvarlak(new RectangleF(golge - i / 2f, golge - i / 2f + Tema.S(4), w + i, h + i), r + i / 2f))
+                        using (var b = new SolidBrush(Color.FromArgb(6, 0, 0, 0))) g.FillPath(b, p);
+                    var kutu = new RectangleF(golge, golge, w, h);
+                    using (var p = Yuvarlak(kutu, r))
+                    {
+                        using (var b = new SolidBrush(Color.FromArgb(222, 28, 30, 36))) g.FillPath(b, p);
+                        using (var pen = new Pen(Color.FromArgb(40, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+                    }
+                    var vurgu = acik ? Color.FromArgb(255, 255, 255) : Color.FromArgb(150, 255, 255, 255);
+                    using (var f = simge == "123" ? new Font("Segoe UI Semibold", Tema.S(34), FontStyle.Regular, GraphicsUnit.Pixel) : new Font("Segoe UI Symbol", Tema.S(44), FontStyle.Regular, GraphicsUnit.Pixel))
+                    using (var b = new SolidBrush(vurgu))
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                        g.DrawString(simge, f, b, new RectangleF(kutu.X, kutu.Y + Tema.S(14), w, Tema.S(74)), sf);
+                    // Açık/kapalı noktası
+                    var nr = Tema.S(8);
+                    using (var b = new SolidBrush(acik ? Color.FromArgb(52, 199, 89) : Color.FromArgb(90, 255, 255, 255)))
+                        g.FillEllipse(b, kutu.X + (w - nr) / 2f, kutu.Y + Tema.S(94), nr, nr);
+                    using (var f = Tema.YaziKalin(10.5f))
+                    using (var b = new SolidBrush(Color.FromArgb(235, 255, 255, 255)))
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                        g.DrawString(metin, f, b, new RectangleF(kutu.X + Tema.S(8), kutu.Y + Tema.S(112), w - Tema.S(16), Tema.S(36)), sf);
+                }
+                return bmp;
+            }
+
+            static GraphicsPath Yuvarlak(RectangleF r, float c)
+            {
+                var p = new GraphicsPath(); float d = c * 2;
+                p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+                p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+                p.CloseFigure(); return p;
+            }
+
+            protected override void Dispose(bool d) { if (d) { zaman.Dispose(); resim?.Dispose(); } base.Dispose(d); }
+        }
+    }
+}

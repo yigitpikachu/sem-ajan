@@ -338,6 +338,7 @@ namespace Sem.Ajan
                         DuvarGonder();
                         EkranaGonder("PAYLASIM", ayar.Paylasim ? "1" : "0", Klasorler.Kok);
                         EkranaGonder("KABUK", ayar.KlasikMenu ? "1" : "0");
+                        EkranaGonder("TUS_GOSTERGE", ayar.TusGosterge ? "1" : "0");
                         string satir;
                         while ((satir = oku.ReadLine()) != null) EkrandanGelen(EkranHatti.Coz(satir));
                     }
@@ -649,6 +650,7 @@ namespace Sem.Ajan
                         if (m.Alan.ContainsKey("ekran_izni")) ayar.EkranIzni = m["ekran_izni"] == "1";
                         if (m.Alan.ContainsKey("mesaj_yanit")) ayar.MesajYanit = m["mesaj_yanit"] == "1";
                         if (m.Alan.ContainsKey("klasik_menu")) ayar.KlasikMenu = m["klasik_menu"] == "1";
+                        if (m.Alan.ContainsKey("tus_gosterge")) ayar.TusGosterge = m["tus_gosterge"] == "1";
                         if (m.Alan.ContainsKey("yazici_kilit")) { ayar.YaziciKilit = m["yazici_kilit"] == "1"; sonYaziciKontrol = DateTime.MinValue; }
                         if (m["yazici_ip"] != "" && IPAddress.TryParse(m["yazici_ip"], out _)) ayar.YaziciIp = m["yazici_ip"];
                         ayar.Yaz(); uyariGosterildi = false;
@@ -656,6 +658,7 @@ namespace Sem.Ajan
                     EkranaGonder("UYARI_KAPAT");
                     EkranaGonder("PAYLASIM", ayar.Paylasim ? "1" : "0", Klasorler.Kok);
                     EkranaGonder("KABUK", ayar.KlasikMenu ? "1" : "0");
+                    EkranaGonder("TUS_GOSTERGE", ayar.TusGosterge ? "1" : "0");
                     return Mesaj.Basari("Ayarlar kaydedildi");
 
                 case "DUVAR":
@@ -811,7 +814,7 @@ namespace Sem.Ajan
             r["gorunen"] = ayar.GorunenAd; r["grup"] = ayar.Grup; r["grup_ad"] = ayar.GrupAd; r["simge"] = ayar.Simge;
             r["duvar_kip"] = ayar.DuvarKip;
             r["ekran_izni"] = ayar.EkranIzni ? "1" : "0";
-            r["mesaj_yanit"] = ayar.MesajYanit ? "1" : "0"; r["klasik_menu"] = ayar.KlasikMenu ? "1" : "0";
+            r["mesaj_yanit"] = ayar.MesajYanit ? "1" : "0"; r["klasik_menu"] = ayar.KlasikMenu ? "1" : "0"; r["tus_gosterge"] = ayar.TusGosterge ? "1" : "0";
             r["yazici_kilit"] = ayar.YaziciKilit ? "1" : "0";
             r["saglik"] = Saglik.Ozet();
             r["paylasim"] = ayar.Paylasim ? "1" : "0"; r["telefon"] = ayar.Telefon ? "1" : "0"; r["yonetici"] = ayar.Yonetici ? "1" : "0";
