@@ -452,8 +452,10 @@ namespace Sem.Yonetici
                 }
                 return;
             }
+            // WM_NCCALCSIZE: Windows'un çerçeve hesabı HİÇ çalıştırılmaz (base çağrılırsa iç alanı kalın çerçeve kadar daraltır ve
+            // üstte/yanda o çerçeve görünür). İç alan = pencerenin tamamı; büyütülünce MaximizedBounds çalışma alanına sığdırır.
+            if (m.Msg == 0x83 && m.WParam != IntPtr.Zero && !Tema.Mono) { m.Result = IntPtr.Zero; return; }
             base.WndProc(ref m);
-            if (m.Msg == 0x83 && m.WParam != IntPtr.Zero) { m.Result = IntPtr.Zero; return; } // WM_NCCALCSIZE: çerçeve yok, tamamı iç alan
             if (m.Msg == 0x84) // WM_NCHITTEST: kenardan boyutlandırma
             {
                 long lp = m.LParam.ToInt64();

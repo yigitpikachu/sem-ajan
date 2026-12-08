@@ -35,7 +35,7 @@ namespace Sem.Yonetici
                 if (Math.Abs(kalkmaHedef - kalkma) < 0.02f) { kalkma = kalkmaHedef; anim.Stop(); }
                 Invalidate();
             };
-            Disposed += (s, e) => anim.Dispose();
+            Disposed += (s, e) => { anim.Dispose(); onbellek?.Dispose(); };
             Boyutla();
         }
 
@@ -124,12 +124,37 @@ namespace Sem.Yonetici
         string KapaliYazi() => SifreHata ? "Farklı bir şifreyle kurulmuş" :
             Pc.SonGorulme > DateTime.MinValue ? "Son görülme " + Pc.SonGorulme.ToString("dd.MM HH:mm") : "Kapalı";
 
+        // Kart bir kez çizilip saklanır; pencere boyutlanırken kartlar yalnız yer değiştirir, yeniden çizilmez (zayıf bilgisayarda akıcılık).
+        Bitmap onbellek; string onbellekAnahtar = "";
+
+        string Anahtar()
+        {
+            var d = Pc.SonDurum;
+            return Width + "x" + Height + "|" + liste + onizleme + secili + uzerinde + onizlemeUzerinde + Suruklenen + "|" + kalkma.ToString("F2") + "|" + Pc.Acik + Pc.Baslik + "|" +
+                (Pc.Onizleme?.GetHashCode() ?? 0) + Pc.OnizlemeHata + "|" + AltYazi() + KapaliYazi() + "|" + d?["kapanma"] + d?["acik_sure"] + d?["yazicilar"] + d?["saglik"];
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics; Tema.Kaliteli(g);
-            if (liste) SatirCiz(g); else KartCiz(g);
-            if (Suruklenen) using (var b = new SolidBrush(Color.FromArgb(150, Renk.Zemin))) g.FillRectangle(b, ClientRectangle);
+            if (Width <= 0 || Height <= 0) return;
+            var k = Anahtar();
+            if (onbellek == null || k != onbellekAnahtar || onbellek.Width != Width || onbellek.Height != Height)
+            {
+                if (onbellek == null || onbellek.Width != Width || onbellek.Height != Height) { onbellek?.Dispose(); onbellek = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb); }
+                using (var g = Graphics.FromImage(onbellek))
+                {
+                    // Opak zemin: ClearType yazı ve gölge doğru karışsın (kartlar hep zemin renginin üstünde)
+                    g.Clear(Parent?.BackColor.A == 255 ? Parent.BackColor : Renk.Zemin);
+                    Tema.Kaliteli(g);
+                    if (liste) SatirCiz(g); else KartCiz(g);
+                    if (Suruklenen) using (var b = new SolidBrush(Color.FromArgb(150, Renk.Zemin))) g.FillRectangle(b, ClientRectangle);
+                }
+                onbellekAnahtar = k;
+            }
+            e.Graphics.DrawImageUnscaled(onbellek, 0, 0);
         }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { if (onbellek == null) base.OnPaintBackground(e); }
 
         void SecimDairesi(Graphics g, RectangleF sd, bool zeminli)
         {
