@@ -24,16 +24,15 @@ using Sem.Ortak;
 
 namespace Sem.Ajan
 {
-    /// <summary>Masaüstündeki "Sem Dosyalar" klasörü: Gelen (gönderene göre), Gönderilen, Ortak.</summary>
+    /// <summary>Masaüstündeki "Sem Dosyalar" klasörü: gelen dosyalar doğrudan içine düşer; yalnız eşitlenen "Ortak" alt klasörü var.</summary>
     public static class Klasorler
     {
         static string Masaustu => Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
         public static string Kok => Path.Combine(Masaustu, "Sem Dosyalar");
         public static string OrtakKaynak => Path.Combine(Masaustu, "Sem Ortak");
         public static string Ortak => Path.Combine(Kok, "Ortak");
-        public static string GelenKok => Path.Combine(Kok, "Gelen");
-        public static string Gelen(string kimden) { var k = Path.Combine(GelenKok, TemizAd(kimden)); Directory.CreateDirectory(k); return k; }
-        public static string Gonderilen(string kime) { var k = Path.Combine(Kok, "Gönderilen", TemizAd(kime)); Directory.CreateDirectory(k); return k; }
+        /// <summary>Gelen dosyaların klasörü: gönderen fark etmeksizin doğrudan Sem Dosyalar (1.8.6'dan önce Gelen\gönderen idi).</summary>
+        public static string Gelen(string kimden) { Directory.CreateDirectory(Kok); return Kok; }
 
         public static string TemizAd(string s)
         {
@@ -70,8 +69,19 @@ namespace Sem.Ajan
         public static void Hazirla()
         {
             HerkeseAc(Kok);
-            Directory.CreateDirectory(GelenKok);
-            Directory.CreateDirectory(Path.Combine(Kok, "Gönderilen"));
+            // 1.8.6: alt klasörler kaldırıldı. Gelen\<gönderen> içindekiler ana klasöre taşınır; Gönderilen yalnız kopya olduğundan silinir.
+            var gelen = Path.Combine(Kok, "Gelen");
+            if (Directory.Exists(gelen))
+            {
+                int n = 0;
+                foreach (var f in Directory.GetFiles(gelen, "*", SearchOption.AllDirectories))
+                    try { File.Move(f, Benzersiz(Kok, Path.GetFileName(f))); n++; } catch { }
+                // Taşınamayan (açık) dosya kaldıysa klasör silinmez, bir sonraki açılışta yeniden denenir
+                if (Directory.GetFiles(gelen, "*", SearchOption.AllDirectories).Length == 0) try { Directory.Delete(gelen, true); } catch { }
+                if (n > 0) Gunluk.Yaz("Sem Dosyalar: Gelen klasöründeki " + n + " dosya ana klasöre taşındı");
+            }
+            var gonderilen = Path.Combine(Kok, "Gönderilen");
+            if (Directory.Exists(gonderilen)) try { Directory.Delete(gonderilen, true); Gunluk.Yaz("Sem Dosyalar: Gönderilen kopyaları silindi"); } catch { }
             // 1.3'teki "Sem Gelen Dosyalar" klasörü yeni yerine taşınır.
             var eski = Path.Combine(Masaustu, "Sem Gelen Dosyalar");
             if (Directory.Exists(eski))
@@ -683,12 +693,6 @@ namespace Sem.Ajan
                 if (hedef.StartsWith("sem:")) ad = SemGonder(hedef.Substring(4), fl, metin, (y) => gonder(new[] { "ILERLEME", hedef, y.ToString() }));
                 else if (hedef.StartsWith("ls:")) ad = TelefonaGonder(hedef.Substring(3), fl, metin, (y) => gonder(new[] { "ILERLEME", hedef, y.ToString() }));
                 else throw new Exception("Bilinmeyen hedef");
-                // Gönderilenlerin bir kopyası (çok büyükler hariç)
-                if (fl.Count > 0)
-                {
-                    var k = Klasorler.Gonderilen(ad);
-                    foreach (var f in fl.Where(x => x.Length < 200L * 1024 * 1024)) try { File.Copy(f.FullName, Klasorler.Benzersiz(k, f.Name)); } catch { }
-                }
                 gonder(new[] { "BITTI", hedef, "1", fl.Count == 0 ? "Mesaj iletildi" : fl.Count + " dosya gönderildi" });
                 Gunluk.Yaz("Gönderildi: " + ad + ", " + fl.Count + " dosya");
             }
