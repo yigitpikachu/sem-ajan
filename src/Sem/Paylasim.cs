@@ -404,9 +404,23 @@ namespace Sem.Ajan
             {
                 var cevap = HttpIstek("POST", proto + "://" + ip + ":" + port + "/api/localsend/v2/register", Json.Serialize(Bilgi()), 4000);
                 if (cevap != null) return;
+                KayitHatasi(ip, "cevap yok");
             }
-            catch { }
+            catch (Exception e) { KayitHatasi(ip, e.Message); }
             Duyur(false);
+        }
+
+        readonly Dictionary<string, DateTime> kayitHatalari = new Dictionary<string, DateTime>();
+
+        /// <summary>Telefona kayıt cevabı gönderilemezse günlüğe yazılır (aynı telefon için saatte bir).</summary>
+        void KayitHatasi(string ip, string neden)
+        {
+            lock (kayitHatalari)
+            {
+                DateTime t; if (kayitHatalari.TryGetValue(ip, out t) && (DateTime.Now - t).TotalHours < 1) return;
+                kayitHatalari[ip] = DateTime.Now;
+            }
+            Gunluk.Yaz("Paylaş: telefona (" + ip + ") kayıt cevabı gönderilemedi, çoklu yayınla duyuruluyor: " + neden);
         }
 
         void Duyur(bool duyuru)
@@ -421,6 +435,9 @@ namespace Sem.Ajan
                     using (var u = new UdpClient(new IPEndPoint(ip, 0)))
                     {
                         u.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 2);
+                        // Yerel adrese bağlamak Windows'ta çoklu yayının çıkacağı ağ kartını seçmez; açıkça seçilmezse
+                        // duyuru en düşük metrikli karttan (ör. Tailscale) çıkar ve telefon bilgisayarı hiç görmez.
+                        u.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, ip.GetAddressBytes());
                         u.Send(b, b.Length, new IPEndPoint(LsGrup, LsPort));
                     }
                 }
