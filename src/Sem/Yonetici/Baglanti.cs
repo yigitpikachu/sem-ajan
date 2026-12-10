@@ -70,8 +70,7 @@ namespace Sem.Yonetici
             var l = new List<(string, string)>();
             try
             {
-                if (File.Exists(Dosya))
-                    foreach (var satir in File.ReadAllLines(Dosya, Encoding.UTF8))
+                foreach (var satir in Depo.GuvenliOku(Dosya))
                     {
                         var a = satir.Split('\t');
                         if (a.Length >= 2 && a[0].Trim() != "" && a[1].Trim() != "" && !l.Any(x => x.Item1 == a[0].Trim())) l.Add((a[0].Trim(), a[1].Trim()));
@@ -87,7 +86,7 @@ namespace Sem.Yonetici
 
         public static void Kaydet(IEnumerable<(string Kod, string Ad)> yeni)
         {
-            File.WriteAllLines(Dosya, yeni.Select(x => x.Kod + "\t" + x.Ad.Replace("\t", " ").Replace("\n", " ").Trim()), Encoding.UTF8);
+            Depo.GuvenliYaz(Dosya, yeni.Select(x => x.Kod + "\t" + x.Ad.Replace("\t", " ").Replace("\n", " ").Trim()));
             liste = null;
         }
 
@@ -128,8 +127,7 @@ namespace Sem.Yonetici
         public static List<Pc> ListeOku()
         {
             var l = new List<Pc>();
-            if (!File.Exists(ListeDosya)) return l;
-            foreach (var s in File.ReadAllLines(ListeDosya, Encoding.UTF8))
+            foreach (var s in GuvenliOku(ListeDosya))
             {
                 var p = s.Split('\t');
                 Func<int, string> a = i => p.Length > i ? p[i].Trim() : "";
@@ -141,8 +139,41 @@ namespace Sem.Yonetici
 
         static string Temiz(string s) => (s ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim();
 
-        public static void ListeYaz(IEnumerable<Pc> l) =>
-            File.WriteAllLines(ListeDosya, l.Select(p => string.Join("\t", new[] { p.Ad, p.Ip, p.Mac, p.GorunenAd, p.Grup, p.Simge }.Select(Temiz))), Encoding.UTF8);
+        static string sonListe;
+
+        /// <summary>Liste yalnız değiştiyse yazılır (önceden her 10 saniyede bir yazılıyordu).</summary>
+        public static void ListeYaz(IEnumerable<Pc> l)
+        {
+            var satirlar = l.Select(p => string.Join("\t", new[] { p.Ad, p.Ip, p.Mac, p.GorunenAd, p.Grup, p.Simge }.Select(Temiz))).ToList();
+            var metin = string.Join("\n", satirlar);
+            if (metin == sonListe) return;
+            GuvenliYaz(ListeDosya, satirlar);
+            sonListe = metin;
+        }
+
+        /// <summary>Dosyayı yarım bırakmadan yazar: önce ".yeni" dosyasına yazılır, sonra tek adımda yerine konur; önceki sürüm ".yedek" olarak kalır.
+        /// Panel yazarken kapanırsa (güncelleme, yeniden açılma) dosya boş ya da yarım kalmaz.</summary>
+        public static void GuvenliYaz(string yol, IEnumerable<string> satirlar)
+        {
+            var yeni = yol + ".yeni";
+            File.WriteAllLines(yeni, satirlar, Encoding.UTF8);
+            if (File.Exists(yol) && new FileInfo(yol).Length > 0) File.Replace(yeni, yol, yol + ".yedek", true);
+            else { if (File.Exists(yol)) File.Delete(yol); File.Move(yeni, yol); }
+        }
+
+        /// <summary>Dosya yoksa ya da boşsa (eski sürümlerde yarım kalmış olabilir) yedekten okur.</summary>
+        public static string[] GuvenliOku(string yol)
+        {
+            foreach (var y in new[] { yol, yol + ".yedek" })
+                try
+                {
+                    if (!File.Exists(y)) continue;
+                    var l = File.ReadAllLines(y, Encoding.UTF8);
+                    if (l.Any(x => x.Trim() != "")) return l;
+                }
+                catch { }
+            return new string[0];
+        }
 
         /// <summary>Şifre değiştirildiğinde o an kapalı olan bilgisayarlar açılınca yeni şifreye geçirilsin diye eski anahtarlar.</summary>
         public static List<byte[]> EskiAnahtarlar() =>
@@ -203,8 +234,7 @@ namespace Sem.Yonetici
             var a = new YonetimAyar();
             try
             {
-                if (!File.Exists(Dosya_)) return a;
-                var d = File.ReadAllLines(Dosya_).Select(x => { int i = x.IndexOf('='); return i < 0 ? null : new[] { x.Substring(0, i).Trim(), x.Substring(i + 1).Trim() }; })
+                var d = Depo.GuvenliOku(Dosya_).Select(x => { int i = x.IndexOf('='); return i < 0 ? null : new[] { x.Substring(0, i).Trim(), x.Substring(i + 1).Trim() }; })
                     .Where(x => x != null).GroupBy(x => x[0]).ToDictionary(x => x.Key, x => x.Last()[1]);
                 Func<string, bool, bool> b = (k, vars) => d.TryGetValue(k, out var v) ? v == "1" : vars;
                 a.Onizleme = b("onizleme", true); a.Dosya = b("dosya", true); a.Yazici = b("yazici", true); a.Program = b("program", true);
@@ -247,7 +277,7 @@ namespace Sem.Yonetici
                 for (int g = 0; g < 7; g++) l.Add("kapanma_" + AjanAyar.GunKod[g] + "=" + Kapanma[g]);
                 for (int g = 0; g < 7; g++) l.Add("acilis_" + AjanAyar.GunKod[g] + "=" + Acilis[g]);
                 l.Add("acilis_ozel=" + SozlukYaz(AcilisOzel)); l.Add("kapanis_ozel=" + SozlukYaz(KapanisOzel)); l.Add("yonetici_ayarli=" + b(YoneticiAyarli)); l.Add("alt_q_tanimli=" + b(AltQTanimli)); l.Add("alt_q=" + string.Join(";", AltQ));
-                File.WriteAllLines(Dosya_, l);
+                Depo.GuvenliYaz(Dosya_, l);
             }
             catch { }
         }
@@ -276,8 +306,7 @@ namespace Sem.Yonetici
             liste = new List<DuyuruKaydi>();
             try
             {
-                if (!File.Exists(Dosya)) return;
-                foreach (var s in File.ReadAllLines(Dosya, Encoding.UTF8))
+                foreach (var s in Depo.GuvenliOku(Dosya))
                 {
                     var p = s.Split('\t').Select(Uri.UnescapeDataString).ToArray();
                     if (p.Length < 6) continue;
@@ -296,9 +325,9 @@ namespace Sem.Yonetici
         {
             try
             {
-                File.WriteAllLines(Dosya, liste.Select(k => string.Join("\t", new[] {
+                Depo.GuvenliYaz(Dosya, liste.Select(k => string.Join("\t", new[] {
                     k.Id, k.Zaman.ToString("s"), k.Baslik, k.Metin, string.Join(",", k.Ulasan),
-                    string.Join(";", k.Okuyan.Select(o => o.Key + "=" + o.Value.ToString("s"))) }.Select(Uri.EscapeDataString))), Encoding.UTF8);
+                    string.Join(";", k.Okuyan.Select(o => o.Key + "=" + o.Value.ToString("s"))) }.Select(Uri.EscapeDataString))));
             }
             catch { }
         }
