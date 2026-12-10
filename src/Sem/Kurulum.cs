@@ -19,7 +19,35 @@ namespace Sem
 
         public static string KuruluSurum
         {
-            get { try { return File.Exists(AjanAyar.KurulumExe) ? FileVersionInfo.GetVersionInfo(AjanAyar.KurulumExe).ProductVersion : ""; } catch { return ""; } }
+            get { try { return KurulumSurumBilgisi()?.ProductVersion ?? ""; } catch { return ""; } }
+        }
+
+        static readonly object surumKilit = new object();
+        static string surumAnahtar; static FileVersionInfo surumBilgi;
+
+        /// <summary>Program Files'taki Sem.exe'nin GERÇEK sürüm bilgisi.
+        /// Windows, çalışan sürecin kendi exe yoluyla sorulan sürümü dosyadan değil bellekteki (eski) kopyadan verir;
+        /// bu yüzden açık panel güncellemeden sonra hep kendi eski sürümünü görüyordu. Dosya geçici bir yere kopyalanıp oradan okunur
+        /// (yalnız dosya değiştiğinde; yoksa önceki sonuç kullanılır).</summary>
+        public static FileVersionInfo KurulumSurumBilgisi()
+        {
+            var exe = AjanAyar.KurulumExe;
+            if (!File.Exists(exe)) return null;
+            var fi = new FileInfo(exe);
+            var anahtar = fi.LastWriteTimeUtc.Ticks + "|" + fi.Length;
+            lock (surumKilit)
+            {
+                if (anahtar == surumAnahtar && surumBilgi != null) return surumBilgi;
+                var tmp = Path.Combine(Path.GetTempPath(), "sem-surum-" + Guid.NewGuid().ToString("N") + ".exe");
+                try
+                {
+                    File.Copy(exe, tmp, true);
+                    surumBilgi = FileVersionInfo.GetVersionInfo(tmp);
+                    surumAnahtar = anahtar;
+                    return surumBilgi;
+                }
+                finally { try { File.Delete(tmp); } catch { } }
+            }
         }
 
         static void Komut(string exe, string arg)

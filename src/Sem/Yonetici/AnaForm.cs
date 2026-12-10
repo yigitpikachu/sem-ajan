@@ -535,7 +535,7 @@ namespace Sem.Yonetici
             try
             {
                 if (!File.Exists(AjanAyar.KurulumExe)) { PanelKaydi("exe yok: " + AjanAyar.KurulumExe); return; }
-                var v = FileVersionInfo.GetVersionInfo(AjanAyar.KurulumExe);
+                var v = Kurulum.KurulumSurumBilgisi(); if (v == null) return;
                 PanelKaydi("denetim: " + v.ProductName + " " + v.FileMajorPart + "." + v.FileMinorPart + "." + v.FileBuildPart + ", bu " + Sabitler.Surum + ", görünür " + Visible);
                 if (v.ProductName != "Sem Ajan" || new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart) <= Version.Parse(Sabitler.Surum)) return;
                 yeni = v.FileMajorPart + "." + v.FileMinorPart + "." + v.FileBuildPart;
@@ -1659,7 +1659,7 @@ namespace Sem.Yonetici
                         try
                         {
                             if (!File.Exists(AjanAyar.KurulumExe)) continue;
-                            var v = FileVersionInfo.GetVersionInfo(AjanAyar.KurulumExe);
+                            var v = Kurulum.KurulumSurumBilgisi(); if (v == null) continue;
                             if (v.ProductName != "Sem Ajan" || new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart) <= bu) continue;
                             PanelKaydi("elle güncelleme: " + v.FileMajorPart + "." + v.FileMinorPart + "." + v.FileBuildPart + " kuruldu, yeniden açılıyor");
                             Thread.Sleep(4000); // hizmet yeni sürümle ayağa kalksın
