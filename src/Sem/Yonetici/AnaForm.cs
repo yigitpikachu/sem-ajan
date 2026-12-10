@@ -144,7 +144,8 @@ namespace Sem.Yonetici
             };
             tost.Click += (s, e) => SayfaGoster(2); tostYazi.Click += (s, e) => SayfaGoster(2);
 
-            sayfaPc.Controls.Add(InceKaydirma.Sar(izgara)); sayfaPc.Controls.Add(ozet); sayfaPc.Controls.Add(bas);
+            // Özet kartları gösterilmez (sade ana sayfa): açık sayısı ve kapanış saati başlığın altındaki satırda
+            sayfaPc.Controls.Add(InceKaydirma.Sar(izgara)); sayfaPc.Controls.Add(bas);
             izgara.Controls.Add(bosMesaj);
             izgara.Controls.Add(altBosluk); // alttaki işlem çubuğu son sıradaki kartları örtmesin
             sayfaPc.Controls.Add(islemCubugu); islemCubugu.BringToFront();
@@ -1104,7 +1105,14 @@ namespace Sem.Yonetici
                     k.BuyutIstendi += (s, e) => Guvenli(() => EkranGoster(((PcKart)s).Pc));
                     k.DuzenleIstendi += (s, e) => Guvenli(() => Duzenle(((PcKart)s).Pc));
                     BirakmaHedefi(k);
-                    k.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) { var kk = (PcKart)s; if (!kk.Secili) kk.Secili = true; DigerMenu().ImlecteGoster(this); } };
+                    k.MouseUp += (s, e) =>
+                    {
+                        if (e.Button != MouseButtons.Right) return;
+                        // Seçili olmayan karta sağ tık: önceki seçim bırakılır, menü yalnız bu bilgisayar için açılır
+                        var kk = (PcKart)s;
+                        if (!kk.Secili) { foreach (var x in kartlar.Values) if (x != kk && x.Secili) x.Secili = false; kk.Secili = true; }
+                        DigerMenu().ImlecteGoster(this);
+                    };
                     kartlar[p.Ad] = k; izgara.Controls.Add(k);
                 }
                 k.Pc = p; k.Invalidate();
@@ -1152,7 +1160,9 @@ namespace Sem.Yonetici
             ozKapanma.Deger = saatler.Count == 0 ? "Plan yok" : saatler.GroupBy(s => s).OrderByDescending(gr => gr.Count()).First().Key;
             ozKapanma.Etiket = saatler.Distinct().Count() > 1 ? "Çoğunun kapanma saati" : "Bugünkü kapanma";
             ozAcik.Invalidate(); ozKapali.Invalidate(); ozKapanma.Invalidate();
-            altBaslik.Text = kopya.Count == 0 ? "Ağdaki Sem bilgisayarları aranıyor…" : $"{kopya.Count} bilgisayar  ·  son kontrol {DateTime.Now:HH:mm:ss}";
+            altBaslik.Text = kopya.Count == 0 ? "Ağdaki Sem bilgisayarları aranıyor…" :
+                acik == 0 ? $"{kopya.Count} bilgisayar  ·  hepsi kapalı" :
+                $"{kopya.Count} bilgisayar  ·  {acik} açık  ·  " + (saatler.Count == 0 ? "bugün kapanış planı yok" : "bugün " + ozKapanma.Deger + (saatler.Distinct().Count() > 1 ? " civarı" : "") + " kapanır");
             tepsi.Text = "Sem Ajan  ·  " + acik + " / " + kopya.Count + " açık";
             Yerlestir();
         }
@@ -1819,6 +1829,7 @@ namespace Sem.Yonetici
 
         void SurukleUzerinde(DragEventArgs e)
         {
+            SurukleKaydir(e.Y);
             if (e.Data.GetDataPresent(KartVerisi))
             {
                 var kod = HedefGrup(e.X, e.Y);
@@ -1826,6 +1837,21 @@ namespace Sem.Yonetici
                 e.Effect = kod != null ? DragDropEffects.Move : DragDropEffects.None;
             }
             else e.Effect = ayarlar.Dosya && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        }
+
+        /// <summary>Sürüklerken imleç listenin üst ya da alt kenarına yaklaşınca liste o yöne kayar (kenara yaklaştıkça hızlanır).</summary>
+        void SurukleKaydir(int ekranY)
+        {
+            var kutu = izgara.Parent;
+            if (kutu == null) return;
+            int y = kutu.PointToClient(new Point(0, ekranY)).Y, h = kutu.ClientSize.Height, bant = Tema.S(56);
+            int adim = y < bant ? -(bant - Math.Max(0, y)) : y > h - bant ? y - (h - bant) : 0;
+            if (adim == 0) return;
+            adim = Math.Sign(adim) * Math.Max(Tema.S(4), Math.Abs(adim) / 2);
+            int simdi = -izgara.AutoScrollPosition.Y;
+            int enCok = Math.Max(0, izgara.DisplayRectangle.Height - izgara.ClientSize.Height);
+            int yeni = Math.Max(0, Math.Min(enCok, simdi + adim));
+            if (yeni != simdi) { izgara.AutoScrollPosition = new Point(0, yeni); izgara.Update(); }
         }
 
         /// <summary>İmlecin bulunduğu grup: üstündeki en yakın grup başlığı.</summary>
