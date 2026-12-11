@@ -236,6 +236,11 @@ namespace Sem.Ajan
                 case "DOSYA":
                     new BildirimForm("Yeni dosya geldi", p[1], Ik.Klasor, Renk.Mavi).Show();
                     break;
+                case "RAPOR_KONTROL":
+                    // Okunamayan rapor: tıklayınca Sem Raporlar penceresi açılır (Mücahit onaylar)
+                    new BildirimForm("Rapor kontrol bekliyor", p[1] + "\nOnaylamak için tıklayın", Ik.Goz, Renk.Turuncu,
+                        () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }).Show();
+                    break;
                 case "PAYLASIM":
                     kokKlasor = p.Length > 2 ? p[2] : "";
                     TepsiAyarla(p[1] == "1");

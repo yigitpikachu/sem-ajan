@@ -25,6 +25,7 @@ namespace Sem.Rapor
         public string Dosya = "";                 // arşiv köküne göre (ÇÖZGER\Ad - tarih.pdf)
         public string Hash = "", Eklendi = "", Gonderen = "", Neden = "", Metin = "";
         public int Mesaj; public bool Canli;      // Telegram mesajı; canlı (kurulumdan sonra gelen) ise gruba yanıt yazılır
+        public bool Foto;                         // fotoğraftan yapıldı (aynı raporun PDF'i gelirse onunla değiştirilir)
     }
 
     public class RaporAyar
@@ -35,6 +36,8 @@ namespace Sem.Rapor
         public int SonMesaj; public bool GecmisBitti;
         public string Klasor = "", Hesap = "";
         public string Izinler = "";              // "MUCAHIT=yonet;IDARE=gor" (Raporlar penceresi; panel her zaman tam yetkili)
+        public string YedekIp = "", YedekAd = ""; // ikinci kopyanın tutulduğu bilgisayar
+        public string SonYedek = "";             // son başarılı eşitleme (yyyy-MM-dd HH:mm)
     }
 
     /// <summary>
@@ -52,6 +55,8 @@ namespace Sem.Rapor
         static string Yedek => Path.Combine(Veri, "yedek");
         static string Bekleyen => Path.Combine(Veri, "bekleyen");
         static string Silinen => Path.Combine(Veri, "silinen");
+        /// <summary>Yedek bilgisayarında: rapor bilgisayarının veri klasörünün kopyası (dizin, yedek PDF'ler, oturum).</summary>
+        public static string YedekKopya => Path.Combine(AjanAyar.Klasor, "rapor-yedek");
         public const string PaylasimAdi = "Raporlar";
         public static string KisayolDosya => Path.Combine(AjanAyar.Klasor, "rapor-kisayol.txt");
 
@@ -66,6 +71,7 @@ namespace Sem.Rapor
         static volatile int ilerleme, toplam, atlanan;
         static volatile bool bagli;
         static DateTime sonKontrol = DateTime.MinValue;
+        static DateTime sonYedekDeneme = DateTime.MinValue; static volatile bool yedekIste; static volatile string yedekHata = "";
 
         static Thread is_; static volatile bool calisiyor; static int nesil;
         static readonly AutoResetEvent uyandir = new AutoResetEvent(false);
@@ -178,6 +184,11 @@ namespace Sem.Rapor
                     try { ArsiviDenetle(); } catch (Exception e) { Gunluk("Arşiv denetimi: " + e.Message); }
                     try { PaylasimiKur(); } catch (Exception e) { Gunluk("Paylaşım: " + e.Message); }
                 }
+                if (yedekIste || (DateTime.Now - sonYedekDeneme).TotalMinutes >= 10)
+                {
+                    yedekIste = false; sonYedekDeneme = DateTime.Now;
+                    try { Yedekle(); } catch (Exception e) { yedekHata = Kisa(e); Gunluk("Yedek: " + e.Message); }
+                }
                 uyandir.WaitOne(TimeSpan.FromSeconds(hata == "" ? 60 : 120)); // dakikada bir (Müdür/Mücahit PC yorulmasın)
             }
             try { tg?.Dispose(); } catch { }
@@ -227,6 +238,10 @@ namespace Sem.Rapor
 
         static async Task Isle(List<TgOge> l, bool canli)
         {
+            // "rapor ad soyad" sorguları: yalnız yeni mesajlarda cevaplanır (geçmişteki eski sorgulara değil)
+            foreach (var q in l.Where(o => o.Sorgu != null))
+                if (canli) try { await SorguYanitla(q); } catch (Exception e) { Gunluk("Sorgu: " + e.Message); }
+            l = l.Where(o => o.Sorgu == null).ToList();
             var paketler = Paketle(l);
             toplam = paketler.Count; ilerleme = 0;
             foreach (var p in paketler)
@@ -301,14 +316,29 @@ namespace Sem.Rapor
             {
                 Id = YeniId(), Tur = b.Tur, AltTur = b.AltTur, Ad = b.Ad, Tc = b.TcGecerli ? b.Tc : "", No = b.RaporNo,
                 Tarih = b.RaporTarihi?.ToString("yyyy-MM-dd") ?? "", Bitis = b.Bitis?.ToString("yyyy-MM-dd") ?? "", Surekli = b.Surekli,
-                Hash = hash, Eklendi = Simdi(), Gonderen = ilk.Gonderen, Mesaj = ilk.Id, Canli = canli,
+                Hash = hash, Eklendi = Simdi(), Gonderen = ilk.Gonderen, Mesaj = ilk.Id, Canli = canli, Foto = !ilk.Pdf,
             };
             if (b.Emin && ocrHata == "")
             {
+                // Aynı rapor (aynı öğrenci, tür, rapor tarihi) daha önce geldiyse: fotoğrafı PDF'iyle değiştir, yoksa tekrar kaydetme
+                var (onceki, kontroller) = AyniRapor(k);
+                if (onceki != null && !(onceki.Foto && !k.Foto))
+                {
+                    lock (kilit) dizin.Add(new RaporKayit { Id = YeniId(), Durum = "yok", Hash = hash, Neden = "aynı rapor zaten arşivde", Mesaj = ilk.Id, Eklendi = Simdi() });
+                    DizinKaydet();
+                    if (canli) { await tg.Tepki(ilk.Id, "👍"); await tg.Yanitla(ilk.Id, "Bu rapor zaten arşivde: " + Etiket(onceki)); }
+                    else await EskiyeTepki(ilk.Id, "👍");
+                    return;
+                }
+                if (onceki != null) FotoyuKaldir(onceki, k);
+                foreach (var x in kontroller) FotoyuKaldir(x, k);
                 Arsivle(k, pdf);
-                Olay("Arşivlendi: " + Etiket(k), 1);
-                if (canli) { await tg.Tepki(ilk.Id, "👍"); await tg.Yanitla(ilk.Id, "✅ Arşivlendi: " + Etiket(k)); }
+                bool degisti = onceki != null || kontroller.Count > 0;
+                Olay((degisti ? "Fotoğrafın yerine PDF'i konuldu: " : "Arşivlendi: ") + Etiket(k), 1);
+                if (canli) { await tg.Tepki(ilk.Id, "👍"); await tg.Yanitla(ilk.Id, "✅ Arşivlendi: " + Etiket(k) + (degisti ? " (önceki fotoğrafın yerine bu PDF konuldu)" : "")); }
                 else await EskiyeTepki(ilk.Id, "👍");
+                // Kontrolde bekleyen fotoğrafın 👀'ü 👍 olur
+                foreach (var x in kontroller.Where(x => x.Mesaj > 0)) { await tg.Tepki(x.Mesaj, "👍"); await Task.Delay(500); }
             }
             else
             {
@@ -331,6 +361,75 @@ namespace Sem.Rapor
         {
             await tg.Tepki(mesaj, emoji);
             await Task.Delay(1500);
+        }
+
+        /// <summary>
+        /// Aynı rapor daha önce gelmiş mi: arşivde aynı TC + tür + rapor tarihi; ayrıca aynı öğrencinin kontrol bekleyen
+        /// fotoğrafları (TC'si ya da adı tutan, tarihi aynı ya da okunamamış).
+        /// </summary>
+        static (RaporKayit onceki, List<RaporKayit> kontroller) AyniRapor(RaporKayit k)
+        {
+            lock (kilit)
+            {
+                var onceki = k.Tarih == "" ? null : dizin.FirstOrDefault(x => (x.Durum == "guncel" || x.Durum == "eski") && x.Tc == k.Tc && x.Tur == k.Tur && x.Tarih == k.Tarih);
+                var kontroller = k.Foto ? new List<RaporKayit>() : dizin.Where(x => x.Durum == "kontrol" && x.Foto && (x.Tur == "" || x.Tur == k.Tur)
+                    && ((x.Tc != "" && x.Tc == k.Tc) || (x.Ad != "" && RaporOkuyucu.Katla(x.Ad) == RaporOkuyucu.Katla(k.Ad)))
+                    && (x.Tarih == "" || x.Tarih == k.Tarih)).ToList();
+                return (onceki, kontroller);
+            }
+        }
+
+        /// <summary>Fotoğraftan yapılmış kaydı, aynı raporun PDF'i geldiği için kaldırır (dosya silinenlere kopyalanır).</summary>
+        static void FotoyuKaldir(RaporKayit x, RaporKayit yeni)
+        {
+            lock (kilit)
+            {
+                var kaynak = x.Durum == "kontrol" ? Path.Combine(Bekleyen, x.Dosya) : Path.Combine(Kok(), x.Dosya);
+                try
+                {
+                    Directory.CreateDirectory(Silinen);
+                    if (File.Exists(kaynak)) { File.Copy(kaynak, Path.Combine(Silinen, DateTime.Now.ToString("yyyyMMdd-HHmm") + " " + Path.GetFileName(kaynak)), true); File.Delete(kaynak); }
+                }
+                catch (Exception e) { Gunluk("Fotoğraf kaldırılamadı: " + e.Message); }
+                x.Durum = "yok"; x.Neden = "PDF'i geldi";
+                DizinKaydet();
+            }
+        }
+
+        // ------------------------------------------------------------------ Gruptan sorgu
+        /// <summary>
+        /// "rapor osman kaya" / "rapor 31997196308": öğrencinin en son RAM ve ÇÖZGER raporu PDF olarak gruba yanıtlanır.
+        /// Grup üyeleri raporları zaten görüyor; cevap yalnız bu gruba gider.
+        /// </summary>
+        static async Task SorguYanitla(TgOge q)
+        {
+            var aranan = RaporOkuyucu.Katla(q.Sorgu.ToUpper(new System.Globalization.CultureInfo("tr-TR")));
+            if (aranan.Length < 3) return;
+            List<RaporKayit> l; lock (kilit) l = dizin.Where(k => k.Durum == "guncel" || k.Durum == "eski").ToList();
+            bool rakam = aranan.All(char.IsDigit);
+            var uyan = l.Where(k => rakam ? k.Tc == aranan || k.No == aranan
+                : RaporOkuyucu.Katla(k.Ad.ToUpper(new System.Globalization.CultureInfo("tr-TR"))).Contains(aranan)).ToList();
+            var ogrenciler = uyan.GroupBy(k => k.Tc).ToList();
+            // Bulunamadıysa yazı değil 🤷 tepkisi: "rapor geldi mi?" gibi sohbetler cevapla doldurulmasın
+            if (ogrenciler.Count == 0) { await tg.Tepki(q.Id, "🤷"); return; }
+            Olay("Gruptan sorgu: \"" + q.Sorgu + "\" (" + (q.Gonderen != "" ? q.Gonderen : "?") + ")", 0);
+            if (ogrenciler.Count > 3)
+            {
+                var adlar = ogrenciler.Select(g => g.First().Ad).Distinct().OrderBy(x => x).Take(8);
+                await tg.Yanitla(q.Id, "🔍 " + ogrenciler.Count + " öğrenci bulundu: " + string.Join(", ", adlar) + (ogrenciler.Count > 8 ? "…" : "") + "\nAd soyadı tam yazın.");
+                return;
+            }
+            foreach (var g in ogrenciler)
+                foreach (var tur in new[] { "RAM", "ÇÖZGER" })
+                {
+                    var son = g.Where(k => k.Tur == tur).OrderByDescending(k => k.Tarih).ThenByDescending(k => k.Eklendi).FirstOrDefault();
+                    if (son == null) continue;
+                    var c = DosyaVer(son.Id);
+                    if (!c.Tamam) continue;
+                    await tg.DosyaGonder(q.Id, c["ad"], c.Veri, son.Ad + " · " + son.Tur + (son.Tarih != "" ? " · rapor " + TarihTr(son.Tarih) : "") +
+                        (son.Surekli ? " · süresiz" : son.Bitis != "" ? " · bitiş " + TarihTr(son.Bitis) : "") + (son.Tur == "RAM" && son.No != "" ? " · no " + son.No : ""));
+                    await Task.Delay(700);
+                }
         }
 
         /// <summary>Eksikleri arşivdeki öğrencilerden tamamlar: TC biliniyorsa ad, ad tek bir öğrenciye uyuyorsa TC.</summary>
@@ -372,6 +471,7 @@ namespace Sem.Rapor
                 if (!dizin.Contains(k)) dizin.Add(k);
                 DizinKaydet();
             }
+            yedekIste = true; // yeni rapor: tur bitince yedek bilgisayarına da kopyalanır
         }
 
         static void Tasi(RaporKayit x, string kok)
@@ -481,9 +581,12 @@ namespace Sem.Rapor
         }
 
         /// <summary>Oturum dosyası ve yedekler: yalnız SYSTEM ve Yöneticiler (paylaşılmaz, kullanıcılar göremez).</summary>
-        static void VeriKlasorunuKoru()
+        static void VeriKlasorunuKoru() => KlasoruKoru(Veri);
+
+        /// <summary>Klasöre yalnız SYSTEM ve yöneticiler erişir (Telegram oturumu, öğrenci verisi).</summary>
+        static void KlasoruKoru(string yol)
         {
-            var di = new DirectoryInfo(Veri);
+            var di = new DirectoryInfo(yol);
             var acl = new DirectorySecurity();
             acl.SetAccessRuleProtection(true, false);
             foreach (var sid in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
@@ -493,6 +596,9 @@ namespace Sem.Rapor
 
         // ================================================================== Masaüstü kısayolu (her bilgisayarda)
         public static string IzinMetni() { try { Yukle(); return ayar.Acik ? (ayar.Izinler ?? "") : ""; } catch { return ""; } }
+
+        /// <summary>Panelin eşitlemesi için: "yedek adı|ip" (rapor bilgisayarı değilse boş).</summary>
+        public static string YedekMetni() { try { Yukle(); return ayar.Acik && !string.IsNullOrEmpty(ayar.YedekAd) ? ayar.YedekAd + "|" + ayar.YedekIp : ""; } catch { return ""; } }
 
         public static string KisayolHedef() { try { return File.Exists(KisayolDosya) ? File.ReadAllText(KisayolDosya).Trim() : ""; } catch { return ""; } }
 
@@ -594,7 +700,7 @@ namespace Sem.Rapor
             {
                 if (m.Komut == "RAPOR_KISAYOL") return Mesaj.Hata("Yetki yok");
                 yetki = Yetki(m["pc"]);
-                bool gorme = m.Komut == "RAPOR_DURUM" || m.Komut == "RAPOR_DOSYA";
+                bool gorme = m.Komut == "RAPOR_DURUM" || m.Komut == "RAPOR_DOSYA" || m.Komut == "RAPOR_OZET";
                 bool yonetme = m.Komut == "RAPOR_KARAR" || m.Komut == "RAPOR_KALDIR" || m.Komut == "RAPOR_SIMDI";
                 if (!(gorme && (yetki == "gor" || yetki == "yonet")) && !(yonetme && yetki == "yonet"))
                     return Mesaj.Hata(yetki == "" ? "Bu bilgisayarın raporlara erişim izni yok. İzni yönetim panelinden verilebilir." : "Bu işlem için \"Yönet\" izni gerekiyor.");
@@ -616,6 +722,18 @@ namespace Sem.Rapor
                 case "RAPOR_TASI_AL": return TasiAl(m["yol"]);
                 case "RAPOR_TASI_BASLA": return TasiBasla(m["kaynak"]);
                 case "RAPOR_BIRAK": return Birak();
+                case "RAPOR_OZET": return Ozet(yetki);
+                case "RAPOR_YEDEK":
+                    {
+                        var p = m["hedef"].Split('|');
+                        ayar.YedekIp = p.Length == 2 ? p[0] : ""; ayar.YedekAd = p.Length == 2 ? p[1] : "";
+                        if (ayar.YedekAd == "") { ayar.SonYedek = ""; yedekHata = ""; }
+                        AyarKaydet(); yedekIste = true; uyandir.Set();
+                        return Mesaj.Basari();
+                    }
+                case "RAPOR_YEDEK_LISTE": return YedekListe();
+                case "RAPOR_YEDEK_YAZ": return YedekYaz(m["yol"], m.Veri, m["zaman"]);
+                case "RAPOR_YEDEK_VAR": { var r = Mesaj.Basari(); r["var"] = File.Exists(Path.Combine(YedekKopya, "dizin.json")) ? "1" : "0"; r["zaman"] = YedekZamani(); return r; }
             }
             return null;
         }
@@ -634,6 +752,7 @@ namespace Sem.Rapor
                 ["bagli"] = bagli, ["asama"] = asama, ["ilerleme"] = ilerleme, ["toplam"] = toplam, ["hata"] = hata, ["atlanan"] = atlanan,
                 ["sonKontrol"] = sonKontrol == DateTime.MinValue ? "" : sonKontrol.ToString("yyyy-MM-dd HH:mm"),
                 ["gecmisBitti"] = ayar.GecmisBitti, ["girisAdimi"] = girisAdimi, ["yetki"] = yetki,
+                ["yedekAd"] = ayar.YedekAd ?? "", ["sonYedek"] = ayar.SonYedek ?? "", ["yedekHata"] = yedekHata,
                 ["kayitlar"] = l.Select(k => new Dictionary<string, object>
                 {
                     ["id"] = k.Id, ["durum"] = k.Durum, ["tur"] = k.Tur, ["alt"] = k.AltTur, ["ad"] = k.Ad, ["tc"] = k.Tc, ["no"] = k.No,
@@ -882,6 +1001,92 @@ namespace Sem.Rapor
             return Mesaj.Basari();
         }
 
+        // ------------------------------------------------------------------ Bildirim (Yönet izinli bilgisayarlar)
+        /// <summary>Kontrol bekleyen raporlar: kimlikler ve kısa açıklama (Yönet izinli bilgisayarların bildirimi için).</summary>
+        static Mesaj Ozet(string yetki)
+        {
+            var r = Mesaj.Basari();
+            if (yetki != "yonet" && yetki != "tam") { r["ids"] = ""; return r; }
+            List<RaporKayit> l; lock (kilit) l = dizin.Where(k => k.Durum == "kontrol").OrderBy(k => k.Eklendi).ToList();
+            r["ids"] = string.Join(",", l.Select(k => k.Id));
+            var son = l.LastOrDefault();
+            r["son"] = son == null ? "" : (son.Ad != "" ? son.Ad : "Okunamayan dosya") + " · " + son.Neden;
+            return r;
+        }
+
+        // ------------------------------------------------------------------ İkinci kopya (yedek bilgisayarı)
+        /// <summary>Kopyalanacak dosyalar: "yol|boyut|değişme" (silinenler hariç).</summary>
+        static List<string> VeriListesi(string kok)
+        {
+            var l = new List<string>();
+            if (!Directory.Exists(kok)) return l;
+            foreach (var f in Directory.GetFiles(kok, "*", SearchOption.AllDirectories))
+            {
+                var g = f.Substring(kok.Length).TrimStart('\\', '/');
+                if (g.StartsWith("silinen") || g.EndsWith(".tmp") || g.EndsWith(".gelen")) continue;
+                var fi = new FileInfo(f);
+                l.Add(g + "|" + fi.Length + "|" + fi.LastWriteTimeUtc.Ticks / TimeSpan.TicksPerSecond); // saniye: dosya sistemlerinin hassasiyeti farklı
+            }
+            return l;
+        }
+
+        /// <summary>
+        /// Rapor bilgisayarı: yeni ya da değişen dosyaları yedek bilgisayarına gönderir (10 dakikada bir, değişiklik yoksa yalnız liste).
+        /// Kapalıysa sonraki tura kalır; adres değiştiyse adıyla bulunur.
+        /// </summary>
+        static void Yedekle()
+        {
+            if (!ayar.Acik || string.IsNullOrEmpty(ayar.YedekAd)) return;
+            var anahtar = AjanAyar.Oku().Anahtar;
+            var ip = ayar.YedekIp;
+            Mesaj c;
+            try { c = Ag.Gonder(ip, anahtar, new Mesaj("RAPOR_YEDEK_LISTE"), 15000); }
+            catch
+            {
+                var k = Kesif.Sor(1500).FirstOrDefault(x => x.Ad.Equals(ayar.YedekAd, StringComparison.OrdinalIgnoreCase));
+                if (k == null) { yedekHata = ayar.YedekAd + " kapalı (açılınca yedeklenir)"; return; }
+                ip = k.Ip; ayar.YedekIp = ip; AyarKaydet();
+                c = Ag.Gonder(ip, anahtar, new Mesaj("RAPOR_YEDEK_LISTE"), 15000);
+            }
+            if (!c.Tamam) throw new Exception(c["aciklama"].Contains("Bilinmeyen") ? ayar.YedekAd + " bilgisayarındaki Sem güncellenmeli" : c["aciklama"]);
+            var orada = new HashSet<string>(Encoding.UTF8.GetString(c.Veri ?? new byte[0]).Split('\n').Where(x => x != ""));
+            var gidecek = VeriListesi(Veri).Where(x => !orada.Contains(x)).ToList();
+            int n = 0;
+            foreach (var x in gidecek)
+            {
+                if (!calisiyor) return;
+                var p = x.Split('|'); var tam = Path.Combine(Veri, p[0]);
+                byte[] b; try { lock (kilit) b = File.ReadAllBytes(tam); } catch { continue; }
+                var y = Ag.Gonder(ip, anahtar, new Mesaj("RAPOR_YEDEK_YAZ") { ["yol"] = p[0], ["zaman"] = p[2], Veri = b }, 60000);
+                if (!y.Tamam) throw new Exception(y["aciklama"]);
+                n++;
+            }
+            ayar.SonYedek = Simdi(); yedekHata = ""; AyarKaydet();
+            if (n > 0) Gunluk("Yedek: " + n + " dosya " + ayar.YedekAd + " bilgisayarına kopyalandı");
+        }
+
+        /// <summary>Yedek bilgisayarı: elindeki kopyanın listesi (değişme zamanı rapor bilgisayarındaki gibi tutulur).</summary>
+        static Mesaj YedekListe()
+        {
+            Directory.CreateDirectory(YedekKopya);
+            try { KlasoruKoru(YedekKopya); } catch { }
+            var r = Mesaj.Basari(); r.Veri = Encoding.UTF8.GetBytes(string.Join("\n", VeriListesi(YedekKopya))); return r;
+        }
+
+        static Mesaj YedekYaz(string g, byte[] veri, string zaman)
+        {
+            var tam = Path.GetFullPath(Path.Combine(YedekKopya, g ?? ""));
+            if (!tam.StartsWith(Path.GetFullPath(YedekKopya) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || veri == null) return Mesaj.Hata("Geçersiz yol");
+            Directory.CreateDirectory(Path.GetDirectoryName(tam));
+            File.WriteAllBytes(tam + ".tmp", veri);
+            if (File.Exists(tam)) File.Delete(tam);
+            File.Move(tam + ".tmp", tam);
+            long t; if (long.TryParse(zaman, out t)) File.SetLastWriteTimeUtc(tam, new DateTime(t * TimeSpan.TicksPerSecond, DateTimeKind.Utc));
+            return Mesaj.Basari();
+        }
+
+        static string YedekZamani() { var f = Path.Combine(YedekKopya, "dizin.json"); return File.Exists(f) ? File.GetLastWriteTime(f).ToString("yyyy-MM-dd HH:mm") : ""; }
+
         // ------------------------------------------------------------------ Başka bilgisayara taşıma
         /// <summary>Eski ana bilgisayar: taşınacak dosyaların listesi (ayar, dizin, oturum, yedekler, bekleyenler).</summary>
         static Mesaj TasiListe()
@@ -930,6 +1135,7 @@ namespace Sem.Rapor
                 try
                 {
                     asama = "Arşiv taşınıyor"; hata = "";
+                    if (kaynak == "yedek") { YedektenKur(); return; }
                     var liste = Ag.Gonder(kaynak, anahtar, new Mesaj("RAPOR_TASI_LISTE"), 30000);
                     if (!liste.Tamam) throw new Exception(liste["aciklama"]);
                     var dosyalar = Encoding.UTF8.GetString(liste.Veri).Split('\n').Where(x => x.Trim() != "").ToList();
@@ -971,6 +1177,37 @@ namespace Sem.Rapor
                 catch (Exception e) { asama = ""; hata = "Taşıma yarım kaldı: " + Kisa(e); Gunluk("Taşıma: " + e); }
             }) { IsBackground = true }.Start();
             return Mesaj.Basari();
+        }
+
+        /// <summary>Yedek bilgisayarı: rapor bilgisayarı bozulunca arşivi kendi kopyasından kurar ve rapor bilgisayarı olur.</summary>
+        static void YedektenKur()
+        {
+            if (!File.Exists(Path.Combine(YedekKopya, "dizin.json"))) throw new Exception("Bu bilgisayarda rapor yedeği yok");
+            var eskiYedekAd = "";
+            lock (kilit)
+            {
+                calisiyor = false; uyandir.Set();
+                var l = Directory.GetFiles(YedekKopya, "*", SearchOption.AllDirectories);
+                toplam = l.Length; ilerleme = 0;
+                foreach (var f in l)
+                {
+                    var hedef = Path.Combine(Veri, f.Substring(YedekKopya.Length).TrimStart('\\', '/'));
+                    Directory.CreateDirectory(Path.GetDirectoryName(hedef));
+                    File.Copy(f, hedef, true); ilerleme++;
+                }
+                ayar = null; lock (olaylar) olaylar.Clear(); Yukle();
+                eskiYedekAd = ayar.YedekAd;
+                // Artık rapor bilgisayarı bu; kendine yedek tutmaz (yeni yedek bilgisayarı panelden seçilir)
+                ayar.YedekAd = ""; ayar.YedekIp = ""; ayar.SonYedek = "";
+                ayar.Klasor = VarsayilanKok(); ayar.Acik = true; AyarKaydet();
+            }
+            asama = "Arşiv klasörü kuruluyor";
+            ArsiviDenetle();
+            lock (olaylar) olaylar.RemoveAll(x => x.Contains("silinmiş ya da taşınmıştı"));
+            Olay("Rapor arşivi yedekten bu bilgisayara kuruldu (" + Kok() + ")", 1);
+            asama = "";
+            if (is_ != null) is_.Join(3000);
+            MotoruBaslat();
         }
     }
 }

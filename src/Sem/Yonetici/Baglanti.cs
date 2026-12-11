@@ -209,7 +209,7 @@ namespace Sem.Yonetici
         public bool YoneticiAyarli;
         // Rapor arşivi (1.9.0): hangi bilgisayarda çalıştığı, süre bildiriminin son günü,
         // "Sem Raporlar" penceresine erişim: bilgisayar adı → "gor" (görüntüle) / "yonet" (onay, düzeltme, kaldırma)
-        public string RaporPc = "", RaporBildirim = "";
+        public string RaporPc = "", RaporBildirim = "", RaporYedek = ""; // RaporYedek: ikinci kopyanın tutulduğu bilgisayar
         public Dictionary<string, string> RaporErisim = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         /// <summary>Rapor bilgisayarına gönderilen izin listesi: "AD=seviye;…" (sıralı, karşılaştırılabilir)</summary>
         public string RaporIzinMetni() => string.Join(";", RaporErisim.Where(x => x.Value == "gor" || x.Value == "yonet").OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase).Select(x => x.Key + "=" + x.Value));
@@ -266,6 +266,7 @@ namespace Sem.Yonetici
                 if (d.TryGetValue("alt_q", out u)) foreach (var x in u.Split(';').Where(x => x != "")) a.AltQ.Add(x);
                 if (d.TryGetValue("rapor_pc", out u)) a.RaporPc = u;
                 if (d.TryGetValue("rapor_bildirim", out u)) a.RaporBildirim = u;
+                if (d.TryGetValue("rapor_yedek", out u)) a.RaporYedek = u;
                 if (d.TryGetValue("rapor_erisim", out u)) foreach (var x in u.Split(';')) { var q = x.Split('|'); if (q.Length == 2 && q[0] != "") a.RaporErisim[q[0]] = q[1]; }
             }
             catch { }
@@ -286,7 +287,7 @@ namespace Sem.Yonetici
                 for (int g = 0; g < 7; g++) l.Add("kapanma_" + AjanAyar.GunKod[g] + "=" + Kapanma[g]);
                 for (int g = 0; g < 7; g++) l.Add("acilis_" + AjanAyar.GunKod[g] + "=" + Acilis[g]);
                 l.Add("acilis_ozel=" + SozlukYaz(AcilisOzel)); l.Add("kapanis_ozel=" + SozlukYaz(KapanisOzel)); l.Add("yonetici_ayarli=" + b(YoneticiAyarli)); l.Add("alt_q_tanimli=" + b(AltQTanimli)); l.Add("alt_q=" + string.Join(";", AltQ));
-                l.Add("rapor_pc=" + RaporPc); l.Add("rapor_bildirim=" + RaporBildirim); l.Add("rapor_erisim=" + string.Join(";", RaporErisim.Select(x => x.Key + "|" + x.Value)));
+                l.Add("rapor_pc=" + RaporPc); l.Add("rapor_bildirim=" + RaporBildirim); l.Add("rapor_yedek=" + RaporYedek); l.Add("rapor_erisim=" + string.Join(";", RaporErisim.Select(x => x.Key + "|" + x.Value)));
                 Depo.GuvenliYaz(Dosya_, l);
             }
             catch { }

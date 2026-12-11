@@ -86,6 +86,7 @@ namespace Sem.Ajan
             zamanlayici = new Timer(_ => Tik(), null, 3000, 5000);
             ThreadPool.QueueUserWorkItem(_ => BaskiDefteri.Etkinlestir());
             ThreadPool.QueueUserWorkItem(_ => { try { Rapor.RaporArsivi.Baslat(); } catch (Exception e) { Gunluk.Yaz("Rapor arşivi: " + e.Message); } });
+            new Thread(RaporBildirimDongu) { IsBackground = true, Name = "Rapor bildirimi", Priority = ThreadPriority.Lowest }.Start();
             Gunluk.Yaz("Hizmet başladı, sürüm " + Sabitler.Surum);
         }
 
@@ -347,6 +348,38 @@ namespace Sem.Ajan
                 }
                 catch (Exception e) { Gunluk.Yaz("Pipe: " + e.Message); Thread.Sleep(1000); }
                 finally { lock (ekranKilit) ekranYaz = null; }
+            }
+        }
+
+        /// <summary>
+        /// "Yönet" izinli bilgisayarda (Raporlar kısayolu yonet): dakikada bir rapor bilgisayarına sorar, okunamayan yeni rapor
+        /// varsa ekranın köşesinde bildirim çıkar. İzni olmayan bilgisayarda hiçbir şey yapmaz (yalnız dosya okur).
+        /// </summary>
+        void RaporBildirimDongu()
+        {
+            var bilinen = new HashSet<string>();
+            bool ilk = true;
+            while (calisiyor)
+            {
+                Thread.Sleep(ilk ? 90000 : 60000);
+                try
+                {
+                    var h = Rapor.RaporArsivi.KisayolHedef().Split('|');
+                    if (h.Length < 3 || h[2] != "yonet" || ayar.Anahtar == null) { bilinen.Clear(); ilk = true; continue; }
+                    var m = new Mesaj("RAPOR_OZET") { ["pencere"] = "1", ["pc"] = Environment.MachineName };
+                    var c = h[1].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? Rapor.RaporArsivi.Isle(m, "") : Ag.Gonder(h[0], ayar.Anahtar, m, 8000);
+                    if (c == null || !c.Tamam) continue;
+                    var ids = c["ids"].Split(',').Where(x => x != "").ToList();
+                    var yeni = ids.Where(x => !bilinen.Contains(x)).ToList();
+                    // Açılışta bekleyen varsa bir kez; sonra yalnız yeni gelenler
+                    if (yeni.Count > 0)
+                    {
+                        var metin = ilk ? ids.Count + " rapor kontrol bekliyor" : yeni.Count == 1 ? c["son"] : yeni.Count + " yeni rapor kontrol bekliyor";
+                        if (!EkranaGonder("RAPOR_KONTROL", metin, ids.Count.ToString())) continue; // oturum yoksa sonra tekrar
+                    }
+                    bilinen = new HashSet<string>(ids); ilk = false;
+                }
+                catch { }
             }
         }
 
@@ -823,7 +856,7 @@ namespace Sem.Ajan
             r["saglik"] = Saglik.Ozet();
             r["paylasim"] = ayar.Paylasim ? "1" : "0"; r["telefon"] = ayar.Telefon ? "1" : "0"; r["yonetici"] = ayar.Yonetici ? "1" : "0";
             r["sorun"] = SorunBildir.Bekleyenler();
-            try { r["rapor"] = Rapor.RaporArsivi.KisaOzet(); r["rapor_kisayol"] = Rapor.RaporArsivi.KisayolHedef(); r["rapor_izin"] = Rapor.RaporArsivi.IzinMetni(); } catch { }
+            try { r["rapor"] = Rapor.RaporArsivi.KisaOzet(); r["rapor_kisayol"] = Rapor.RaporArsivi.KisayolHedef(); r["rapor_izin"] = Rapor.RaporArsivi.IzinMetni(); r["rapor_yedek"] = Rapor.RaporArsivi.YedekMetni(); } catch { }
             r["perf_uyari"] = Performans.Uyari;
             r["islem_son"] = Performans.SonBiten();
             if (ayar.Yonetici)

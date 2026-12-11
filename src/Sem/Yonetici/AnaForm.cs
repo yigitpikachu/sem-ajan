@@ -688,7 +688,18 @@ namespace Sem.Yonetici
             var x = ozet.Split(';'); if (x.Length < 7) return;
             int kontrol, yaklasan, gecen, arsiv;
             int.TryParse(x[1], out kontrol); int.TryParse(x[2], out yaklasan); int.TryParse(x[3], out gecen); int.TryParse(x[4], out arsiv);
-            if (ayarlar.RaporPc != p.Ad) { ayarlar.RaporPc = p.Ad; ayarlar.Yaz(); }
+            if (ayarlar.RaporPc == "") { ayarlar.RaporPc = p.Ad; ayarlar.Yaz(); }
+            else if (ayarlar.RaporPc != p.Ad)
+            {
+                // Seçili rapor bilgisayarı başkası (taşındı ya da yedekten kuruldu): bu eski kopya durur, iki yerden alınmaz
+                lock (raporKisayolGonderildi)
+                {
+                    if (raporKisayolGonderildi.TryGetValue("BIRAK:" + p.Ad, out var son) && (DateTime.Now - son).TotalMinutes < 5) return;
+                    raporKisayolGonderildi["BIRAK:" + p.Ad] = DateTime.Now;
+                }
+                try { if (Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_BIRAK"), 15000).Tamam) Kaydet("Raporlar: " + p.Baslik + " bilgisayarındaki eski rapor arşivi durduruldu (rapor bilgisayarı artık " + ayarlar.RaporPc + ")", 0); } catch { }
+                return;
+            }
             // Eski raporlar toplanırken her yeni rapor için ayrı kayıt düşmesin: aşama bitince toplu
             if (x[5] == "")
             {
@@ -724,19 +735,29 @@ namespace Sem.Yonetici
         void RaporKisayolEsitle(Pc p, Mesaj d, Pc raporPc)
         {
             if (!d.Alan.ContainsKey("rapor_kisayol") || raporPc == null) return;
-            Mesaj gonder = null;
+            Mesaj gonder = null, yedek = null;
             if (p.Ad == raporPc.Ad && d.Alan.ContainsKey("rapor_izin") && !string.Equals(d["rapor_izin"], ayarlar.RaporIzinMetni(), StringComparison.OrdinalIgnoreCase))
                 gonder = new Mesaj("RAPOR_IZINLER") { ["izinler"] = ayarlar.RaporIzinMetni() };
+            // Yedek bilgisayarı: adı (ve açıksa güncel adresi) rapor bilgisayarında doğru mu
+            if (p.Ad == raporPc.Ad && d.Alan.ContainsKey("rapor_yedek"))
+            {
+                Pc yp = null; if (ayarlar.RaporYedek != "") lock (pcKilit) yp = pcler.FirstOrDefault(x => x.Ad == ayarlar.RaporYedek);
+                var olan = d["rapor_yedek"].Split('|');
+                bool dogru = ayarlar.RaporYedek == "" ? d["rapor_yedek"] == ""
+                    : olan[0] == ayarlar.RaporYedek && (yp == null || !yp.Acik || (olan.Length > 1 && olan[1] == yp.Ip));
+                if (!dogru) yedek = new Mesaj("RAPOR_YEDEK") { ["hedef"] = ayarlar.RaporYedek == "" ? "" : (yp?.Ip ?? "") + "|" + ayarlar.RaporYedek }; // "ip|ad"
+            }
             string seviye; ayarlar.RaporErisim.TryGetValue(p.Ad, out seviye);
             var hedef = seviye == "gor" || seviye == "yonet" ? raporPc.Ip + "|" + raporPc.Ad + "|" + seviye : "";
             bool kisayol = d["rapor_kisayol"] != hedef;
-            if (gonder == null && !kisayol) return;
+            if (gonder == null && yedek == null && !kisayol) return;
             lock (raporKisayolGonderildi)
             {
                 if (raporKisayolGonderildi.TryGetValue(p.Ad, out var son) && (DateTime.Now - son).TotalMinutes < 5) return;
                 raporKisayolGonderildi[p.Ad] = DateTime.Now;
             }
             try { if (gonder != null) Baglanti.Gonder(p.Ip, gonder, 5000); } catch { }
+            try { if (yedek != null) Baglanti.Gonder(p.Ip, yedek, 5000); } catch { }
             try { if (kisayol) Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 5000); } catch { }
         }
 
@@ -1011,7 +1032,7 @@ namespace Sem.Yonetici
                     }
                     List<Pc> kopya; lock (pcKilit) kopya = pcler.ToList();
                     var acKap = ayarlar; var plan = AcKapPlani(acKap, kopya);
-                    var raporPc = RaporIstemci.Bul(kopya);
+                    var raporPc = RaporIstemci.Bul(kopya, ayarlar.RaporPc);
                     Parallel.ForEach(kopya, new ParallelOptions { MaxDegreeOfParallelism = 16 }, p =>
                     {
                         Mesaj d;

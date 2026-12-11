@@ -16,6 +16,7 @@ namespace Sem.Rapor
         public string Gonderen = "";
         public string DosyaAdi = "";
         public bool Pdf, Resim;
+        public string Sorgu;       // "rapor osman kaya" yazıldıysa aranan (dosyasız mesaj)
         public object Medya;       // Document ya da Photo
     }
 
@@ -181,6 +182,13 @@ namespace Sem.Rapor
                 return o;
             }
             if (m.media is MessageMediaPhoto mp && mp.photo is Photo p) { o.Resim = true; o.Medya = p; o.DosyaAdi = "foto.jpg"; return o; }
+            // Gruptan sorgu: "rapor osman kaya", "rapor 31997196308" (hesabın kendi yazdıkları hariç)
+            var metin = (m.message ?? "").Trim();
+            if (m.media == null && !m.flags.HasFlag(Message.Flags.out_) && metin.Length > 7)
+            {
+                var ilk = metin.Split(new[] { ' ' }, 2);
+                if (ilk.Length == 2 && RaporOkuyucu.Katla(ilk[0].ToUpper(new System.Globalization.CultureInfo("tr-TR"))) == "RAPOR") { o.Sorgu = ilk[1].Trim(); return o; }
+            }
             return null;
         }
 
@@ -199,6 +207,16 @@ namespace Sem.Rapor
         {
             try { await Istemci().Messages_SendReaction(grup, mesaj, reaction: new Reaction[] { new ReactionEmoji { emoticon = emoji } }); }
             catch (Exception e) { RaporArsivi.Gunluk("Tepki bırakılamadı: " + e.Message); }
+        }
+
+        /// <summary>PDF'i gruba, mesaja yanıt olarak gönderir.</summary>
+        public async Task DosyaGonder(int mesaj, string dosyaAdi, byte[] veri, string aciklama)
+        {
+            using (var ms = new MemoryStream(veri))
+            {
+                var yuklenen = await Istemci().UploadFileAsync(ms, dosyaAdi);
+                await Istemci().SendMediaAsync(grup, aciklama, yuklenen, "application/pdf", mesaj);
+            }
         }
 
         public async Task Yanitla(int mesaj, string metin)
