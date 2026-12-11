@@ -1100,6 +1100,16 @@ namespace Sem.Yonetici
             govde.Controls.Add(k); y += Tema.S(52); return k;
         }
 
+        /// <summary>Kaydırılan listeyi Sem'in ince kaydırma çubuğuyla gövdeye koyar (Windows'un kalın çubuğu görünmez).</summary>
+        void Kaydirmali(Panel kutu)
+        {
+            var b = kutu.Bounds; var an = kutu.Anchor;
+            kutu.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            var dis = InceKaydirma.Sar(kutu);
+            dis.Bounds = b; dis.Anchor = an;
+            govde.Controls.Add(dis);
+        }
+
         void Hata(string s) { durum.ForeColor = Renk.HataKoyu; durum.Text = s; ileri.Enabled = true; }
         void Bekle(string s) { durum.ForeColor = Renk.Yazi2; durum.Text = s; ileri.Enabled = false; }
 
@@ -1159,13 +1169,13 @@ namespace Sem.Yonetici
             var acik = pcler.Where(p => p.Acik && p.SonDurum != null).OrderBy(p => p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(p => p.Baslik).ToList();
             if (acik.Count == 0) { Metin("Açık bilgisayar bulunamadı.", ref y, 10f, Renk.HataKoyu); return; }
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, govde.Height - y), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            govde.Controls.Add(kutu);
+            Kaydirmali(kutu);
             int yy = 0;
             foreach (var p in acik)
             {
                 bool uygun = p.SonDurum.Alan.ContainsKey("rapor");
                 var s = new RaporSatiri(p.Baslik + (p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? " (bu bilgisayar)" : ""),
-                    uygun ? p.Ip + " · Sem " + p.SonDurum["surum"] : "Sem " + p.SonDurum["surum"] + ": önce güncellenmeli", "") { Ikon = p.Ikon, Width = kutu.Width - Tema.S(20), Location = new Point(0, yy) };
+                    uygun ? p.Ip + " · Sem " + p.SonDurum["surum"] : "Sem " + p.SonDurum["surum"] + ": önce güncellenmeli", "") { Ikon = p.Ikon, Width = kutu.Width - Tema.S(30), Location = new Point(0, yy) };
                 s.Click += (o, e) =>
                 {
                     if (!uygun) { Hata(p.Baslik + " bilgisayarındaki Sem eski; önce Güncellemeler'den güncelleyin."); return; }
@@ -1264,7 +1274,7 @@ namespace Sem.Yonetici
             { Width = govde.Width, Location = new Point(0, govde.Height - Tema.S(64)), Acik = d == null || !d.Acik, Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             govde.Controls.Add(gecmis);
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, gecmis.Top - y - Tema.S(8)), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            govde.Controls.Add(kutu);
+            Kaydirmali(kutu);
             Bekle("Gruplar alınıyor…");
             Gonder(host, new Mesaj("RAPOR_GRUPLAR"), 60000, c =>
             {
@@ -1273,7 +1283,7 @@ namespace Sem.Yonetici
                 foreach (var s0 in Encoding.UTF8.GetString(c.Veri).Split('\n').Where(x => x.Contains("|")))
                 {
                     var p = s0.Split(new[] { '|' }, 3); long id; long.TryParse(p[0], out id);
-                    var s = new RaporSatiri(p[2], p[1] != "0" ? p[1] + " üye" : "grup", "") { Ikon = Ik.Kisiler, Width = kutu.Width - Tema.S(20), Location = new Point(0, yy) };
+                    var s = new RaporSatiri(p[2], p[1] != "0" ? p[1] + " üye" : "grup", "") { Ikon = Ik.Kisiler, Width = kutu.Width - Tema.S(30), Location = new Point(0, yy) };
                     s.Click += (o, e) => { secili = id; seciliAd = p[2]; foreach (var x in satirlar) { x.Secili = x == s; x.Invalidate(); } };
                     if (d != null && d.Grup == p[2]) { s.Secili = true; secili = id; seciliAd = p[2]; }
                     satirlar.Add(s); kutu.Controls.Add(s); yy += Tema.S(56);
@@ -1311,7 +1321,7 @@ namespace Sem.Yonetici
             Metin("Seçilen bilgisayarların masaüstüne \"Raporlar\" kısayolu konur. Açılan pencerede yalnız raporlar vardır; Sem Ajan paneline erişilmez.", ref y);
             Metin("Görüntüle: arar, açar, kaydeder.   Yönet: ayrıca okunamayanları onaylar, düzeltir, kaldırır.", ref y, 9f, Renk.Yazi3);
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, govde.Height - y), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            govde.Controls.Add(kutu);
+            Kaydirmali(kutu);
             int yy = 0, sw = Tema.S(246);
             foreach (var p in pcler.OrderBy(p => p.Ad == host.Ad ? 0 : 1).ThenBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik))
             {
@@ -1319,8 +1329,8 @@ namespace Sem.Yonetici
                 if (ilkKurulum) seviye = p.Ad == host.Ad || p.SonDurum?["yonetici"] == "1" ? "yonet" : "";
                 else ayarlar.RaporErisim.TryGetValue(p.Ad, out seviye);
                 var ad = new RaporSatiri(p.Baslik, (p.Ad == host.Ad ? "rapor bilgisayarı" : p.SonDurum?["yonetici"] == "1" ? "yönetim paneli" : "") + (p.Acik ? "" : (p.Ad == host.Ad || p.SonDurum?["yonetici"] == "1" ? " · " : "") + "kapalı, açılınca uygulanır"), "")
-                { Ikon = p.Ikon, Width = kutu.Width - Tema.S(24) - sw - Tema.S(8), Location = new Point(0, yy), Cursor = Cursors.Default };
-                var sc = new UcluSecim("Yok", "Görüntüle", "Yönet") { Width = sw, Location = new Point(kutu.Width - Tema.S(24) - sw, yy + (ad.Height - Tema.S(32)) / 2), Secim = seviye == "yonet" ? 2 : seviye == "gor" ? 1 : 0 };
+                { Ikon = p.Ikon, Width = kutu.Width - Tema.S(30) - sw - Tema.S(8), Location = new Point(0, yy), Cursor = Cursors.Default };
+                var sc = new UcluSecim("Yok", "Görüntüle", "Yönet") { Width = sw, Location = new Point(kutu.Width - Tema.S(30) - sw, yy + (ad.Height - Tema.S(32)) / 2), Secim = seviye == "yonet" ? 2 : seviye == "gor" ? 1 : 0 };
                 kutu.Controls.Add(ad); kutu.Controls.Add(sc); secimler.Add((p, sc)); yy += ad.Height + Tema.S(2);
             }
         }
@@ -1344,11 +1354,11 @@ namespace Sem.Yonetici
             int y = 0;
             Metin("Arşivin bir kopyası bu bilgisayarda da tutulur; gelen her rapor birkaç dakika içinde buraya da kopyalanır. Rapor bilgisayarı arızalanırsa arşiv buradan tek tıkla kurulur, Telegram'a yeniden girmek gerekmez. Kopya gizli bir klasördedir, kullanıcı görmez.", ref y);
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, govde.Height - y), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            govde.Controls.Add(kutu);
+            Kaydirmali(kutu);
             int yy = 0;
             void Ekle(string ad, string baslik, string alt, string ikon)
             {
-                var s = new RaporSatiri(baslik, alt, "") { Ikon = ikon, Width = kutu.Width - Tema.S(20), Location = new Point(0, yy), Secili = ad == secili };
+                var s = new RaporSatiri(baslik, alt, "") { Ikon = ikon, Width = kutu.Width - Tema.S(30), Location = new Point(0, yy), Secili = ad == secili };
                 s.Click += (o, e) => { secili = ad; foreach (var x in satirlar) { x.Secili = x == s; x.Invalidate(); } durum.Text = ""; };
                 satirlar.Add(s); kutu.Controls.Add(s); yy += s.Height + Tema.S(4);
             }
@@ -1406,12 +1416,12 @@ namespace Sem.Yonetici
             int y = 0;
             Metin("Arşivin taşınacağı bilgisayarı seçin. Eski bilgisayardaki klasör silinmez, kopya olarak kalır.", ref y);
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, govde.Height - y), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            govde.Controls.Add(kutu);
+            Kaydirmali(kutu);
             int yy = 0;
             foreach (var p in pcler.Where(p => p.Acik && p.SonDurum != null && p.Ad != host.Ad).OrderBy(p => p.Baslik))
             {
                 bool uygun = p.SonDurum.Alan.ContainsKey("rapor");
-                var s = new RaporSatiri(p.Baslik, uygun ? p.Ip : "Sem önce güncellenmeli", "") { Ikon = p.Ikon, Width = kutu.Width - Tema.S(20), Location = new Point(0, yy) };
+                var s = new RaporSatiri(p.Baslik, uygun ? p.Ip : "Sem önce güncellenmeli", "") { Ikon = p.Ikon, Width = kutu.Width - Tema.S(30), Location = new Point(0, yy) };
                 s.Click += (o, e) => { if (!uygun) return; secili = p; foreach (var x in satirlar) { x.Secili = x == s; x.Invalidate(); } };
                 satirlar.Add(s); kutu.Controls.Add(s); yy += Tema.S(56);
             }
