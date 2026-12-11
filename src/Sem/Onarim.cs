@@ -57,6 +57,15 @@ namespace Sem.Ajan
         }
         static string V(ManagementObject o, string ad) { try { return Convert.ToString(o[ad])?.Trim() ?? ""; } catch { return ""; } }
 
+        // Sem'in kendisi ve Windows'un sık çöküp zararsız sayılan yardımcıları: program çökmesi kuralında sayılmaz
+        static readonly HashSet<string> CokmeHaric = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "sem.exe", "werfault.exe", "backgroundtaskhost.exe", "runtimebroker.exe", "searchhost.exe", "searchapp.exe", "searchui.exe",
+            "shellexperiencehost.exe", "startmenuexperiencehost.exe", "textinputhost.exe", "applicationframehost.exe", "widgets.exe",
+            "msedgewebview2.exe", "crashpad_handler.exe", "lockapp.exe", "smartscreen.exe", "gamebar.exe", "phoneexperiencehost.exe",
+        };
+
+        /// <summary>Hızlı (canlı) kontroller: olay kayıtları, kayıt defteri ve hızlı WMI. Yavaş olanlar YavasTopla'da.</summary>
         static void Kontrol(Mesaj r)
         {
             void Dene(Action a) { try { a(); } catch { } }
@@ -64,23 +73,30 @@ namespace Sem.Ajan
             // ---- Çökmeler
             Dene(() =>
             {
-                int n = 0; string kod = "";
+                int n = 0, n14 = 0; string kod = "";
                 foreach (var e in Olaylar("System", "*[System[Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001" + Zaman(30) + "]]"))
-                    using (e) { n++; if (kod == "") { kod = Ozellik(e, 0).Split(' ')[0]; } }
-                r["mavi_ekran"] = n.ToString(); r["mavi_ekran_kod"] = kod;
+                    using (e) { n++; if ((e.TimeCreated ?? DateTime.Now) >= DateTime.Now.AddDays(-14)) n14++; if (kod == "") { kod = Ozellik(e, 0).Split(' ')[0]; } }
+                r["mavi_ekran"] = n.ToString(); r["mavi_ekran14"] = n14.ToString(); r["mavi_ekran_kod"] = kod;
             });
             Dene(() => r["beklenmedik"] = Olaylar("System", "*[System[Provider[@Name='EventLog'] and EventID=6008" + Zaman(7) + "]]").Count(e => { e.Dispose(); return true; }).ToString());
             Dene(() =>
             {
+                // Program adı + sürümü birlikte sayılır (aynı sürüm tekrar tekrar çöküyorsa anlamlı)
                 var say = new Dictionary<string, (int c, int h)>(StringComparer.OrdinalIgnoreCase);
-                foreach (var e in Olaylar("Application", "*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Application Hang'] and EventID=1002))" + Zaman(7) + "]]", 300))
+                int spooler = 0;
+                foreach (var e in Olaylar("Application", "*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Application Hang'] and EventID=1002))" + Zaman(7) + "]]", 500))
                     using (e)
                     {
                         var ad = Ozellik(e, 0); if (ad == "") continue;
-                        say.TryGetValue(ad, out var v);
-                        say[ad] = e.Id == 1000 ? (v.c + 1, v.h) : (v.c, v.h + 1);
+                        if (e.Id == 1000 && (ad.Equals("spoolsv.exe", StringComparison.OrdinalIgnoreCase) || ad.Equals("PrintIsolationHost.exe", StringComparison.OrdinalIgnoreCase))) spooler++;
+                        if (CokmeHaric.Contains(ad)) continue;
+                        var anahtar = Satir.T(ad).Replace(";", " ").Replace(":", " ") + ":" + Satir.T(Ozellik(e, 1)).Replace(";", " ").Replace(":", " ");
+                        say.TryGetValue(anahtar, out var v);
+                        say[anahtar] = e.Id == 1000 ? (v.c + 1, v.h) : (v.c, v.h + 1);
                     }
-                r["program_cokme"] = string.Join(";", say.OrderByDescending(x => x.Value.c + x.Value.h).Take(4).Select(x => Satir.T(x.Key).Replace(";", " ").Replace(":", " ") + ":" + x.Value.c + ":" + x.Value.h));
+                // Biçim: ad:sürüm:çökme:donma
+                r["program_cokme"] = string.Join(";", say.OrderByDescending(x => x.Value.c + x.Value.h).Take(5).Select(x => x.Key + ":" + x.Value.c + ":" + x.Value.h));
+                r["spooler_cokme"] = spooler.ToString();
             });
             Dene(() => r["ekran_surucu"] = Olaylar("System", "*[System[Provider[@Name='Display'] and EventID=4101" + Zaman(7) + "]]").Count(e => { e.Dispose(); return true; }).ToString());
 
@@ -91,6 +107,15 @@ namespace Sem.Ajan
                 using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending")) bekliyor |= k != null;
                 using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired")) bekliyor |= k != null;
                 r["yeniden_bekliyor"] = bekliyor ? "1" : "0";
+                // İlk görüldüğü an kaydedilir; panel ancak 3 günü geçince uyarır
+                var ilk = DurumOku("yeniden_ilk");
+                if (!bekliyor) { if (ilk != "") DurumYaz("yeniden_ilk", ""); }
+                else
+                {
+                    DateTime z;
+                    if (!DateTime.TryParseExact(ilk, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out z)) { z = DateTime.Now; DurumYaz("yeniden_ilk", Satir.Zaman(z)); }
+                    r["yeniden_gun"] = ((int)(DateTime.Now - z).TotalDays).ToString();
+                }
             });
             Dene(() =>
             {
@@ -100,21 +125,13 @@ namespace Sem.Ajan
                     var ad = Convert.ToString(k?.GetValue("ProductName")) ?? "";
                     if (build >= 22000) ad = ad.Replace("Windows 10", "Windows 11");
                     r["isletim"] = (ad + " " + (Convert.ToString(k?.GetValue("DisplayVersion")) ?? "")).Trim(); r["isletim_build"] = build.ToString();
+                    r["isletim_surum"] = Convert.ToString(k?.GetValue("DisplayVersion")) ?? Convert.ToString(k?.GetValue("ReleaseId")) ?? "";
+                    r["isletim_edition"] = Convert.ToString(k?.GetValue("EditionID")) ?? "";
+                    r["isletim_ubr"] = Convert.ToString(k?.GetValue("UBR")) ?? "";
                 }
-            });
-            Dene(() =>
-            {
-                DateTime son = DateTime.MinValue;
-                foreach (var o in W(@"root\cimv2", "SELECT InstalledOn FROM Win32_QuickFixEngineering"))
-                {
-                    DateTime d; var t = V(o, "InstalledOn");
-                    if (DateTime.TryParseExact(t, new[] { "M/d/yyyy", "MM/dd/yyyy", "d.M.yyyy", "dd.MM.yyyy", "yyyyMMdd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out d) && d > son && d <= DateTime.Now.AddDays(1)) son = d;
-                }
-                if (son > DateTime.MinValue) r["son_guncelleme"] = son.ToString("yyyy-MM-dd");
             });
             Dene(() => r["wu_hata"] = Olaylar("System", "*[System[Provider[@Name='Microsoft-Windows-WindowsUpdateClient'] and EventID=20" + Zaman(14) + "]]").Count(e => { e.Dispose(); return true; }).ToString());
-            Dene(() => r["aygit_sorun"] = string.Join(";", SorunluAygitlar().Take(5)));
-            r["saat_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            Dene(() => r["aygit_sorun"] = string.Join(";", SorunluAygitlar().Take(8)));
             Dene(() => r["sayfa_dosyasi"] = W(@"root\cimv2", "SELECT Name FROM Win32_PageFileUsage").Count().ToString());
 
             // ---- Güvenlik
@@ -136,26 +153,42 @@ namespace Sem.Ajan
             });
             Dene(() =>
             {
+                // Hâlâ etkin (temizlenmemiş) tehditler: Defender'ın kendi listesinde IsActive
+                var aktif = W(@"root\Microsoft\Windows\Defender", "SELECT ThreatName, IsActive FROM MSFT_MpThreat").Where(o => V(o, "IsActive") == "True").Select(o => V(o, "ThreatName")).Where(x => x != "").Distinct().ToList();
+                // Son 30 günde temizleme/karantina işlemi başarısız olanlar
+                int basarisiz = 0;
+                foreach (var o in W(@"root\Microsoft\Windows\Defender", "SELECT ThreatStatusID, InitialDetectionTime FROM MSFT_MpThreatDetection"))
+                {
+                    var st = V(o, "ThreatStatusID");
+                    if (st != "102" && st != "103" && st != "104" && st != "105" && st != "107") continue;
+                    DateTime z = DateTime.MinValue; try { z = ManagementDateTimeConverter.ToDateTime(V(o, "InitialDetectionTime")); } catch { }
+                    if (z >= DateTime.Now.AddDays(-30)) basarisiz++;
+                }
+                r["tehdit_aktif"] = (aktif.Count + basarisiz).ToString(); r["tehdit_aktif_ad"] = string.Join(", ", aktif.Take(3));
+            });
+            Dene(() =>
+            {
                 var l = new List<string>();
                 foreach (var o in W(@"root\SecurityCenter2", "SELECT displayName, productState FROM AntiVirusProduct"))
                 {
                     int st; int.TryParse(V(o, "productState"), out st);
-                    l.Add(V(o, "displayName").Replace(";", " ").Replace(":", " ") + ":" + (((st >> 12) & 0xF) == 1 ? "1" : "0"));
+                    l.Add(V(o, "displayName").Replace(";", " ").Replace(":", " ") + ":" + (((st >> 12) & 0xF) == 1 ? "1" : "0") + ":" + (((st >> 4) & 0xF) == 0 ? "1" : "0"));
                 }
-                r["antivirus"] = string.Join(";", l);
+                r["antivirus"] = string.Join(";", l); // ad:açık:tanımlar güncel
             });
 
-            // ---- Ağ
-            Dene(() => Ag(r));
+            // ---- Ağ (hızlı kısım; ping ve DNS önbellekten)
+            Dene(() => AgCanli(r));
 
             // ---- Açılış
-            Dene(() => { var l = AcilisListesi(); r["acilis_liste"] = string.Join(";", l.Select(x => x.ad.Replace(";", " ")).Distinct().Take(30)); r["acilis_adet"] = l.Count.ToString(); });
+            Dene(() => { var l = AcilisListesi(); var adlar = l.Select(x => x.ad.Replace(";", " ")).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); r["acilis_liste"] = string.Join(";", adlar.Take(30)); r["acilis_adet"] = adlar.Count.ToString(); });
             Dene(() =>
             {
+                // Son 7 günün açılış süreleri; ortanca (tek bir yavaş açılış yanıltmaz)
                 var sureler = new List<int>();
-                foreach (var e in Olaylar("Microsoft-Windows-Diagnostics-Performance/Operational", "*[System[EventID=100]]", 5))
+                foreach (var e in Olaylar("Microsoft-Windows-Diagnostics-Performance/Operational", "*[System[EventID=100" + Zaman(7) + "]]", 20))
                     using (e) { int ms; if (int.TryParse(XmlVeri(e, "BootTime"), out ms) && ms > 0) sureler.Add(ms); }
-                if (sureler.Count > 0) r["acilis_sn"] = ((int)(sureler.Average() / 1000)).ToString();
+                if (sureler.Count > 0) { sureler.Sort(); r["acilis_sn"] = (sureler[sureler.Count / 2] / 1000).ToString(); r["acilis_olcum"] = sureler.Count.ToString(); }
             });
 
             // ---- Arka plan servisleri (HDD'de diski meşgul edenler)
@@ -168,15 +201,226 @@ namespace Sem.Ajan
                 foreach (var e in Olaylar("System", "*[System[Provider[@Name='Microsoft-Windows-MemoryDiagnostics-Results'] and (EventID=1201 or EventID=1202 or EventID=1101 or EventID=1102)]]", 1))
                     using (e) r["bellek_test"] = (e.TimeCreated ?? DateTime.Now).ToString("yyyy-MM-dd") + "," + (e.Id == 1201 || e.Id == 1101 ? "ok" : "hata");
             });
+
+            // ---- Yazıcı kuyruğu: hata veren ya da 1 saatten uzun bekleyen işler
+            Dene(() =>
+            {
+                int n = 0; var yazicilar = new List<string>();
+                foreach (var o in W(@"root\cimv2", "SELECT Name, StatusMask, TimeSubmitted FROM Win32_PrintJob"))
+                {
+                    long mask; long.TryParse(V(o, "StatusMask"), out mask);
+                    DateTime z = DateTime.MaxValue; try { z = ManagementDateTimeConverter.ToDateTime(V(o, "TimeSubmitted")); } catch { }
+                    // 0x2 hata, 0x200 kuyruk engelli, 0x400 kullanıcı müdahalesi gerekli
+                    if ((mask & (0x2 | 0x200 | 0x400)) == 0 && (DateTime.Now - z).TotalHours < 1) continue;
+                    n++;
+                    var ad = V(o, "Name"); int v = ad.LastIndexOf(','); if (v > 0) ad = ad.Substring(0, v);
+                    ad = ad.Replace(";", " ").Replace(":", " ");
+                    if (!yazicilar.Contains(ad)) yazicilar.Add(ad);
+                }
+                r["yazici_takili"] = n.ToString(); r["yazici_takili_ad"] = string.Join(", ", yazicilar.Take(3));
+            });
+        }
+
+        // ================================================================ Yavaş bilgiler (önbellek) ve kalıcı durum
+        // Ping, güncelleme geçmişi, SMART, lisans, TPM, güvenilirlik gibi yavaş sorgular arka planda (düşük öncelikle)
+        // 30 dakikada bir toplanır; PERF_VERI hazır değeri hemen döner. Önceki ölçümlerle karşılaştırma gerekenler
+        // (SMART artışı, disk doluluk eğilimi, ağ hızı geçmişi) ProgramData\Sem\saglik_durum.txt'de saklanır.
+        const int YavasDk = 30;
+        static Dictionary<string, string> yavas;
+        static DateTime yavasZaman = DateTime.MinValue;
+        static int yavasCalisiyor;
+        static volatile bool yavasKirli;
+        static readonly System.Threading.ManualResetEvent yavasBitti = new System.Threading.ManualResetEvent(true);
+
+        static void YavasTazele()
+        {
+            if (System.Threading.Interlocked.Exchange(ref yavasCalisiyor, 1) == 1) return;
+            yavasBitti.Reset();
+            new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    yavasKirli = false;
+                    var m = new Mesaj(); YavasTopla(m);
+                    yavas = new Dictionary<string, string>(m.Alan, StringComparer.OrdinalIgnoreCase);
+                }
+                catch (Exception e) { Gunluk.Yaz("Sağlık önbelleği: " + e.Message); }
+                finally { yavasZaman = DateTime.Now; yavasCalisiyor = 0; yavasBitti.Set(); }
+            }) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal }.Start();
+        }
+
+        /// <summary>Onarım bittiğinde: sonraki PERF_VERI taze bilgiyi bekler.</summary>
+        static void YavasGecersiz() { yavasKirli = true; YavasTazele(); }
+
+        static void YavasEkle(Mesaj r)
+        {
+            if (yavas == null || yavasKirli) { YavasTazele(); yavasBitti.WaitOne(40000); }
+            else if ((DateTime.Now - yavasZaman).TotalMinutes >= YavasDk) YavasTazele();
+            var y = yavas; if (y == null) return;
+            foreach (var kv in y) r[kv.Key] = kv.Value;
+        }
+
+        static void YavasTopla(Mesaj r)
+        {
+            void Dene(Action a) { try { a(); } catch { } }
+            Dene(() => DiskWmi(r));
+            Dene(() => DiskEgilim(r));
+            Dene(() =>
+            {
+                DateTime son = DateTime.MinValue;
+                foreach (var o in W(@"root\cimv2", "SELECT InstalledOn FROM Win32_QuickFixEngineering"))
+                {
+                    DateTime d; var t = V(o, "InstalledOn");
+                    if (DateTime.TryParseExact(t, new[] { "M/d/yyyy", "MM/dd/yyyy", "d.M.yyyy", "dd.MM.yyyy", "yyyyMMdd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out d) && d > son && d <= DateTime.Now.AddDays(1)) son = d;
+                }
+                if (son > DateTime.MinValue) r["son_guncelleme"] = son.ToString("yyyy-MM-dd");
+            });
+            Dene(() => AgYavas(r));
             Dene(() => { var o = Calistir("bcdedit.exe", "/enum {bootmgr}", 15000); r["bellek_bekliyor"] = o.IndexOf("bootsequence", StringComparison.OrdinalIgnoreCase) >= 0 ? "1" : "0"; });
+            Dene(() =>
+            {
+                // Windows etkinleştirme: 1 lisanslı; 0 lisanssız, 2-6 ek süre/bildirim
+                foreach (var o in W(@"root\cimv2", "SELECT LicenseStatus FROM SoftwareLicensingProduct WHERE ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL"))
+                {
+                    var st = V(o, "LicenseStatus");
+                    if (st == "1" || r["etkinlestirme"] == "") r["etkinlestirme"] = st;
+                }
+            });
+            Dene(() =>
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SecureBoot\State"))
+                    r["secureboot"] = k == null ? "" : (k.GetValue("UEFISecureBootEnabled") is int n && n == 1 ? "1" : "0");
+            });
+            Dene(() =>
+            {
+                var tpm = W(@"root\CIMV2\Security\MicrosoftTpm", "SELECT SpecVersion FROM Win32_Tpm").Select(o => V(o, "SpecVersion").Split(',')[0].Trim()).FirstOrDefault();
+                r["tpm"] = tpm ?? "yok";
+            });
+            Dene(() =>
+            {
+                // Güvenilirlik endeksi (1-10) ağır bir sorgu: 6 saatte bir
+                DateTime z; var zs = DurumOku("guvenilirlik_zaman");
+                if (DateTime.TryParseExact(zs, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out z) && (DateTime.Now - z).TotalHours < 6) { r["guvenilirlik"] = DurumOku("guvenilirlik"); return; }
+                double deger = -1; DateTime enSon = DateTime.MinValue;
+                foreach (var o in W(@"root\cimv2", "SELECT SystemStabilityIndex, TimeGenerated FROM Win32_ReliabilityStabilityMetrics"))
+                {
+                    DateTime t; try { t = ManagementDateTimeConverter.ToDateTime(V(o, "TimeGenerated")); } catch { continue; }
+                    if (t > enSon) { enSon = t; double.TryParse(V(o, "SystemStabilityIndex"), NumberStyles.Float, CultureInfo.InvariantCulture, out deger); }
+                }
+                var d = deger >= 0 ? deger.ToString("0.0", CultureInfo.InvariantCulture) : "";
+                DurumYaz("guvenilirlik", d); DurumYaz("guvenilirlik_zaman", Satir.Zaman(DateTime.Now));
+                r["guvenilirlik"] = d;
+            });
+        }
+
+        /// <summary>Sistem diskinin sağlığı: Windows'un sağlık durumu, SMART arıza öngörüsü, güvenilirlik sayaçları ve
+        /// SMART hata sayaçlarının (5, 187, 197, 198 ve düzeltilemeyen okuma/yazma) önceki taramaya göre artışı.</summary>
+        static void DiskWmi(Mesaj r)
+        {
+            int sistemDisk = Envanter.SistemDiskNo();
+            var dl = Envanter.Diskler();
+            r["disk_tur"] = string.Join(", ", dl.Select(x => x.Tur + (x.Saglik != "" && x.Saglik != "Sağlam" ? " " + x.Saglik : "")));
+            var sd = dl.FirstOrDefault(x => x.No == sistemDisk) ?? (dl.Count == 1 ? dl[0] : null);
+            if (sd != null) { r["sistem_disk_tur"] = sd.Tur; r["sistem_disk_saglik"] = sd.Saglik; r["sistem_disk_ad"] = sd.Ad.Replace(";", " "); }
+            // SMART (yalnızca sistem diski): Win32_DiskDrive'ın PNP kimliği ile root\WMI örnek adı eşleştirilir
+            string pnp = sistemDisk < 0 ? null : W(@"root\cimv2", "SELECT PNPDeviceID FROM Win32_DiskDrive WHERE Index=" + sistemDisk).Select(o => V(o, "PNPDeviceID")).FirstOrDefault();
+            bool Bu(ManagementObject o) => !string.IsNullOrEmpty(pnp) && V(o, "InstanceName").StartsWith(pnp, StringComparison.OrdinalIgnoreCase);
+            foreach (var o in W(@"root\WMI", "SELECT InstanceName, PredictFailure FROM MSStorageDriver_FailurePredictStatus"))
+                if (Bu(o) && V(o, "PredictFailure") == "True") r["smart_uyari"] = "1";
+            var sayac = new Dictionary<string, long>();
+            foreach (var o in W(@"root\WMI", "SELECT InstanceName, VendorSpecific FROM MSStorageDriver_FailurePredictData"))
+            {
+                if (!Bu(o)) continue;
+                byte[] b = null; try { b = o["VendorSpecific"] as byte[]; } catch { }
+                if (b == null) continue;
+                // 2. bayttan itibaren 12 baytlık öznitelikler: kimlik, bayrak(2), değer, en kötü, ham(6), ayrılmış
+                for (int i = 2; i + 12 <= b.Length; i += 12)
+                {
+                    int id = b[i]; if (id != 5 && id != 187 && id != 197 && id != 198) continue;
+                    sayac["s" + id] = b[i + 5] | (b[i + 6] << 8) | ((long)b[i + 7] << 16) | ((long)b[i + 8] << 24);
+                }
+            }
+            foreach (var o in W(@"root\Microsoft\Windows\Storage", "SELECT DeviceId, PowerOnHours, Temperature, ReadErrorsUncorrected, WriteErrorsUncorrected, Wear FROM MSFT_StorageReliabilityCounter"))
+            {
+                if (sistemDisk >= 0 && V(o, "DeviceId") != sistemDisk.ToString()) continue;
+                r["disk_saat"] = V(o, "PowerOnHours"); r["disk_isi"] = V(o, "Temperature"); r["disk_asinma"] = V(o, "Wear");
+                long a, b; long.TryParse(V(o, "ReadErrorsUncorrected"), out a); long.TryParse(V(o, "WriteErrorsUncorrected"), out b);
+                if (V(o, "ReadErrorsUncorrected") != "" || V(o, "WriteErrorsUncorrected") != "") { r["disk_duzeltilemeyen"] = (a + b).ToString(); sayac["u"] = a + b; }
+                break;
+            }
+            // Önceki taramaya göre artış (disk değişmişse taban sıfırlanır)
+            var anahtar = (sd?.Ad ?? "") + "#" + sistemDisk;
+            var taban = DurumOku("smart_taban").Split(',').Select(x => x.Split('=')).Where(x => x.Length == 2).ToDictionary(x => x[0], x => long.TryParse(x[1], out var n) ? n : 0);
+            bool ayniDisk = DurumOku("smart_disk") == anahtar;
+            var artis = new List<string>();
+            if (ayniDisk)
+                foreach (var kv in sayac)
+                    if (taban.TryGetValue(kv.Key, out var eski) && kv.Value > eski)
+                        artis.Add((kv.Key == "s5" ? "yeniden atanan kesim" : kv.Key == "s197" ? "bekleyen bozuk kesim" : kv.Key == "s198" || kv.Key == "s187" ? "düzeltilemeyen kesim" : "düzeltilemeyen okuma/yazma hatası") + " " + eski + " → " + kv.Value);
+            if (artis.Count > 0) { DurumYaz("smart_artis", string.Join(", ", artis)); DurumYaz("smart_artis_zaman", Satir.Zaman(DateTime.Now)); }
+            if (sayac.Count > 0) { DurumYaz("smart_taban", string.Join(",", sayac.Select(x => x.Key + "=" + x.Value))); DurumYaz("smart_disk", anahtar); }
+            // Artış 14 gün boyunca bildirilir
+            DateTime az;
+            if (DateTime.TryParseExact(DurumOku("smart_artis_zaman"), "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out az) && (DateTime.Now - az).TotalDays <= 14)
+            { r["disk_artis"] = DurumOku("smart_artis"); r["disk_artis_zaman"] = Satir.Zaman(az); }
+            if (sayac.ContainsKey("s5")) r["disk_yeniden_atanan"] = sayac["s5"].ToString();
+        }
+
+        /// <summary>C: boş alanı günde bir kaydedilir (30 gün); doğrusal eğilimle kaç günde dolacağı hesaplanır.</summary>
+        static void DiskEgilim(Mesaj r)
+        {
+            var c = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
+            double gb = c.AvailableFreeSpace / 1073741824.0;
+            var gecmis = DurumOku("bos_gecmis").Split(';').Select(x => x.Split('=')).Where(x => x.Length == 2)
+                .Select(x => { DateTime d; double v; return (ok: DateTime.TryParseExact(x[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out d) & double.TryParse(x[1], NumberStyles.Float, CultureInfo.InvariantCulture, out v), d, v); })
+                .Where(x => x.ok && x.d >= DateTime.Today.AddDays(-30) && x.d != DateTime.Today).Select(x => (x.d, x.v)).ToList();
+            gecmis.Add((DateTime.Today, gb));
+            DurumYaz("bos_gecmis", string.Join(";", gecmis.Select(x => x.d.ToString("yyyy-MM-dd") + "=" + x.v.ToString("0.0", CultureInfo.InvariantCulture))));
+            r["disk_dolma_gun"] = "-1";
+            if (gecmis.Count < 5 || (gecmis.Last().d - gecmis.First().d).TotalDays < 7) return;
+            // En küçük kareler: GB = a + b·gün
+            double n = gecmis.Count, sx = 0, sy = 0, sxx = 0, sxy = 0;
+            foreach (var (d, v) in gecmis) { double x = (d - DateTime.Today).TotalDays; sx += x; sy += v; sxx += x * x; sxy += x * v; }
+            double payda = n * sxx - sx * sx; if (Math.Abs(payda) < 1e-9) return;
+            double egim = (n * sxy - sx * sy) / payda;
+            if (egim < -0.05) r["disk_dolma_gun"] = ((int)Math.Min(999, gb / -egim)).ToString();
+            r["disk_egim_gb_gun"] = egim.ToString("0.00", CultureInfo.InvariantCulture);
+        }
+
+        // ---- Kalıcı durum (anahtar=değer)
+        static string DurumDosya => Path.Combine(AjanAyar.Klasor, "saglik_durum.txt");
+        static readonly object durumKilit = new object();
+        static Dictionary<string, string> durum;
+
+        static string DurumOku(string anahtar)
+        {
+            lock (durumKilit)
+            {
+                if (durum == null)
+                {
+                    durum = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    try { if (File.Exists(DurumDosya)) foreach (var x in File.ReadAllLines(DurumDosya, Encoding.UTF8)) { int i = x.IndexOf('='); if (i > 0) durum[x.Substring(0, i)] = x.Substring(i + 1); } } catch { }
+                }
+                return durum.TryGetValue(anahtar, out var v) ? v : "";
+            }
+        }
+
+        static void DurumYaz(string anahtar, string deger)
+        {
+            lock (durumKilit)
+            {
+                if (DurumOku(anahtar) == (deger ?? "")) return;
+                if (string.IsNullOrEmpty(deger)) durum.Remove(anahtar); else durum[anahtar] = deger.Replace("\n", " ");
+                try { Directory.CreateDirectory(AjanAyar.Klasor); File.WriteAllLines(DurumDosya, durum.Select(x => x.Key + "=" + x.Value), Encoding.UTF8); } catch { }
+            }
         }
 
         static List<string> SorunluAygitlar()
         {
             var l = new List<string>();
-            // 22 devre dışı bırakılmış, 45 takılı değil: sorun sayılmaz
-            foreach (var o in W(@"root\cimv2", "SELECT Name, ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22 AND ConfigManagerErrorCode <> 45"))
-                l.Add((V(o, "Name") == "" ? "Bilinmeyen aygıt" : V(o, "Name")).Replace(";", " ").Replace(":", " ") + ":" + V(o, "ConfigManagerErrorCode"));
+            // 22 devre dışı bırakılmış, 45 takılı değil: sorun sayılmaz. Biçim: ad:kod:sınıf
+            foreach (var o in W(@"root\cimv2", "SELECT Name, ConfigManagerErrorCode, PNPClass FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0 AND ConfigManagerErrorCode <> 22 AND ConfigManagerErrorCode <> 45"))
+                l.Add((V(o, "Name") == "" ? "Bilinmeyen aygıt" : V(o, "Name")).Replace(";", " ").Replace(":", " ") + ":" + V(o, "ConfigManagerErrorCode") + ":" + V(o, "PNPClass").Replace(";", " ").Replace(":", " "));
             return l;
         }
 
@@ -199,18 +443,48 @@ namespace Sem.Ajan
             return ((adet - ok) * 100 / adet, ok > 0 ? (int)(top / ok) : -1);
         }
 
-        static void Ag(Mesaj r)
+        static IPAddress Gecit(NetworkInterface n) => n?.GetIPProperties().GatewayAddresses.Select(g => g.Address).FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+
+        /// <summary>Kart, hız, ağ geçidi, IP çakışması; kablolu hızın önceki en yüksek değeri (1000'den 100'e düşme).</summary>
+        static void AgCanli(Mesaj r)
         {
             var n = AnaAg(); if (n == null) { r["ag_ad"] = ""; return; }
             var ip = n.GetIPProperties();
-            r["ag_ad"] = n.Description; r["ag_hiz"] = (n.Speed / 1000000).ToString(); r["ag_kablosuz"] = n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "1" : "0";
+            long hiz = n.Speed / 1000000;
+            r["ag_ad"] = n.Description; r["ag_hiz"] = hiz.ToString(); r["ag_kablosuz"] = n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "1" : "0";
             try { r["ag_dhcp"] = ip.GetIPv4Properties().IsDhcpEnabled ? "1" : "0"; } catch { }
-            var gw = ip.GatewayAddresses.Select(g => g.Address).FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
-            if (gw != null) { var p = Ping(gw, 10); r["ag_gecit"] = gw.ToString(); r["ag_kayip"] = p.kayip.ToString(); r["ag_ms"] = p.ms.ToString(); }
-            var sw = Stopwatch.StartNew();
-            try { Dns.GetHostAddresses("www.msftconnecttest.com"); r["dns_ms"] = sw.ElapsedMilliseconds.ToString(); } catch { r["dns_ms"] = "-1"; }
+            var gw = Gecit(n); if (gw != null) r["ag_gecit"] = gw.ToString();
             r["ip_cakisma"] = Olaylar("System", "*[System[Provider[@Name='Tcpip'] and EventID=4199" + Zaman(7) + "]]").Count(e => { e.Dispose(); return true; }).ToString();
-            if (r["ag_kablosuz"] == "1")
+            if (r["ag_kablosuz"] != "1" && hiz > 0)
+            {
+                var anahtar = "ag_hiz_max_" + n.Id;
+                long onceki; long.TryParse(DurumOku(anahtar), out onceki);
+                r["ag_hiz_once"] = onceki.ToString();
+                if (hiz > onceki) DurumYaz(anahtar, hiz.ToString());
+            }
+        }
+
+        /// <summary>Ağ geçidine 20 ping (ICMP'ye hiç yanıt vermeyen modemler ayırt edilir), DNS 3 ölçüm, Wi-Fi sinyali.</summary>
+        static void AgYavas(Mesaj r)
+        {
+            var n = AnaAg(); if (n == null) return;
+            var gw = Gecit(n);
+            if (gw != null)
+            {
+                var p = Ping(gw, 20);
+                r["ag_kayip"] = p.kayip.ToString(); r["ag_ms"] = p.ms.ToString(); r["ag_ping_adet"] = "20";
+                if (p.kayip < 100) DurumYaz("icmp_" + gw, "1");
+                r["ag_icmp_hic"] = DurumOku("icmp_" + gw) == "1" ? "1" : "0";
+            }
+            var sureler = new List<long>(); int basarisiz = 0;
+            foreach (var ad in new[] { "www.msftconnecttest.com", "www.microsoft.com", "www.google.com" })
+            {
+                var sw = Stopwatch.StartNew();
+                try { Dns.GetHostAddresses(ad); sureler.Add(sw.ElapsedMilliseconds); } catch { basarisiz++; }
+            }
+            sureler.Sort();
+            r["dns_ms"] = sureler.Count == 0 ? "-1" : sureler[sureler.Count / 2].ToString(); r["dns_hata"] = basarisiz.ToString();
+            if (n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
             {
                 var m = Regex.Match(Calistir("netsh.exe", "wlan show interfaces", 10000), @"(Signal|Sinyal)\s*:\s*(\d+)\s*%", RegexOptions.IgnoreCase);
                 if (m.Success) r["wifi_sinyal"] = m.Groups[2].Value;
@@ -341,6 +615,21 @@ namespace Sem.Ajan
                     Calistir("ipconfig.exe", "/flushdns", 15000);
                     return Mesaj.Basari("Ağ ayarları sıfırlandı. Bilgisayar yeniden başlatılınca geçerli olur." + nokta);
                 }
+                case "yazici":
+                {
+                    // Biriktirici durdurulur, takılı işler silinir, yeniden başlatılır (yazıcı ayarlarına dokunulmaz)
+                    int silinen = 0;
+                    using (var s = new ServiceController("Spooler"))
+                    {
+                        try { if (s.Status != ServiceControllerStatus.Stopped) { s.Stop(); s.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30)); } } catch { }
+                        var kl = Path.Combine(Environment.SystemDirectory, @"spool\PRINTERS");
+                        try { foreach (var f in Directory.GetFiles(kl)) try { File.Delete(f); silinen++; } catch { } } catch { }
+                        try { s.Refresh(); if (s.Status != ServiceControllerStatus.Running) { s.Start(); s.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30)); } } catch { }
+                        s.Refresh();
+                        if (s.Status != ServiceControllerStatus.Running) return Mesaj.Hata("Yazdırma biriktiricisi yeniden başlatılamadı");
+                    }
+                    return Mesaj.Basari(silinen == 0 ? "Yazdırma biriktiricisi yeniden başlatıldı (kuyrukta takılı dosya yoktu)." : "Yazıcı kuyruğu temizlendi (" + (silinen + 1) / 2 + " iş silindi), biriktirici yeniden başlatıldı. Silinen belgeler yeniden yazdırılmalı.");
+                }
                 case "geri": return GeriAl(ad, kayit);
             }
             return Mesaj.Hata("Bilinmeyen işlem");
@@ -423,7 +712,7 @@ namespace Sem.Ajan
                             if (dk != sonDk) { sonDk = dk; r.Asama = "Kuruluyor · " + (dk == 0 ? "az önce başladı" : dk + " dk"); Yaz(r); }
                             if (dk >= 10)
                             {
-                                try { Calistir("taskkill.exe", "/T /F /PID " + p.Id); } catch { }
+                                AgacOldur(p);
                                 Bitir(r, false, r.Ad + ": 10 dakikada bitmedi, durduruldu. Kurulum ekranı soru soruyor olabilir; sessiz kurulum parametresi (" + (arg == "" ? "boş" : arg) + ") bu program için yanlış olabilir.");
                                 return;
                             }
@@ -492,42 +781,90 @@ namespace Sem.Ajan
             r.Asama = ""; Bitir(r, x.ok, x.sonuc, x.ek);
         }
 
-        /// <summary>Komutu çalıştırır, çıktısını satır satır (\r dahil) verir; çıkış kodu ve tüm metni döner.</summary>
-        static (int kod, string metin) Izle(string exe, string arg, Encoding enc, Action<string> satir, int dk)
+        /// <summary>Komutu çalıştırır, çıktısını satır satır (\r dahil) verir; çıkış kodu ve tüm metni döner.
+        /// Çıktı ayrı iş parçacığında okunur: süre (dk) dolarsa işlem alt işlemleriyle sonlandırılır ve kod -1 döner.
+        /// nabiz her 5 saniyede geçen süreyle çağrılır (yüzde vermeyen işlerde ilerleme için).</summary>
+        static (int kod, string metin) Izle(string exe, string arg, Encoding enc, Action<string> satir, int dk, Action<TimeSpan> nabiz = null)
         {
             var psi = new ProcessStartInfo(exe, arg) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, StandardOutputEncoding = enc };
-            var tum = new StringBuilder(); var s = new StringBuilder();
+            var tum = new StringBuilder();
             using (var x = Process.Start(psi))
             {
                 try { x.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
                 x.ErrorDataReceived += (a, b) => { if (b.Data != null) lock (tum) tum.AppendLine(b.Data); };
                 x.BeginErrorReadLine();
-                int ch;
-                while ((ch = x.StandardOutput.Read()) >= 0)
+                var okuyucu = new System.Threading.Thread(() =>
                 {
-                    if (ch == 0) continue;
-                    if (ch != '\r' && ch != '\n') { s.Append((char)ch); continue; }
-                    var t = s.ToString().Trim(); s.Clear();
-                    if (t == "") continue;
-                    lock (tum) tum.AppendLine(t);
-                    try { satir?.Invoke(t); } catch { }
+                    var s = new StringBuilder();
+                    try
+                    {
+                        int ch;
+                        while ((ch = x.StandardOutput.Read()) >= 0)
+                        {
+                            if (ch == 0) continue;
+                            if (ch != '\r' && ch != '\n') { s.Append((char)ch); continue; }
+                            var t = s.ToString().Trim(); s.Clear();
+                            if (t == "") continue;
+                            lock (tum) tum.AppendLine(t);
+                            try { satir?.Invoke(t); } catch { }
+                        }
+                    }
+                    catch { }
+                    if (s.Length > 0) lock (tum) tum.AppendLine(s.ToString());
+                }) { IsBackground = true };
+                okuyucu.Start();
+                var bas = DateTime.Now; bool bitti;
+                while (!(bitti = x.WaitForExit(5000)))
+                {
+                    if ((DateTime.Now - bas).TotalMinutes >= dk) break;
+                    try { nabiz?.Invoke(DateTime.Now - bas); } catch { }
                 }
-                if (s.Length > 0) lock (tum) tum.AppendLine(s.ToString());
-                x.WaitForExit(dk * 60 * 1000);
-                return (x.HasExited ? x.ExitCode : -1, tum.ToString());
+                if (!bitti)
+                {
+                    AgacOldur(x);
+                    lock (tum) tum.AppendLine("Zaman aşımı: " + dk + " dakikada bitmedi, durduruldu.");
+                }
+                okuyucu.Join(bitti ? 30000 : 5000);
+                int kod = -1; try { if (bitti) kod = x.ExitCode; } catch { }
+                lock (tum) return (kod, tum.ToString());
             }
         }
 
         static Encoding Oem() { try { return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage); } catch { return Encoding.Default; } }
 
+        /// <summary>Geri yükleme noktası alır. Sistem korumasını kendisi açmaz (kapalıysa nokta alınamaz, işlem yine yapılır);
+        /// 24 saatte bir sınırını aşmak için geçici olarak değiştirdiği ayarı eski haline döndürür.</summary>
         static string GeriYuklemeNoktasi(Kayit r, string neden)
         {
             r.AsamaAd = "Geri yükleme noktası oluşturuluyor"; Ilerle(r, "0"); Yaz(r);
-            const string ps = "try { Enable-ComputerRestore -Drive 'C:\\' -ErrorAction SilentlyContinue; " +
-                              "New-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore' -Name SystemRestorePointCreationFrequency -Value 0 -PropertyType DWord -Force | Out-Null; " +
-                              "Checkpoint-Computer -Description 'Sem: {0}' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop; 'TAMAM' } catch { 'HATA ' + $_.Exception.Message }";
-            var o = Calistir("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command \"" + ps.Replace("{0}", neden.Replace("'", "")) + "\"", 10 * 60 * 1000);
-            return o.Contains("TAMAM") ? " Öncesinde geri yükleme noktası alındı." : " (Geri yükleme noktası alınamadı.)";
+            const string yol = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore";
+            object eski = null; bool degisti = false;
+            try
+            {
+                using (var k = Registry.LocalMachine.CreateSubKey(yol))
+                {
+                    eski = k.GetValue("SystemRestorePointCreationFrequency");
+                    k.SetValue("SystemRestorePointCreationFrequency", 0, RegistryValueKind.DWord); degisti = true;
+                }
+            }
+            catch { }
+            try
+            {
+                const string ps = "try { Checkpoint-Computer -Description 'Sem: {0}' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop; 'TAMAM' } catch { 'HATA ' + $_.Exception.Message }";
+                var o = Calistir("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command \"" + ps.Replace("{0}", neden.Replace("'", "")) + "\"", 10 * 60 * 1000);
+                return o.Contains("TAMAM") ? " Öncesinde geri yükleme noktası alındı." : " (Geri yükleme noktası alınamadı; sistem koruması kapalı olabilir.)";
+            }
+            finally
+            {
+                if (degisti)
+                    try
+                    {
+                        using (var k = Registry.LocalMachine.OpenSubKey(yol, true))
+                            if (eski == null) k?.DeleteValue("SystemRestorePointCreationFrequency", false);
+                            else k?.SetValue("SystemRestorePointCreationFrequency", eski, RegistryValueKind.DWord);
+                    }
+                    catch { }
+            }
         }
 
         static bool YuzdeVarMi(string t) => Yuzde.IsMatch(t);
@@ -537,7 +874,9 @@ namespace Sem.Ajan
         {
             int p; if (!int.TryParse(y, out p)) return;
             p = Math.Max(0, Math.Min(100, p));
-            r.Ilerleme = (r.Taban + p * r.Agirlik / 100).ToString();
+            // Genel yüzde hiç geri gitmez (aşama yeniden başlasa da)
+            int genel = Math.Max(r.EnCok, r.Taban + p * r.Agirlik / 100);
+            r.EnCok = genel; r.Ilerleme = genel.ToString();
             r.Asama = r.AsamaAd + (r.Agirlik < 100 ? " · %" + p : "");
         }
 
@@ -710,12 +1049,30 @@ namespace Sem.Ajan
             var mp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Windows Defender\MpCmdRun.exe");
             if (!File.Exists(mp)) return (false, "Windows Defender bulunamadı.", "");
             bool etkin = W(@"root\Microsoft\Windows\Defender", "SELECT AntivirusEnabled FROM MSFT_MpComputerStatus").Any(o => V(o, "AntivirusEnabled") == "True");
-            if (!etkin) return (false, "Defender kapalı; bu bilgisayarda başka bir antivirüs kullanılıyor olabilir. Taramayı o programla yapın.", "");
+            if (!etkin)
+            {
+                // Başka bir antivirüs etkinse Defender kendini kapatır: bu bir sorun değildir, aşama atlanır
+                var baska = W(@"root\SecurityCenter2", "SELECT displayName, productState FROM AntiVirusProduct")
+                    .Where(o => { int st; int.TryParse(V(o, "productState"), out st); return ((st >> 12) & 0xF) == 1 && V(o, "displayName").IndexOf("Defender", StringComparison.OrdinalIgnoreCase) < 0; })
+                    .Select(o => V(o, "displayName")).FirstOrDefault();
+                if (baska != null) return (true, "Atlandı: koruma " + baska + " ile sağlanıyor (Defender bu yüzden kapalı). Taramayı o programla yapın.", "");
+                return (false, "Defender kapalı ve başka etkin antivirüs yok. Windows Güvenliği'nden gerçek zamanlı korumayı açın.", "");
+            }
             r.AsamaAd = onek + "Virüs tanımları güncelleniyor"; Ilerle(r, "0"); Yaz(r);
             var g = Izle(mp, "-SignatureUpdate", Oem(), null, 20);
             var bas = DateTime.Now;
-            r.AsamaAd = onek + (tam ? "Tam virüs taraması (1-3 saat sürebilir)" : "Hızlı virüs taraması"); Ilerle(r, "10"); Yaz(r);
-            var t = Izle(mp, "-Scan -ScanType " + (tam ? "2" : "1"), Oem(), null, tam ? 360 : 120);
+            // MpCmdRun yüzde vermez: tipik süreye göre tahmini ilerleme (en çok %95) ve geçen dakika gösterilir
+            double tahminDk = tam ? 90 : 8; var sonYaz = DateTime.MinValue;
+            string ad = tam ? "Tam virüs taraması" : "Virüs taraması";
+            r.AsamaAd = onek + ad + " başladı"; Ilerle(r, "10"); Yaz(r);
+            var t = Izle(mp, "-Scan -ScanType " + (tam ? "2" : "1"), Oem(), null, tam ? 360 : 120, gecen =>
+            {
+                double dkGecen = gecen.TotalMinutes;
+                int y = 10 + (int)Math.Min(85, 90 * (1 - Math.Exp(-dkGecen / tahminDk)));
+                r.AsamaAd = onek + ad + " sürüyor (" + (dkGecen < 1 ? "1 dk'dan az" : (int)dkGecen + " dk") + ")";
+                Ilerle(r, y.ToString());
+                if ((DateTime.Now - sonYaz).TotalSeconds >= 15) { sonYaz = DateTime.Now; Yaz(r); }
+            });
             var tehdit = TehditSatirlari(bas.AddMinutes(-1), DateTime.Now.AddMinutes(1));
             bool bulundu = !tehdit[0].StartsWith("Bu aralıkta");
             string imza = g.kod == 0 ? "Tanımlar güncellendi. " : "Tanımlar güncellenemedi (internet?). ";
@@ -784,15 +1141,18 @@ namespace Sem.Ajan
                 sonuc.Add(ad + ": " + x.metin); hepsi &= x.ok; if (x.ek != "" && ek == "") ek = x.ek;
                 r.Sonuc = string.Join(" | ", sonuc); Yaz(r);
             }
-            r.Taban = 0; r.Agirlik = 5;
+            // Aşama ağırlıkları tipik sürelere göre: nokta ~1 dk, hızlı tarama ~5-10, disk ~10-20, sfc ~10-20 dk.
+            // Gerekirse DISM ve ikinci sfc son %20'lik dilimde yapılır; yüzde hiçbir zaman geri gitmez.
+            r.Taban = 0; r.Agirlik = 3;
             var nokta = GeriYuklemeNoktasi(r, "Check-up");
-            r.Taban = 5; r.Agirlik = 30; Bitti("Virüs", Defender(r, "1/3 · "));
-            r.Taban = 35; r.Agirlik = 25; var k = DiskTaraIc(r, "2/3 · "); Bitti("Disk", (k.ok, k.sonuc, k.ek));
-            r.Taban = 60; r.Agirlik = 40; var s = Sfc(r, "3/3 · "); Bitti("Sistem dosyaları", s);
+            r.Taban = 3; r.Agirlik = 17; Bitti("Virüs", Defender(r, "1/3 · "));
+            r.Taban = 20; r.Agirlik = 30; var k = DiskTaraIc(r, "2/3 · "); Bitti("Disk", (k.ok, k.sonuc, k.ek));
+            r.Taban = 50; r.Agirlik = 30; var s = Sfc(r, "3/3 · "); Bitti("Sistem dosyaları", s);
             if (s.Item3 == "dism")
             {
-                r.Taban = 60; r.Agirlik = 40;
+                r.Taban = 80; r.Agirlik = 15;
                 var m = Dism(r, "Ek · "); Bitti("Windows onarımı", m);
+                r.Taban = 95; r.Agirlik = 5;
                 if (m.Item1) Bitti("Tekrar sistem dosyaları", Sfc(r, "Ek · "));
             }
             r.Taban = 0; r.Agirlik = 100;

@@ -12,9 +12,15 @@ using Sem.Ortak;
 
 namespace Sem.Ajan
 {
-    /// <summary>Disk doluluğu ve disk arızası. 15 dakikada bir, arka planda ve kısa sürede denetlenir.</summary>
+    /// <summary>Disk doluluğu ve disk arızası. 15 dakikada bir, arka planda ve kısa sürede denetlenir.
+    /// Eşikler Teşhis kurallarıyla aynıdır: burada yalnızca "Sorun" düzeyindekiler bildirilir.</summary>
     static class Saglik
     {
+        /// <summary>Sistem diskinde bunun altı "Sorun" (GB).</summary>
+        public const double KritikBosGb = 5;
+        /// <summary>Sistem diskinde bunun altı "Dikkat" (yüzde).</summary>
+        public const int DikkatBosYuzde = 10;
+
         static string ozet = "";
         static DateTime son = DateTime.MinValue;
         static int calisiyor;
@@ -33,12 +39,15 @@ namespace Sem.Ajan
                     try
                     {
                         var c = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
-                        double gb = c.AvailableFreeSpace / 1073741824.0, oran = c.AvailableFreeSpace * 100.0 / Math.Max(1, c.TotalSize);
-                        if (gb < 10 || oran < 8) l.Add("disk|C: diskinde " + gb.ToString("0.#") + " GB boş yer kaldı");
+                        double gb = c.AvailableFreeSpace / 1073741824.0;
+                        if (gb < KritikBosGb) l.Add("disk|C: diskinde " + gb.ToString("0.#") + " GB boş yer kaldı");
                     }
                     catch { }
+                    // Yalnızca sistem diski; USB diskler ve "bilinmiyor" durumları sayılmaz
+                    int sistem = Envanter.SistemDiskNo();
                     foreach (var d in Envanter.Diskler())
-                        if (d.Saglik != "" && d.Saglik != "Sağlam") l.Add("ariza|" + d.Ad + " diski sorun bildiriyor (" + d.Saglik + "), yedek alın");
+                        if (!d.Usb && (d.No == sistem || sistem < 0) && (d.Saglik == "Arızalı" || d.Saglik == "Arızalanıyor"))
+                            l.Add("ariza|" + d.Ad + " diski arıza bildiriyor (" + d.Saglik + "), yedek alın");
                     ozet = string.Join(";", l);
                 }
                 catch (Exception e) { Gunluk.Yaz("Sağlık: " + e.Message); }
@@ -49,7 +58,20 @@ namespace Sem.Ajan
 
     static class Envanter
     {
-        public class Disk { public string Ad = "", Tur = "", Boyut = "", Saglik = ""; }
+        public class Disk { public string Ad = "", Tur = "", Boyut = "", Saglik = ""; public int No = -1; public bool Usb; }
+
+        /// <summary>Windows'un kurulu olduğu diskin numarası (bulunamazsa -1).</summary>
+        public static int SistemDiskNo()
+        {
+            try
+            {
+                var harf = Path.GetPathRoot(Environment.SystemDirectory).TrimEnd('\\');
+                foreach (var o in Wmi(@"root\cimv2", "ASSOCIATORS OF {Win32_LogicalDisk.DeviceID='" + harf + "'} WHERE AssocClass=Win32_LogicalDiskToPartition"))
+                    return Convert.ToInt32(o["DiskIndex"]);
+            }
+            catch { }
+            return -1;
+        }
 
         static IEnumerable<ManagementObject> Wmi(string kapsam, string sorgu)
         {
@@ -63,23 +85,27 @@ namespace Sem.Ajan
         public static List<Disk> Diskler()
         {
             var l = new List<Disk>();
-            foreach (var o in Wmi(@"root\Microsoft\Windows\Storage", "SELECT FriendlyName, MediaType, Size, HealthStatus FROM MSFT_PhysicalDisk"))
+            foreach (var o in Wmi(@"root\Microsoft\Windows\Storage", "SELECT DeviceId, FriendlyName, MediaType, Size, HealthStatus, BusType FROM MSFT_PhysicalDisk"))
             {
                 var mt = S(o, "MediaType"); var hs = S(o, "HealthStatus");
                 long b; long.TryParse(S(o, "Size"), out b);
+                int no; if (!int.TryParse(S(o, "DeviceId"), out no)) no = -1;
                 l.Add(new Disk
                 {
+                    No = no, Usb = S(o, "BusType") == "7",
                     Ad = S(o, "FriendlyName"), Tur = mt == "4" ? "SSD" : mt == "3" ? "HDD" : "",
                     Boyut = b > 0 ? Math.Round(b / 1e9) + " GB" : "",
                     Saglik = hs == "0" ? "Sağlam" : hs == "1" ? "Uyarı" : hs == "2" ? "Arızalı" : ""
                 });
             }
             if (l.Count == 0)
-                foreach (var o in Wmi(@"root\cimv2", "SELECT Model, Size, Status FROM Win32_DiskDrive"))
+                foreach (var o in Wmi(@"root\cimv2", "SELECT Index, Model, Size, Status, InterfaceType FROM Win32_DiskDrive"))
                 {
                     long b; long.TryParse(S(o, "Size"), out b);
+                    int no; if (!int.TryParse(S(o, "Index"), out no)) no = -1;
+                    // Yalnızca "Pred Fail" arıza sayılır; Unknown/Degraded gibi durumlar bilinmiyor kabul edilir
                     var st = S(o, "Status");
-                    l.Add(new Disk { Ad = S(o, "Model"), Boyut = b > 0 ? Math.Round(b / 1e9) + " GB" : "", Saglik = st == "OK" ? "Sağlam" : st == "Pred Fail" ? "Arızalanıyor" : st });
+                    l.Add(new Disk { No = no, Usb = S(o, "InterfaceType") == "USB", Ad = S(o, "Model"), Boyut = b > 0 ? Math.Round(b / 1e9) + " GB" : "", Saglik = st == "OK" ? "Sağlam" : st == "Pred Fail" ? "Arızalanıyor" : "" });
                 }
             return l;
         }
