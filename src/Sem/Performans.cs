@@ -316,6 +316,8 @@ namespace Sem.Ajan
         static string IslemDosya => Path.Combine(AjanAyar.Klasor, "islemler.txt");
         static readonly object ik = new object();
         static readonly HashSet<string> suren = new HashSet<string>();
+        /// <summary>Şu an süren uzun iş sayısı (kapanma ve güncelleme bunu bekler).</summary>
+        public static int SurenIsSayisi { get { lock (ik) return suren.Count; } }
         static string Simdi() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 
         static List<Kayit> KayitlariOku()
