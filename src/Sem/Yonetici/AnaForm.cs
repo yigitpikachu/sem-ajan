@@ -31,8 +31,8 @@ namespace Sem.Yonetici
         bool gorunurIzin, oturumAcik, cikiliyor, tepsiBilgisiVerildi, basladi;
 
         // Görünüm
-        readonly Panel yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik;
-        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuEkle, menuSifre, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik;
+        readonly Panel yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor;
+        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuEkle, menuSifre, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor;
         readonly Label yonetimBaslik, merkezBaslik;
         readonly Izgara izgara;
         readonly Panel altBosluk = new Panel { Height = Tema.S(8), Width = Tema.S(10), Margin = Padding.Empty, BackColor = Renk.Zemin };
@@ -75,6 +75,7 @@ namespace Sem.Yonetici
             menuKayit = menu("Etkinlik", Ik.Gecmis);
             merkezBaslik = Yazi.UstBaslik("Merkez", Renk.Yazi3); merkezBaslik.BackColor = Renk.YanMenu; yan.Controls.Add(merkezBaslik);
             menuSaglik = menu("Bilgisayar sağlığı", Ik.Kalp);
+            menuRapor = menu("Raporlar", Ik.Belge);
             menuYazici = menu("Yazıcı", Ik.YaziciIk);
             menuAg = menu("İnternet ve ağ", Ik.Kopuk);
             menuSorun = menu("Sorunlar", Ik.Sohbet);
@@ -179,10 +180,11 @@ namespace Sem.Yonetici
             sayfaSorun = SayfaOlustur("Merkez", "Sorunlar", "Öğretmenlerin \"Sorun bildir\" ile gönderdikleri", out var sbas);
             sayfaLisans = SayfaOlustur("Merkez", "Lisanslar", "Açık bilgisayarlarda Windows ve Office lisans durumu", out var lbas);
             sayfaSaglik = SayfaOlustur("Merkez", "Bilgisayar sağlığı", "Her bilgisayarın teşhis özeti ve toplu bakım", out var hbas);
-            foreach (var c in new Control[] { ybas, abas, sbas, lbas, hbas }) TasimaEkle(c);
+            sayfaRapor = SayfaOlustur("Merkez", "Raporlar", "Telegram grubuna atılan ÇÖZGER ve RAM raporları, ad soyadla klasörlenmiş", out var rbas);
+            foreach (var c in new Control[] { ybas, abas, sbas, lbas, hbas, rbas }) TasimaEkle(c);
 
             Controls.Add(sayfaPc); Controls.Add(sayfaDuyuru); Controls.Add(sayfaKayit);
-            Controls.Add(sayfaYazici); Controls.Add(sayfaAg); Controls.Add(sayfaSorun); Controls.Add(sayfaLisans); Controls.Add(sayfaSaglik); Controls.Add(yan);
+            Controls.Add(sayfaYazici); Controls.Add(sayfaAg); Controls.Add(sayfaSorun); Controls.Add(sayfaLisans); Controls.Add(sayfaSaglik); Controls.Add(sayfaRapor); Controls.Add(yan);
             pencereDugmeleri = new PencereDugmeleri(this) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             Controls.Add(pencereDugmeleri); pencereDugmeleri.BringToFront();
             // Boş yerden tutup taşıma, çift tıklayınca büyütme (başlık çubuğu yerine)
@@ -197,6 +199,7 @@ namespace Sem.Yonetici
             menuSorun.Click += (s, e) => SayfaGoster(5);
             menuLisans.Click += (s, e) => SayfaGoster(6);
             menuSaglik.Click += (s, e) => SayfaGoster(7);
+            menuRapor.Click += (s, e) => SayfaGoster(8);
             menuEkle.Click += (s, e) => Guvenli(BilgisayarEkle);
             menuSifre.Click += (s, e) => Guvenli(SifreDegistir);
             menuGuncelle.Click += (s, e) => Guvenli(Guncellemeler);
@@ -428,7 +431,7 @@ namespace Sem.Yonetici
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; KoseleriAyarla(); }
         bool boyutlaniyor;
-        IEnumerable<Control> BoyutPanelleri() => new Control[] { yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, izgara }.Where(c => c != null);
+        IEnumerable<Control> BoyutPanelleri() => new Control[] { yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, izgara }.Where(c => c != null);
         protected override void OnResize(EventArgs e) { base.OnResize(e); KoseleriAyarla(); }
         protected override void OnLocationChanged(EventArgs e) { base.OnLocationChanged(e); if (IsHandleCreated) MaximizedBounds = Screen.FromControl(this).WorkingArea; }
 
@@ -600,8 +603,8 @@ namespace Sem.Yonetici
         {
             if (i == 1 && !ayarlar.Duyurular) i = 0;
             if (i == 3 && !ayarlar.Yazici) i = 0;
-            var sayfalar = new[] { sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik };
-            var menuler = new[] { menuPc, menuDuyuru, menuKayit, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik };
+            var sayfalar = new[] { sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor };
+            var menuler = new[] { menuPc, menuDuyuru, menuKayit, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor };
             for (int k = 0; k < sayfalar.Length; k++)
             {
                 // Merkez sayfaları her açılışta yeni verilerle kurulur; ayrılınca boşaltılır
@@ -618,6 +621,7 @@ namespace Sem.Yonetici
                 else if (i == 4) f = new AgForm(Izleme.YoneticiBul(h), h);
                 else if (i == 5) f = new SorunlarForm { Degisti = SorunRozeti };
                 else if (i == 7) f = new SaglikForm(h, (s, t) => Kaydet(s, t), SaglikRozeti);
+                else if (i == 8) f = new RaporlarForm(h, ayarlar, (s, t) => Kaydet(s, t));
                 else f = new LisansForm(h.Where(p => p.Acik).ToList());
                 SayfaIcerigi(sayfalar[i], f);
                 if (i == 5) SorunRozeti();
@@ -674,6 +678,59 @@ namespace Sem.Yonetici
             saglikZaman.Start();
         }
 
+        // ------------------------------------------------------------------ Rapor arşivi
+        int raporArsivSon = -1, raporKontrolSon = -1;
+        readonly Dictionary<string, DateTime> raporKisayolGonderildi = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>DURUM'daki "1;kontrol;yaklaşan;geçen;arşiv;aşama;hata" özeti: menü rozeti, Etkinlik kaydı, günde bir süre bildirimi.</summary>
+        void RaporOzeti(Pc p, string ozet)
+        {
+            var x = ozet.Split(';'); if (x.Length < 7) return;
+            int kontrol, yaklasan, gecen, arsiv;
+            int.TryParse(x[1], out kontrol); int.TryParse(x[2], out yaklasan); int.TryParse(x[3], out gecen); int.TryParse(x[4], out arsiv);
+            if (ayarlar.RaporPc != p.Ad) { ayarlar.RaporPc = p.Ad; ayarlar.Yaz(); }
+            // Eski raporlar toplanırken her yeni rapor için ayrı kayıt düşmesin: aşama bitince toplu
+            if (x[5] == "")
+            {
+                if (raporArsivSon >= 0 && arsiv > raporArsivSon) Kaydet("Raporlar: " + (arsiv - raporArsivSon) + " yeni rapor arşivlendi", 1);
+                if (raporKontrolSon >= 0 && kontrol > raporKontrolSon) Kaydet("Raporlar: " + (kontrol - raporKontrolSon) + " rapor kontrol bekliyor (Raporlar sayfasından onaylayın)", 2);
+                raporArsivSon = arsiv; raporKontrolSon = kontrol;
+            }
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    int n = kontrol + yaklasan + gecen;
+                    var rz = n > 0 ? n.ToString() : "";
+                    if (menuRapor.Rozet != rz) { menuRapor.Rozet = rz; menuRapor.Invalidate(); }
+                    // Süresi dolan / 30 gün içinde dolacak raporlar: günde bir kez, sabah 8'den sonra
+                    var bugun = DateTime.Today.ToString("yyyy-MM-dd");
+                    if (yaklasan + gecen > 0 && ayarlar.RaporBildirim != bugun && DateTime.Now.Hour >= 8)
+                    {
+                        ayarlar.RaporBildirim = bugun; ayarlar.Yaz();
+                        var metin = (gecen > 0 ? gecen + " raporun süresi doldu" : "") + (gecen > 0 && yaklasan > 0 ? ", " : "") + (yaklasan > 0 ? yaklasan + " raporun süresi 30 gün içinde doluyor" : "") + ".";
+                        Kaydet("Raporlar: " + metin, 2);
+                        try { new Sem.Ajan.BildirimForm("Rapor süreleri", metin.Substring(0, 1).ToUpper() + metin.Substring(1), Ik.Takvim, Renk.Turuncu, () => Guvenli(() => { PaneliAc(); SayfaGoster(8); })).Show(); } catch { }
+                    }
+                }));
+            }
+            catch { }
+        }
+
+        /// <summary>Seçilen bilgisayarların masaüstüne "Raporlar" kısayolu (\\RAPORPC\Raporlar); seçilmeyenlerden kaldırılır.</summary>
+        void RaporKisayolEsitle(Pc p, Mesaj d, Pc raporPc)
+        {
+            if (!d.Alan.ContainsKey("rapor_kisayol") || raporPc == null) return;
+            var hedef = ayarlar.RaporKisayol.Contains(p.Ad) ? "\\\\" + raporPc.Ad + "\\Raporlar" : "";
+            if (d["rapor_kisayol"] == hedef) return;
+            lock (raporKisayolGonderildi)
+            {
+                if (raporKisayolGonderildi.TryGetValue(p.Ad, out var son) && (DateTime.Now - son).TotalMinutes < 5) return;
+                raporKisayolGonderildi[p.Ad] = DateTime.Now;
+            }
+            try { Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 5000); } catch { }
+        }
+
         void SorunRozeti()
         {
             int n = Izleme.Sorunlar().Count;
@@ -692,7 +749,7 @@ namespace Sem.Yonetici
             }
             y += Tema.S(18);
             merkezBaslik.Location = new Point(Tema.S(20), y); y += Tema.S(22);
-            foreach (var m in new[] { menuSaglik, menuYazici, menuAg, menuSorun, menuLisans })
+            foreach (var m in new[] { menuSaglik, menuRapor, menuYazici, menuAg, menuSorun, menuLisans })
             {
                 bool gorunsun = m != menuYazici || ayarlar.Yazici;
                 m.Visible = gorunsun;
@@ -945,6 +1002,7 @@ namespace Sem.Yonetici
                     }
                     List<Pc> kopya; lock (pcKilit) kopya = pcler.ToList();
                     var acKap = ayarlar; var plan = AcKapPlani(acKap, kopya);
+                    var raporPc = RaporIstemci.Bul(kopya);
                     Parallel.ForEach(kopya, new ParallelOptions { MaxDegreeOfParallelism = 16 }, p =>
                     {
                         Mesaj d;
@@ -998,6 +1056,9 @@ namespace Sem.Yonetici
                             // Öğretmenden gelen sorun bildirimi
                             if (d["sorun"] != "") foreach (var not in Izleme.SorunlariAl(p, d["sorun"])) SorunGeldi(p.Baslik, not);
                             if (d["yonetici"] == "1" && d.Alan.ContainsKey("internet")) IzlemeUyarilari(d);
+                            // Rapor arşivi: özet (rozet, Etkinlik, süre bildirimi) ve masaüstü kısayolları
+                            if (d["rapor"].StartsWith("1;")) RaporOzeti(p, d["rapor"]);
+                            RaporKisayolEsitle(p, d, raporPc);
                             // Teşhis'ten başlatılan işlem bitti: Etkinlik'e (panel kapalıyken bitenler, son 30 dk içindeyse)
                             var isl = d["islem_son"].Split('|');
                             if (isl.Length >= 5)

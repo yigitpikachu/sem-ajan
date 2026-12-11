@@ -85,6 +85,7 @@ namespace Sem.Ajan
             try { paylasim.Baslat(); } catch (Exception e) { Gunluk.Yaz("Paylaşım: " + e.Message); }
             zamanlayici = new Timer(_ => Tik(), null, 3000, 5000);
             ThreadPool.QueueUserWorkItem(_ => BaskiDefteri.Etkinlestir());
+            ThreadPool.QueueUserWorkItem(_ => { try { Rapor.RaporArsivi.Baslat(); } catch (Exception e) { Gunluk.Yaz("Rapor arşivi: " + e.Message); } });
             Gunluk.Yaz("Hizmet başladı, sürüm " + Sabitler.Surum);
         }
 
@@ -95,6 +96,7 @@ namespace Sem.Ajan
             try { tcp?.Stop(); } catch { }
             try { udp?.Close(); } catch { }
             try { paylasim?.Durdur(); } catch { }
+            try { Rapor.RaporArsivi.Durdur(); } catch { }
         }
 
         // ---------------------------------------------------------------- Zamanlayıcı
@@ -506,7 +508,7 @@ namespace Sem.Ajan
                     c.ReceiveTimeout = 120000; c.SendTimeout = 120000;
                     var s = c.GetStream();
                     var nonce = new byte[16];
-                    using (var r = RandomNumberGenerator.Create()) r.GetBytes(nonce);
+                    using (var r = new RNGCryptoServiceProvider()) r.GetBytes(nonce);
                     s.Write(nonce, 0, 16);
                     var paket = Ag.CerceveOku(s);
                     Mesaj istek;
@@ -537,6 +539,7 @@ namespace Sem.Ajan
                 try { var ep = (IPEndPoint)c.Client.RemoteEndPoint; ip = (ep.Address.IsIPv4MappedToIPv6 ? ep.Address.MapToIPv4() : ep.Address).ToString(); } catch { }
                 return paylasim.Isle(m, ip) ?? Mesaj.Hata("Bilinmeyen komut: " + m.Komut);
             }
+            if (m.Komut.StartsWith("RAPOR_")) return Rapor.RaporArsivi.Isle(m, "") ?? Mesaj.Hata("Bilinmeyen komut: " + m.Komut);
             switch (m.Komut)
             {
                 case "DURUM": return Durum(c);
@@ -820,6 +823,7 @@ namespace Sem.Ajan
             r["saglik"] = Saglik.Ozet();
             r["paylasim"] = ayar.Paylasim ? "1" : "0"; r["telefon"] = ayar.Telefon ? "1" : "0"; r["yonetici"] = ayar.Yonetici ? "1" : "0";
             r["sorun"] = SorunBildir.Bekleyenler();
+            try { r["rapor"] = Rapor.RaporArsivi.KisaOzet(); r["rapor_kisayol"] = Rapor.RaporArsivi.KisayolHedef(); } catch { }
             r["perf_uyari"] = Performans.Uyari;
             r["islem_son"] = Performans.SonBiten();
             if (ayar.Yonetici)

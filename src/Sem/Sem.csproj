@@ -10,7 +10,7 @@
     <Product>Sem Ajan</Product>
     <Company>Sem Özel Eğitim ve Rehabilitasyon Merkezi</Company>
     <AssemblyTitle>Sem Bilgisayar Yönetimi</AssemblyTitle>
-    <Version>1.8.8</Version>
+    <Version>1.9.0</Version>
     
     
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -29,9 +29,22 @@
     <PackageReference Include="System.Memory" Version="4.6.3" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
     <PackageReference Include="System.Threading.AccessControl" Version="10.0.3" />
+    <!-- Rapor arşivi (1.9.0): Telegram, PDF okuma/yazma, Windows OCR -->
+    <PackageReference Include="WTelegramClient" Version="4.4.13" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <!-- Windows OCR için yalnız WinRT tanımları (paket bağımlılıkları System.Runtime cephelerini bozuyor); paket indirilir, yalnız .winmd'ler başvurulur -->
+    <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.19041.1" ExcludeAssets="all" GeneratePathProperty="true" />
     <Reference Include="LibreHardwareMonitorLib">
       <HintPath>$(PkgLibreHardwareMonitorLib)\runtimes\win-x64\lib\net472\LibreHardwareMonitorLib.dll</HintPath>
       <Private>true</Private>
+    </Reference>
+    <Reference Include="Windows.Foundation.UniversalApiContract">
+      <HintPath>$(PkgMicrosoft_Windows_SDK_Contracts)\ref\netstandard2.0\Windows.Foundation.UniversalApiContract.winmd</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Windows.Foundation.FoundationContract">
+      <HintPath>$(PkgMicrosoft_Windows_SDK_Contracts)\ref\netstandard2.0\Windows.Foundation.FoundationContract.winmd</HintPath>
+      <Private>false</Private>
     </Reference>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
