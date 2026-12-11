@@ -35,6 +35,18 @@ namespace Sem
                 return 0;
             }
 
+            if (mod == "/raporlar")
+            {
+                bool yeni;
+                using (var m = new Mutex(true, @"Local\SemRaporlar", out yeni))
+                using (var goster = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SemRaporlarGoster"))
+                {
+                    if (!yeni) { goster.Set(); return 0; } // zaten açıksa öne gelsin
+                    Application.Run(new Yonetici.RaporPenceresi(goster));
+                }
+                return 0;
+            }
+
             if (mod == "/paylas")
             {
                 Ajan.PaylasForm.Calistir(args.Skip(1));

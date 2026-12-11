@@ -1,25 +1,29 @@
-// Rapor arşivi (ÇÖZGER / RAM): panel sayfası, kurulum sihirbazı, kontrol / düzeltme penceresi.
+// Rapor arşivi (ÇÖZGER / RAM): veri, bağlantı (panel ya da Raporlar penceresi), ortak görünüm (arama + tablo),
+// panel sayfası, "Sem Raporlar" penceresi, kurulum sihirbazı, kontrol / düzeltme penceresi.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Sem.Arayuz;
 using Sem.Ortak;
 using MK = Sem.Arayuz.MesajKutusu;
+using Timer = System.Windows.Forms.Timer;
 
 namespace Sem.Yonetici
 {
     // ================================================================== Veri (rapor bilgisayarından gelen durum)
     class RKayit
     {
-        public string Id, Durum, Tur, Alt, Ad, Tc, Tarih, Bitis, Dosya, Eklendi, Gonderen, Neden, Metin;
+        public string Id, Durum, Tur, Alt, Ad, Tc, No, Tarih, Bitis, Dosya, Eklendi, Gonderen, Neden, Metin;
         public bool Surekli;
         public string TurTam => Tur + (Alt != "" ? " (" + Alt + ")" : "");
         public int GunKaldi
@@ -36,11 +40,57 @@ namespace Sem.Yonetici
     class RDurum
     {
         public bool Acik, Bagli, GirisVar, GecmisBitti;
-        public string Grup = "", Hesap = "", Klasor = "", Makine = "", Paylasim = "", PaylasimDurum = "", Asama = "", Hata = "", SonKontrol = "", GirisAdimi = "";
+        public string Grup = "", Hesap = "", Klasor = "", Makine = "", Paylasim = "", PaylasimDurum = "", Asama = "", Hata = "", SonKontrol = "", GirisAdimi = "", Yetki = "";
         public int Ilerleme, Toplam, Atlanan;
         public List<RKayit> Kayitlar = new List<RKayit>();
         public List<string[]> Olaylar = new List<string[]>(); // zaman | tür | metin
         public string Imza = "";
+        public bool Yonetir => Yetki == "tam" || Yetki == "yonet";
+    }
+
+    /// <summary>Rapor bilgisayarıyla konuşma yolu: panelde doğrudan, Raporlar penceresinde bu bilgisayarın Sem hizmeti üzerinden.</summary>
+    interface IRaporKanal
+    {
+        Mesaj Gonder(Mesaj m, int zaman);
+        string Ad { get; }
+    }
+
+    class PanelKanali : IRaporKanal
+    {
+        public readonly Pc Host;
+        public PanelKanali(Pc host) { Host = host; }
+        public string Ad => Host.Baslik;
+        public Mesaj Gonder(Mesaj m, int zaman) => Baglanti.Gonder(Host.Ip, m, zaman);
+    }
+
+    /// <summary>Raporlar penceresi: istek yerel Sem hizmetine (SemAjanPaylas kanalı) gider, hizmet bu bilgisayarın adıyla iletir.</summary>
+    class PencereKanali : IRaporKanal
+    {
+        public string Ad => "rapor bilgisayarı";
+        public Mesaj Gonder(Mesaj m, int zaman)
+        {
+            using (var p = new NamedPipeClientStream(".", Sabitler.PaylasPipe, PipeDirection.InOut))
+            {
+                try { p.Connect(3000); } catch { throw new Exception("Sem Ajan hizmetine ulaşılamadı. Bilgisayarı yeniden başlatmayı deneyin."); }
+                var yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
+                var oku = new StreamReader(p, new UTF8Encoding(false));
+                var id = Guid.NewGuid().ToString("N");
+                yaz.WriteLine(Ajan.EkranHatti.Paketle(new[] { "RAPOR", id, Convert.ToBase64String(m.Paketle()), zaman.ToString() }));
+                var son = DateTime.Now.AddMilliseconds(zaman + 20000);
+                var oku1 = Task.Run(() =>
+                {
+                    string s;
+                    while ((s = oku.ReadLine()) != null)
+                    {
+                        var a = Ajan.EkranHatti.Coz(s);
+                        if (a.Length >= 3 && a[0] == "RAPOR_CEVAP" && a[1] == id) return Mesaj.Coz(Convert.FromBase64String(a[2]));
+                    }
+                    return null;
+                });
+                if (!oku1.Wait(TimeSpan.FromMilliseconds(zaman + 20000)) || oku1.Result == null) throw new TimeoutException("Rapor bilgisayarı cevap vermedi.");
+                return oku1.Result;
+            }
+        }
     }
 
     static class RaporIstemci
@@ -52,49 +102,66 @@ namespace Sem.Yonetici
             pcler.Where(p => p.Acik && p.SonDurum != null && p.SonDurum["rapor"].StartsWith("1;"))
                  .OrderBy(p => p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? 0 : 1).FirstOrDefault();
 
-        public static RDurum Durum(Pc host)
+        public static RDurum Durum(IRaporKanal k)
         {
-            var c = Baglanti.Gonder(host.Ip, new Mesaj("RAPOR_DURUM"), 15000);
-            if (!c.Tamam) throw new Exception(c["aciklama"].Contains("Bilinmeyen") ? host.Baslik + " bilgisayarındaki Sem güncellenmeli." : c["aciklama"]);
+            var c = k.Gonder(new Mesaj("RAPOR_DURUM"), 15000);
+            if (!c.Tamam) throw new Exception(c["aciklama"].Contains("Bilinmeyen") ? k.Ad + " bilgisayarındaki Sem güncellenmeli." : c["aciklama"]);
             var metin = Encoding.UTF8.GetString(c.Veri);
             var j = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<Dictionary<string, object>>(metin);
-            string S(Dictionary<string, object> d, string k) => d.TryGetValue(k, out var v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : "";
-            bool B(Dictionary<string, object> d, string k) => d.TryGetValue(k, out var v) && v is bool b && b;
-            int I(Dictionary<string, object> d, string k) { int n; return int.TryParse(S(d, k), out n) ? n : 0; }
+            string S(Dictionary<string, object> d, string a) => d.TryGetValue(a, out var v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : "";
+            bool B(Dictionary<string, object> d, string a) => d.TryGetValue(a, out var v) && v is bool b && b;
+            int I(Dictionary<string, object> d, string a) { int n; return int.TryParse(S(d, a), out n) ? n : 0; }
             var r = new RDurum
             {
                 Acik = B(j, "acik"), Bagli = B(j, "bagli"), GirisVar = B(j, "girisVar"), GecmisBitti = B(j, "gecmisBitti"),
                 Grup = S(j, "grup"), Hesap = S(j, "hesap"), Klasor = S(j, "klasor"), Makine = S(j, "makine"), Paylasim = S(j, "paylasim"), PaylasimDurum = S(j, "paylasimDurum"),
-                Asama = S(j, "asama"), Hata = S(j, "hata"), SonKontrol = S(j, "sonKontrol"), GirisAdimi = S(j, "girisAdimi"),
+                Asama = S(j, "asama"), Hata = S(j, "hata"), SonKontrol = S(j, "sonKontrol"), GirisAdimi = S(j, "girisAdimi"), Yetki = S(j, "yetki"),
                 Ilerleme = I(j, "ilerleme"), Toplam = I(j, "toplam"), Atlanan = I(j, "atlanan"),
             };
             if (j.TryGetValue("kayitlar", out var kl) && kl is System.Collections.IEnumerable e)
                 foreach (var o in e.OfType<Dictionary<string, object>>())
                     r.Kayitlar.Add(new RKayit
                     {
-                        Id = S(o, "id"), Durum = S(o, "durum"), Tur = S(o, "tur"), Alt = S(o, "alt"), Ad = S(o, "ad"), Tc = S(o, "tc"),
+                        Id = S(o, "id"), Durum = S(o, "durum"), Tur = S(o, "tur"), Alt = S(o, "alt"), Ad = S(o, "ad"), Tc = S(o, "tc"), No = S(o, "no"),
                         Tarih = S(o, "tarih"), Bitis = S(o, "bitis"), Surekli = B(o, "surekli"), Dosya = S(o, "dosya"), Eklendi = S(o, "eklendi"),
                         Gonderen = S(o, "gonderen"), Neden = S(o, "neden"), Metin = S(o, "metin"),
                     });
             if (j.TryGetValue("olaylar", out var ol) && ol is System.Collections.IEnumerable oe)
                 foreach (var s in oe.OfType<string>()) { var p = s.Split(new[] { '|' }, 3); if (p.Length == 3) r.Olaylar.Add(p); }
-            // Liste yalnız değişince yeniden çizilsin (kaydırma yeri kaybolmasın)
-            r.Imza = string.Join(";", r.Kayitlar.Select(k => k.Id + k.Durum + k.Ad + k.Tur + k.Bitis + k.Dosya)) + "#" + r.Olaylar.Count + (r.Olaylar.LastOrDefault()?[2] ?? "");
+            // Liste yalnız değişince yeniden çizilsin (kaydırma ve seçim kaybolmasın)
+            r.Imza = string.Join(";", r.Kayitlar.Select(x => x.Id + x.Durum + x.Ad + x.Tur + x.Bitis + x.Tarih + x.No + x.Tc)) + "#" + r.Olaylar.Count + (r.Olaylar.LastOrDefault()?[2] ?? "");
             return r;
         }
 
-        /// <summary>Raporu geçici klasöre alıp varsayılan PDF programıyla açar. Bir günden eski geçici dosyalar silinir.</summary>
-        public static void Ac(Pc host, RKayit k)
+        public static (string ad, byte[] veri) Dosya(IRaporKanal k, RKayit r)
         {
-            var c = Baglanti.Gonder(host.Ip, new Mesaj("RAPOR_DOSYA") { ["id"] = k.Id }, 60000);
+            var c = k.Gonder(new Mesaj("RAPOR_DOSYA") { ["id"] = r.Id }, 60000);
             if (!c.Tamam) throw new Exception(c["aciklama"]);
+            var ad = new string(c["ad"].Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? ' ' : ch).ToArray());
+            return (ad, c.Veri);
+        }
+
+        /// <summary>Raporu geçici klasöre alıp varsayılan PDF programıyla açar. Bir günden eski geçici dosyalar silinir.</summary>
+        public static void Ac(IRaporKanal k, RKayit r)
+        {
+            var (ad, veri) = Dosya(k, r);
             var klasor = Path.Combine(Path.GetTempPath(), "Sem Raporlar");
             Directory.CreateDirectory(klasor);
             foreach (var f in Directory.GetFiles(klasor)) try { if ((DateTime.Now - File.GetCreationTime(f)).TotalHours > 24) File.Delete(f); } catch { }
-            var ad = new string(c["ad"].Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? ' ' : ch).ToArray());
             var yol = Path.Combine(klasor, ad);
-            File.WriteAllBytes(yol, c.Veri);
+            File.WriteAllBytes(yol, veri);
             Process.Start(new ProcessStartInfo(yol) { UseShellExecute = true });
+        }
+
+        /// <summary>Raporu kullanıcının masaüstüne kaydeder; dosya adını döndürür.</summary>
+        public static string MasaustuneKaydet(IRaporKanal k, RKayit r)
+        {
+            var (ad, veri) = Dosya(k, r);
+            var masa = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var yol = Path.Combine(masa, ad);
+            for (int i = 2; File.Exists(yol); i++) yol = Path.Combine(masa, Path.GetFileNameWithoutExtension(ad) + " (" + i + ")" + Path.GetExtension(ad));
+            File.WriteAllBytes(yol, veri);
+            return Path.GetFileName(yol);
         }
 
         public static string Tarih(string iso) => iso != null && iso.Length >= 10 ? iso.Substring(8, 2) + "." + iso.Substring(5, 2) + "." + iso.Substring(0, 4) : "";
@@ -215,104 +282,289 @@ namespace Sem.Yonetici
         }
     }
 
-    // ================================================================== Panel sayfası
-    class RaporlarForm : ModernForm
+
+    // ================================================================== Tablo
+    /// <summary>Sütun yerleri (başlık ve satırlar aynı hesabı kullanır).</summary>
+    static class RaporSutun
     {
-        readonly List<Pc> pcler; readonly YonetimAyar ayarlar;
+        public static readonly string[] Ad = { "Ad soyad", "Tür", "Rapor tarihi", "Bitiş", "Rapor no", "TC kimlik no" };
+        static readonly float[] Oran = { 0.26f, 0.20f, 0.12f, 0.14f, 0.13f, 0.15f };
+        public static RectangleF[] Bul(int genislik)
+        {
+            float x = Tema.S(16), w = genislik - Tema.S(32);
+            var r = new RectangleF[Oran.Length];
+            for (int i = 0; i < Oran.Length; i++) { r[i] = new RectangleF(x, 0, w * Oran[i] - Tema.S(8), 0); x += w * Oran[i]; }
+            return r;
+        }
+    }
+
+    class TabloBaslik : Control
+    {
+        public TabloBaslik()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = Renk.Zemin; Height = Tema.S(30);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Tema.Kaliteli(g);
+            var s = RaporSutun.Bul(Width - Tema.S(20));
+            for (int i = 0; i < s.Length; i++)
+                Tema.YaziCiz(g, RaporSutun.Ad[i].ToUpper(new CultureInfo("tr-TR")), Tema.YaziKalin(8f), Renk.Yazi3, new RectangleF(s[i].X, 0, s[i].Width, Height));
+            using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, Height - 1, Width, Height - 1);
+        }
+    }
+
+    /// <summary>Raporlar: bir satır bir rapor. En yeni üstte. Çift tık açar, sağ tık menü.</summary>
+    class RaporTablosu : ListBox
+    {
+        int uzerinde = -1;
+        public string BosBaslik = "Rapor yok", BosAlt = "";
+        public RaporTablosu()
+        {
+            DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = Tema.S(46); BorderStyle = BorderStyle.None;
+            BackColor = Renk.Zemin; IntegralHeight = false;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+        public RKayit Secili => SelectedIndex >= 0 ? (RKayit)Items[SelectedIndex] : null;
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int i = IndexFromPoint(e.Location);
+            if (i != uzerinde) { uzerinde = i; Invalidate(); }
+            Cursor = i >= 0 ? Cursors.Hand : Cursors.Default;
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { uzerinde = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right) { int i = IndexFromPoint(e.Location); if (i >= 0) SelectedIndex = i; }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (Items.Count == 0) Tema.BosCiz(e.Graphics, ClientRectangle, Ik.Belge, BosBaslik, BosAlt);
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= Items.Count) return;
+            var k = (RKayit)Items[e.Index];
+            var g = e.Graphics; Tema.Kaliteli(g);
+            var b = e.Bounds;
+            using (var z = new SolidBrush(Renk.Zemin)) g.FillRectangle(z, b);
+            bool sec = (e.State & DrawItemState.Selected) != 0;
+            if (sec || e.Index == uzerinde)
+                using (var p = Tema.Yuvarlak(new RectangleF(b.X + 2, b.Y + 2, b.Width - 4, b.Height - 4), Tema.S(10)))
+                using (var br = new SolidBrush(sec ? Renk.Acik(Renk.Mavi, 26) : Renk.Hover)) g.FillPath(br, p);
+            var s = RaporSutun.Bul(b.Width);
+            RectangleF H(int i) => new RectangleF(s[i].X, b.Y, s[i].Width, b.Height);
+            bool eski = k.Durum == "eski", kontrol = k.Durum == "kontrol";
+            var ana = eski ? Renk.Yazi3 : Renk.Yazi;
+
+            Tema.YaziCiz(g, k.Ad != "" ? k.Ad : "Okunamayan dosya", Tema.YaziKalin(10f), ana, new RectangleF(s[0].X, b.Y + Tema.S(5), s[0].Width, Tema.S(20)));
+            var alt = kontrol ? "Kontrol bekliyor · " + k.Neden : eski ? "Eski rapor (daha yenisi var)" : "Eklendi " + RaporIstemci.KisaZaman(k.Eklendi);
+            Tema.YaziCiz(g, alt, Tema.Yazi(8.5f), kontrol ? Renk.Turuncu : Renk.Yazi3, new RectangleF(s[0].X, b.Y + Tema.S(24), s[0].Width, Tema.S(17)));
+
+            // Tür: küçük renkli hap
+            var tur = k.Tur != "" ? k.Tur : "?";
+            var renk = kontrol ? Renk.Turuncu : eski ? Renk.Yazi3 : k.Tur == "RAM" ? Renk.MaviKoyu : Renk.YesilKoyu;
+            var f = Tema.YaziKalin(8.5f);
+            float tw = Tema.Olc(g, tur, f) + Tema.S(16);
+            var hap = new RectangleF(s[1].X, b.Y + (b.Height - Tema.S(22)) / 2f, tw, Tema.S(22));
+            using (var p = Tema.Yuvarlak(hap, Tema.S(11))) using (var br = new SolidBrush(Renk.Acik(renk, 30))) g.FillPath(br, p);
+            Tema.YaziCiz(g, tur, f, renk, hap, StringAlignment.Center);
+            if (k.Alt != "") Tema.YaziCiz(g, k.Alt, Tema.Yazi(8f), Renk.Yazi3, new RectangleF(hap.Right + Tema.S(6), b.Y, s[1].Right - hap.Right - Tema.S(6), b.Height));
+
+            Tema.YaziCiz(g, k.Tarih != "" ? RaporIstemci.Tarih(k.Tarih) : "—", Tema.Yazi(9.5f), ana, H(2));
+
+            // Bitiş: dolmuşsa kırmızı, 30 gün içindeyse turuncu
+            int gun = k.GunKaldi;
+            string bit = k.Surekli ? "Süresiz" : k.Bitis != "" ? RaporIstemci.Tarih(k.Bitis) : "—";
+            var bitRenk = eski || k.Surekli ? Renk.Yazi3 : gun < 0 ? Renk.HataKoyu : gun <= 30 ? Renk.Turuncu : ana;
+            bool vurgu = !eski && !k.Surekli && gun <= 30;
+            if (vurgu)
+            {
+                Tema.YaziCiz(g, bit, Tema.YaziKalin(9.5f), bitRenk, new RectangleF(s[3].X, b.Y + Tema.S(5), s[3].Width, Tema.S(20)));
+                Tema.YaziCiz(g, gun < 0 ? -gun + " gün önce doldu" : gun == 0 ? "bugün doluyor" : gun + " gün kaldı", Tema.Yazi(8.5f), bitRenk, new RectangleF(s[3].X, b.Y + Tema.S(24), s[3].Width, Tema.S(17)));
+            }
+            else Tema.YaziCiz(g, bit, Tema.Yazi(9.5f), bitRenk, H(3));
+
+            // Rapor no yalnız RAM'de önemli (ÇÖZGER'de gösterilmez)
+            Tema.YaziCiz(g, k.Tur == "RAM" && k.No != "" ? k.No : "—", Tema.Yazi(9.5f), k.Tur == "RAM" ? ana : Renk.Yazi3, H(4));
+            Tema.YaziCiz(g, k.Tc != "" ? k.Tc : "—", Tema.Yazi(9.5f), ana, H(5));
+        }
+    }
+
+    /// <summary>Küçük seçim hapı (Tümü / ÇÖZGER / RAM / ...).</summary>
+    class Hap : Control
+    {
+        public bool Secili; bool uzerinde;
+        public Hap(string metin)
+        {
+            Text = metin;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent; Cursor = Cursors.Hand; Height = Tema.S(30); Boyutla();
+        }
+        public void Boyutla() { using (var g = CreateGraphics()) Width = (int)Tema.Olc(g, Text, Tema.YaziKalin(9f)) + Tema.S(26); }
+        protected override void OnMouseEnter(EventArgs e) { uzerinde = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { uzerinde = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Tema.Kaliteli(g);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (var p = Tema.Yuvarlak(r, r.Height / 2))
+            {
+                using (var b = new SolidBrush(Secili ? Renk.Yazi : uzerinde ? Renk.Hover : Renk.Yuzey)) g.FillPath(b, p);
+                if (!Secili) using (var pen = new Pen(Renk.Cizgi)) g.DrawPath(pen, p);
+            }
+            Tema.YaziCiz(g, Text, Tema.YaziKalin(9f), Secili ? Color.White : Renk.Yazi2, new RectangleF(0, 0, Width, Height), StringAlignment.Center);
+        }
+    }
+
+    // ================================================================== Ortak görünüm (panel sayfası ve Raporlar penceresi)
+    class RaporGorunumu : Panel
+    {
+        readonly Func<IRaporKanal> kanalBul;
+        readonly bool panelde;
+        readonly Action ayarlar;
         readonly Action<string, int> kaydet;
-        Pc host; RDurum d; string sonImza = "";
+        IRaporKanal kanal; RDurum d; string sonImza = "", sonHata = "";
         readonly KartPanel kart;
-        readonly Label baslik, alt, ozet;
+        readonly Label baslik, alt, ozet, bilgi;
         readonly InceCubuk cubuk;
         readonly Buton klasorBtn, ayarBtn;
         readonly Giris ara;
-        readonly SatirListesi liste = new SatirListesi();
-        readonly Timer zaman = new Timer { Interval = 15000 };
+        readonly List<Hap> haplar = new List<Hap>();
+        readonly Hap hapKontrol; bool kontrolGorunur; // görünürlük kendi bayrağıyla (Visible, pencere gizliyken false döner)
+        readonly TabloBaslik tbas;
+        readonly RaporTablosu tablo;
+        readonly System.Windows.Forms.Timer zaman = new System.Windows.Forms.Timer { Interval = 15000 }, bilgiZaman = new System.Windows.Forms.Timer { Interval = 4000 };
+        string filtre = "tumu";
         bool aliniyor, klasorVar;
         static readonly CultureInfo Tr = new CultureInfo("tr-TR");
 
-        public RaporlarForm(List<Pc> pcler, YonetimAyar ayarlar, Action<string, int> kaydet) : base("Raporlar", 760, 620)
+        /// <summary>Kurulmamış/kapalı durumda gösterilecek açıklama (panelde rapor bilgisayarının adı).</summary>
+        public Func<(string baslik, string alt, bool kur)> KanalYokMetni;
+
+        public RaporGorunumu(Func<IRaporKanal> kanalBul, bool panelde, Action ayarlar, Action<string, int> kaydet)
         {
-            SabitBoyut = true; this.pcler = pcler; this.ayarlar = ayarlar; this.kaydet = kaydet;
-            int g = Icerik.Width;
-            kart = new KartPanel { Location = new Point(0, 0), Size = new Size(g, Tema.S(96)), Dolgu = Renk.Yuzey, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            baslik = Yazi.Etiket("Rapor arşivi", 11.5f, true, Renk.Yazi, false); baslik.AutoEllipsis = true;
-            alt = Yazi.Etiket("Durum alınıyor…", 9.25f, false, Renk.Yazi2, false); alt.AutoEllipsis = true;
+            this.kanalBul = kanalBul; this.panelde = panelde; this.ayarlar = ayarlar; this.kaydet = kaydet;
+            BackColor = Renk.Zemin;
+            kart = new KartPanel { Dolgu = Renk.Yuzey };
+            baslik = Yazi.Etiket("Raporlar", 11.5f, true, Renk.Yazi, false); baslik.AutoEllipsis = true;
+            alt = Yazi.Etiket("Bağlanıyor…", 9.25f, false, Renk.Yazi2, false); alt.AutoEllipsis = true;
             cubuk = new InceCubuk { Visible = false };
-            klasorBtn = new Buton("Klasörü aç", Ik.KlasorAc, ButonTuru.Ikincil) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            ayarBtn = new Buton("", Ik.Ayar, ButonTuru.Sade) { Size = Tema.S(36, 36), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            klasorBtn = new Buton("Klasörü aç", Ik.KlasorAc, ButonTuru.Ikincil);
+            ayarBtn = new Buton("", Ik.Ayar, ButonTuru.Sade) { Size = Tema.S(36, 36) };
             new ToolTip().SetToolTip(ayarBtn, "Rapor arşivi ayarları");
             kart.Controls.AddRange(new Control[] { klasorBtn, ayarBtn, baslik, alt, cubuk });
-            kart.Resize += (s, e) => KartDiz();
             klasorBtn.Click += (s, e) => KlasoruAc();
-            ayarBtn.Click += (s, e) => Ayarlar();
+            ayarBtn.Click += (s, e) => ayarlar?.Invoke();
+            if (!panelde) ayarBtn.Visible = false;
 
-            ara = new Giris { Ipucu = "Öğrenci ara (ad ya da TC)", Location = new Point(0, Tema.S(110)), Size = new Size(Tema.S(300), Tema.S(40)) };
-            ara.TextChanged += (s, e) => Ciz();
+            ara = new Giris { Ipucu = "Ara: ad, TC ya da rapor no" };
+            ara.TextChanged += (s, e) => Listele();
+            ara.Kutu.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Down && tablo.Items.Count > 0) { tablo.Focus(); if (tablo.SelectedIndex < 0) tablo.SelectedIndex = 0; e.Handled = true; }
+                if (e.KeyCode == Keys.Enter && tablo.Items.Count > 0) { e.SuppressKeyPress = true; Ac((RKayit)tablo.Items[Math.Max(0, tablo.SelectedIndex)]); }
+            };
+            foreach (var (kod, ad) in new[] { ("tumu", "Tümü"), ("cozger", "ÇÖZGER"), ("ram", "RAM"), ("sure", "Süresi yaklaşan"), ("eski", "Eskiler") })
+            {
+                var h = new Hap(ad) { Tag = kod, Secili = kod == filtre };
+                h.Click += (s, e) => { filtre = (string)((Hap)s).Tag; foreach (var x in haplar) { x.Secili = x == s; x.Invalidate(); } Listele(); };
+                haplar.Add(h);
+            }
+            hapKontrol = new Hap("Kontrol bekleyen") { Tag = "kontrol" };
+            hapKontrol.Click += (s, e) => { filtre = "kontrol"; foreach (var x in haplar) { x.Secili = x == hapKontrol; x.Invalidate(); } Listele(); };
+            haplar.Add(hapKontrol);
             ozet = Yazi.Etiket("", 9f, false, Renk.Yazi3, false); ozet.TextAlign = ContentAlignment.MiddleRight; ozet.AutoEllipsis = true;
-            ozet.SetBounds(Tema.S(310), Tema.S(110), g - Tema.S(310), Tema.S(40)); ozet.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            tbas = new TabloBaslik();
+            tablo = new RaporTablosu();
+            tablo.DoubleClick += (s, e) => { var k = tablo.Secili; if (k != null) Ac(k); };
+            tablo.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && tablo.Secili != null) Ac(tablo.Secili); };
+            tablo.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right && tablo.Secili != null) Menu(tablo.Secili); };
+            bilgi = Yazi.Etiket("", 9f, false, Renk.Yazi3, false); bilgi.AutoEllipsis = true;
+            bilgiZaman.Tick += (s, e) => { bilgiZaman.Stop(); bilgi.ForeColor = Renk.Yazi3; bilgi.Text = AltBilgi(); };
 
-            liste.Kutu.SetBounds(0, Tema.S(162), g, Icerik.Height - Tema.S(162));
-            liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            Icerik.Controls.AddRange(new Control[] { kart, ara, ozet, liste.Kutu });
-            KartDiz();
+            Controls.Add(kart); Controls.Add(ara); foreach (var h in haplar) Controls.Add(h); Controls.Add(ozet); Controls.Add(tbas);
+            Controls.Add(InceKaydirma.Sar(tablo)); Controls.Add(bilgi);
+            Resize += (s, e) => Diz();
             zaman.Tick += (s, e) => Al();
-            Shown += (s, e) => { Al(); zaman.Start(); };
-            FormClosed += (s, e) => zaman.Dispose();
+            HandleCreated += (s, e) => { Diz(); Al(); zaman.Start(); };
         }
 
-        void KartDiz()
+        protected override void Dispose(bool disposing) { if (disposing) { zaman.Dispose(); bilgiZaman.Dispose(); } base.Dispose(disposing); }
+
+        void Diz()
         {
-            int w = kart.Width;
-            ayarBtn.Location = new Point(w - ayarBtn.Width - Tema.S(14), Tema.S(14));
-            // Görünürlük değiştirmek yerine dışarı alınır (Mono/WinForms'ta gizli açılan düğme bazen geri gelmiyor)
-            klasorBtn.Location = klasorVar ? new Point(ayarBtn.Left - klasorBtn.Width - Tema.S(6), Tema.S(14)) : new Point(-Tema.S(400), 0);
-            int sag = (klasorVar ? klasorBtn.Left : ayarBtn.Left) - Tema.S(12);
-            baslik.SetBounds(Tema.S(20), Tema.S(18), sag - Tema.S(20), Tema.S(26));
-            alt.SetBounds(Tema.S(20), Tema.S(46), sag - Tema.S(20), Tema.S(22));
-            cubuk.SetBounds(Tema.S(20), Tema.S(76), w - Tema.S(40), Tema.S(4));
+            int w = Width, y = 0;
+            kart.SetBounds(0, y, w, Tema.S(92)); y += Tema.S(108);
+            ayarBtn.Location = new Point(kart.Width - ayarBtn.Width - Tema.S(14), Tema.S(14));
+            int sagUc = panelde ? ayarBtn.Left : kart.Width - Tema.S(8);
+            klasorBtn.Location = klasorVar ? new Point(sagUc - klasorBtn.Width - Tema.S(6), Tema.S(14)) : new Point(-Tema.S(400), 0);
+            int sag = (klasorVar ? klasorBtn.Left : sagUc) - Tema.S(12);
+            baslik.SetBounds(Tema.S(20), Tema.S(16), sag - Tema.S(20), Tema.S(26));
+            alt.SetBounds(Tema.S(20), Tema.S(44), sag - Tema.S(20), Tema.S(22));
+            cubuk.SetBounds(Tema.S(20), Tema.S(74), kart.Width - Tema.S(40), Tema.S(4));
+
+            ara.SetBounds(0, y, Math.Min(Tema.S(420), w / 2), Tema.S(42));
+            ozet.SetBounds(ara.Right + Tema.S(12), y, w - ara.Right - Tema.S(12), Tema.S(42)); y += Tema.S(54);
+            int x = 0;
+            foreach (var h in haplar)
+            {
+                if (h == hapKontrol && !kontrolGorunur) { h.Location = new Point(-Tema.S(600), y); continue; }
+                h.Location = new Point(x, y); x += h.Width + Tema.S(6);
+            }
+            y += Tema.S(42);
+            tbas.SetBounds(0, y, w, Tema.S(30)); y += Tema.S(32);
+            var kutu = tablo.Parent;
+            kutu.SetBounds(0, y, w, Math.Max(Tema.S(60), Height - y - Tema.S(30)));
+            bilgi.SetBounds(Tema.S(4), Height - Tema.S(26), w - Tema.S(8), Tema.S(24));
         }
 
         void Ui(Action a) { try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); } catch { } }
 
-        void Al()
+        public void Al()
         {
             if (aliniyor) return; aliniyor = true;
-            host = RaporIstemci.Bul(pcler);
-            var h = host;
+            kanal = kanalBul();
+            var k = kanal;
             Task.Run(() =>
             {
                 RDurum yeni = null; string hata = "";
-                try { if (h != null) yeni = RaporIstemci.Durum(h); }
+                try { if (k != null) yeni = RaporIstemci.Durum(k); }
                 catch (Exception ex) { hata = ex.Message; }
                 Ui(() =>
                 {
                     aliniyor = false;
-                    d = yeni;
-                    UstCiz(hata);
+                    d = yeni; sonHata = hata;
+                    UstCiz();
                     zaman.Interval = d != null && d.Asama != "" ? 2000 : 15000;
                     var imza = d?.Imza ?? "yok" + hata;
-                    if (imza != sonImza) { sonImza = imza; Ciz(); }
+                    if (imza != sonImza) { sonImza = imza; Listele(); }
                 });
             });
         }
 
-        void UstCiz(string hata)
+        public void Yenile() { sonImza = ""; Al(); }
+
+        void UstCiz()
         {
-            cubuk.Visible = false;
-            klasorVar = d != null;
-            ayarBtn.Text = ""; ayarBtn.Size = Tema.S(36, 36);
-            if (host == null)
+            cubuk.Visible = false; baslik.ForeColor = Renk.Yazi;
+            klasorVar = panelde && d != null;
+            if (kanal == null)
             {
-                bool kurulu = ayarlar.RaporPc != "";
-                baslik.Text = kurulu ? "Rapor bilgisayarı kapalı" : "Rapor arşivi kurulmadı";
-                alt.Text = kurulu ? ayarlar.RaporPc + " açıldığında raporlar burada görünür. Bu arada gruba atılanlar kaybolmaz, açılınca alınır."
-                                  : "Telegram grubuna atılan raporları kendiliğinden klasörler.";
-                if (!kurulu) { ayarBtn.Text = "Kur"; ayarBtn.Ikon = Ik.Ekle; ayarBtn.Tur = ButonTuru.Birincil; ayarBtn.BoyutAyarla(); }
-                baslik.ForeColor = Renk.Yazi; KartDiz(); return;
+                var (b, a, kur) = KanalYokMetni?.Invoke() ?? ("Rapor bilgisayarına ulaşılamadı", "", false);
+                baslik.Text = b; alt.Text = a;
+                if (kur) { ayarBtn.Text = "Kur"; ayarBtn.Ikon = Ik.Ekle; ayarBtn.Tur = ButonTuru.Birincil; ayarBtn.BoyutAyarla(); }
+                Diz(); return;
             }
-            ayarBtn.Ikon = Ik.Ayar; ayarBtn.Tur = ButonTuru.Sade;
-            if (d == null) { baslik.Text = "Rapor bilgisayarına ulaşılamadı"; alt.Text = hata; KartDiz(); return; }
+            ayarBtn.Text = ""; ayarBtn.Ikon = Ik.Ayar; ayarBtn.Tur = ButonTuru.Sade; ayarBtn.Size = Tema.S(36, 36);
+            if (d == null) { baslik.Text = "Rapor bilgisayarına ulaşılamadı"; alt.Text = sonHata; Diz(); return; }
             int arsiv = d.Kayitlar.Count(k => k.Durum == "guncel" || k.Durum == "eski");
             if (d.Asama != "")
             {
@@ -322,196 +574,220 @@ namespace Sem.Yonetici
                 cubuk.Oran = d.Toplam > 0 ? (float)d.Ilerleme / d.Toplam : -1; cubuk.Visible = true; cubuk.Invalidate();
             }
             else if (d.Hata != "") { baslik.Text = "⚠  Bağlantı sorunu"; baslik.ForeColor = Renk.HataKoyu; alt.Text = d.Hata; }
-            else if (!d.Acik) { baslik.Text = "Rapor arşivi kapalı"; baslik.ForeColor = Renk.Yazi; alt.Text = "Ayarlardan Telegram'a giriş yapıp grup seçin."; }
+            else if (!d.Acik) { baslik.Text = "Rapor arşivi kapalı"; alt.Text = panelde ? "Ayarlardan Telegram'a giriş yapıp grup seçin." : "Yönetim panelinden açılabilir."; }
             else if (d.Bagli)
             {
                 baslik.Text = "●  Telegram'a bağlı · " + d.Grup; baslik.ForeColor = Renk.YesilKoyu;
-                alt.Text = (d.SonKontrol != "" ? "Son kontrol " + RaporIstemci.KisaZaman(d.SonKontrol) + " · " : "") + arsiv + " rapor arşivde · " +
-                           (d.PaylasimDurum.StartsWith("hata") ? "ağ paylaşımı kurulamadı" : d.Paylasim);
+                alt.Text = (d.SonKontrol != "" ? "Son kontrol " + RaporIstemci.KisaZaman(d.SonKontrol) + " · " : "") + arsiv + " rapor arşivde" +
+                           (panelde ? " · " + (d.PaylasimDurum.StartsWith("hata") ? "ağ paylaşımı kurulamadı" : d.Paylasim) : "");
             }
-            else { baslik.Text = "Telegram'a bağlanıyor…"; baslik.ForeColor = Renk.Yazi; alt.Text = d.Grup; }
-            KartDiz();
+            else { baslik.Text = "Telegram'a bağlanıyor…"; alt.Text = d.Grup; }
+            Diz();
         }
 
         // ------------------------------------------------------------------ Liste
-        void Ciz()
+        void Listele()
         {
-            liste.Temizle();
-            int g = liste.Genislik;
+            var secili = tablo.Secili?.Id;
+            tablo.BeginUpdate();
+            tablo.Items.Clear();
             if (d == null)
             {
-                if (host == null && ayarlar.RaporPc == "")
-                    liste.Ekle(new BosPanel(Ik.Belge, "ÇÖZGER ve RAM raporları tek yerde", "Gruba atılan raporlar türüne göre ayrılır, ad soyadla klasörlenir, süresi dolmadan hatırlatılır.") { Width = g }, 260);
-                liste.Bitir(); ozet.Text = ""; return;
+                tablo.BosBaslik = kanal == null && panelde ? "ÇÖZGER ve RAM raporları tek yerde" : "Raporlar alınamadı";
+                tablo.BosAlt = kanal == null && panelde ? "Gruba atılan raporlar türüne göre ayrılır, aranır, süresi dolmadan hatırlatılır." : sonHata;
+                tablo.EndUpdate(); ozet.Text = ""; bilgi.Text = ""; tablo.Invalidate(); return;
             }
-            var arsiv = d.Kayitlar.Where(k => k.Durum == "guncel" || k.Durum == "eski").ToList();
-            var guncel = arsiv.Where(k => k.Durum == "guncel").ToList();
-            int ogrenci = arsiv.Select(k => k.Tc != "" ? k.Tc : RaporIstemci.Katla(k.Ad)).Distinct().Count();
-            ozet.Text = ogrenci + " öğrenci · " + guncel.Count(k => k.Tur == "ÇÖZGER") + " ÇÖZGER · " + guncel.Count(k => k.Tur == "RAM") + " RAM";
+            int kontrolSay = d.Kayitlar.Count(k => k.Durum == "kontrol");
+            bool kontrolGoster = d.Yonetir && kontrolSay > 0;
+            if (kontrolGorunur != kontrolGoster || (kontrolGoster && hapKontrol.Text != "Kontrol bekleyen · " + kontrolSay))
+            {
+                hapKontrol.Text = "Kontrol bekleyen · " + kontrolSay; hapKontrol.Boyutla(); kontrolGorunur = kontrolGoster;
+                if (!kontrolGoster && filtre == "kontrol") { filtre = "tumu"; foreach (var x in haplar) x.Secili = (string)x.Tag == "tumu"; }
+                Diz();
+            }
 
             var q = RaporIstemci.Katla(ara.Text.Trim());
-            if (q != "") { Arama(arsiv.Concat(d.Kayitlar.Where(k => k.Durum == "kontrol")).ToList(), q); liste.Bitir(); return; }
+            IEnumerable<RKayit> l = d.Kayitlar;
+            // Arama her şeyde (eskiler dahil); aramasız görünümde eskiler yalnız "Eskiler"de
+            if (q != "") l = l.Where(k => RaporIstemci.Katla(k.Ad).Contains(q) || (k.Tc != "" && k.Tc.StartsWith(q)) || (k.No != "" && RaporIstemci.Katla(k.No).Contains(q)));
+            switch (filtre)
+            {
+                case "cozger": l = l.Where(k => k.Tur == "ÇÖZGER" && (q != "" || k.Durum != "eski")); break;
+                case "ram": l = l.Where(k => k.Tur == "RAM" && (q != "" || k.Durum != "eski")); break;
+                case "sure": l = l.Where(k => k.Durum == "guncel" && k.GunKaldi <= 30).OrderBy(k => k.GunKaldi); break;
+                case "eski": l = l.Where(k => k.Durum == "eski"); break;
+                case "kontrol": l = l.Where(k => k.Durum == "kontrol"); break;
+                default: l = l.Where(k => q != "" || k.Durum != "eski"); break;
+            }
+            if (filtre != "sure") l = l.OrderBy(k => k.Durum == "kontrol" && d.Yonetir ? 0 : 1).ThenByDescending(k => k.Eklendi);
+            var liste = l.ToList();
+            foreach (var k in liste) tablo.Items.Add(k);
+            tablo.BosBaslik = q != "" ? "Bulunamadı" : filtre == "sure" ? "Süresi yaklaşan rapor yok" : d.GecmisBitti ? "Henüz rapor yok" : "Eski raporlar hazırlanıyor";
+            tablo.BosAlt = q != "" ? "Bu ada, TC'ye ya da rapor numarasına ait rapor yok." : filtre == "sure" ? "30 gün içinde süresi dolacak rapor olunca burada görünür." : d.GecmisBitti ? "Gruba atılan ÇÖZGER ve RAM raporları burada görünür." : "Gruptaki eski mesajlar taranıyor; bulunan raporlar birazdan burada.";
+            if (secili != null) for (int i = 0; i < tablo.Items.Count; i++) if (((RKayit)tablo.Items[i]).Id == secili) { tablo.SelectedIndex = i; break; }
+            tablo.EndUpdate(); tablo.Invalidate();
 
-            var kontrol = d.Kayitlar.Where(k => k.Durum == "kontrol").OrderBy(k => k.Eklendi).ToList();
-            if (kontrol.Count > 0)
-            {
-                liste.Baslik("Kontrol bekliyor · " + kontrol.Count);
-                foreach (var k in kontrol)
-                {
-                    var s = Satir(k.Ad != "" ? k.Ad : "Okunamayan dosya", (k.Tur != "" ? k.TurTam + " · " : "") + Ilk(k.Neden), "Kontrol et", (k.Gonderen != "" ? k.Gonderen + " · " : "") + RaporIstemci.KisaZaman(k.Eklendi));
-                    s.Ikon = Ik.Goz; s.Nokta = Renk.Turuncu; s.SagRenk = Renk.Turuncu;
-                    s.Click += (o, e) => KontrolEt(k);
-                }
-            }
-            var gecen = guncel.Where(k => k.GunKaldi < 0).OrderBy(k => k.Bitis).ToList();
-            var yaklasan = guncel.Where(k => k.GunKaldi >= 0 && k.GunKaldi <= 30).OrderBy(k => k.Bitis).ToList();
-            if (gecen.Count > 0)
-            {
-                liste.Baslik("Süresi dolmuş · " + gecen.Count);
-                foreach (var k in gecen)
-                {
-                    var s = Satir(k.Ad, k.TurTam, -k.GunKaldi + " gün önce doldu", RaporIstemci.Tarih(k.Bitis));
-                    s.Ikon = Ik.Takvim; s.Nokta = Renk.Hata; s.SagRenk = Renk.HataKoyu; Menu(s, k);
-                }
-            }
-            if (yaklasan.Count > 0)
-            {
-                liste.Baslik("30 gün içinde dolacak · " + yaklasan.Count);
-                foreach (var k in yaklasan)
-                {
-                    var s = Satir(k.Ad, k.TurTam, k.GunKaldi == 0 ? "bugün doluyor" : k.GunKaldi + " gün kaldı", RaporIstemci.Tarih(k.Bitis));
-                    s.Ikon = Ik.Takvim; s.Nokta = Renk.Turuncu; s.SagRenk = Renk.Turuncu; Menu(s, k);
-                }
-            }
-            var son = arsiv.OrderByDescending(k => k.Eklendi).Take(12).ToList();
-            if (son.Count > 0)
-            {
-                liste.Baslik("Son eklenenler");
-                foreach (var k in son)
-                {
-                    var s = Satir(k.Ad, k.TurTam + (k.Durum == "eski" ? " · Eski klasöründe (daha yenisi var)" : k.Surekli ? " · süresiz" : k.Bitis != "" ? " · bitiş " + RaporIstemci.Tarih(k.Bitis) : ""), RaporIstemci.KisaZaman(k.Eklendi));
-                    s.Ikon = Ik.Belge; s.Nokta = k.Tur == "RAM" ? Renk.Mavi : Renk.YesilKoyu; Menu(s, k);
-                }
-            }
-            else if (kontrol.Count == 0)
-                liste.Ekle(new BosPanel(Ik.Belge, d.GecmisBitti ? "Henüz rapor yok" : "Eski raporlar hazırlanıyor", d.GecmisBitti ? "Gruba atılan ÇÖZGER ve RAM raporları burada görünür." : "Gruptaki eski mesajlar taranıyor; bulunan raporlar birazdan burada.") { Width = g }, 240);
-
-            if (d.Olaylar.Count > 0)
-            {
-                liste.Baslik("Son işlemler");
-                foreach (var o in Enumerable.Reverse(d.Olaylar).Take(8))
-                    liste.Ikili(o[2], RaporIstemci.KisaZaman(o[0]), o[1] == "2" ? Renk.HataKoyu : Renk.Yazi2);
-            }
-            liste.Bitir();
+            var guncel = d.Kayitlar.Where(k => k.Durum == "guncel").ToList();
+            int ogrenci = guncel.Select(k => k.Tc != "" ? k.Tc : RaporIstemci.Katla(k.Ad)).Distinct().Count();
+            ozet.Text = ogrenci + " öğrenci · " + guncel.Count(k => k.Tur == "ÇÖZGER") + " ÇÖZGER · " + guncel.Count(k => k.Tur == "RAM") + " RAM";
+            if (!bilgiZaman.Enabled) bilgi.Text = AltBilgi(liste.Count);
         }
 
-        static string Ilk(string s) => s == "" ? "" : char.ToUpper(s[0], Tr) + s.Substring(1);
-
-        void Arama(List<RKayit> l, string q)
+        string AltBilgi(int gosterilen = -1)
         {
-            var uyan = l.Where(k => RaporIstemci.Katla(k.Ad).Contains(q) || (k.Tc != "" && k.Tc.StartsWith(q))).ToList();
-            if (uyan.Count == 0) { liste.Ekle(new BosPanel(Ik.Ara, "Bulunamadı", "Bu ada ya da TC'ye ait rapor yok.") { Width = liste.Genislik }, 220); return; }
-            foreach (var ogr in uyan.GroupBy(k => k.Tc != "" ? k.Tc : RaporIstemci.Katla(k.Ad)).OrderBy(x => x.First().Ad, StringComparer.Create(Tr, true)))
+            if (d == null) return "";
+            if (gosterilen < 0) gosterilen = tablo.Items.Count;
+            var guncel = d.Kayitlar.Where(k => k.Durum == "guncel").ToList();
+            int gecen = guncel.Count(k => k.GunKaldi < 0), yak = guncel.Count(k => k.GunKaldi >= 0 && k.GunKaldi <= 30);
+            return gosterilen + " rapor gösteriliyor" + (gecen > 0 ? " · " + gecen + " raporun süresi doldu" : "") + (yak > 0 ? " · " + yak + " rapor 30 gün içinde doluyor" : "") +
+                   " · Açmak için çift tıklayın, diğer işler için sağ tıklayın.";
+        }
+
+        void Bilgi(string s, bool hata = false)
+        {
+            bilgi.ForeColor = hata ? Renk.HataKoyu : Renk.YesilKoyu; bilgi.Text = s;
+            bilgiZaman.Stop(); bilgiZaman.Start();
+        }
+
+        void Menu(RKayit k)
+        {
+            var m = new AcilirMenu();
+            if (k.Durum == "kontrol") { if (d.Yonetir) m.Ekle("Kontrol et…", Ik.Goz, () => KontrolEt(k)); m.Ekle("Dosyayı aç", Ik.Ac, () => Ac(k, true)); }
+            else
             {
-                liste.Baslik(ogr.First().Ad + (ogr.First().Tc != "" ? " · " + ogr.First().Tc : ""));
-                foreach (var k in ogr.OrderBy(k => k.Durum == "kontrol" ? 0 : k.Durum == "guncel" ? 1 : 2).ThenByDescending(k => k.Tarih))
-                {
-                    var durum = k.Durum == "kontrol" ? "kontrol bekliyor" : k.Durum == "eski" ? "eski" : k.Surekli ? "süresiz" : k.Bitis == "" ? "" : k.GunKaldi < 0 ? "süresi doldu" : "bitiş " + RaporIstemci.Tarih(k.Bitis);
-                    var s = Satir(k.TurTam, "Rapor tarihi " + (k.Tarih != "" ? RaporIstemci.Tarih(k.Tarih) : "bilinmiyor") + (k.Dosya != "" && k.Durum != "kontrol" ? " · " + k.Dosya : ""), durum);
-                    s.Ikon = k.Durum == "kontrol" ? Ik.Goz : Ik.Belge;
-                    s.Nokta = k.Durum == "kontrol" ? Renk.Turuncu : k.Durum == "eski" ? Renk.Yazi3 : k.GunKaldi < 0 ? Renk.Hata : k.Tur == "RAM" ? Renk.Mavi : Renk.YesilKoyu;
-                    if (k.Durum == "kontrol") s.Click += (o, e) => KontrolEt(k); else Menu(s, k);
-                }
+                m.Ekle("Aç", Ik.Ac, () => Ac(k)).Ekle("Masaüstüne kaydet", Ik.Indir, () => Kaydet(k));
+                if (k.Tc != "") m.Ekle("TC'yi kopyala", Ik.Kopyala, () => Kopyala(k.Tc, "TC kopyalandı: " + k.Tc));
+                if (k.Tur == "RAM" && k.No != "") m.Ekle("Rapor no'yu kopyala", Ik.Kopyala, () => Kopyala(k.No, "Rapor no kopyalandı: " + k.No));
+                if (d.Yonetir) m.Ayrac().Ekle("Düzelt…", Ik.Duzenle, () => KontrolEt(k)).Ekle("Arşivden kaldır", Ik.Sil, () => Kaldir(k), true);
             }
+            m.ImlecteGoster(FindForm());
         }
 
-        RaporSatiri Satir(string baslik, string altYazi, string sag, string sag2 = "")
-        {
-            var s = new RaporSatiri(baslik, altYazi, sag) { Sag2 = sag2, Width = liste.Genislik, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            liste.Ekle(s, 54);
-            return s;
-        }
+        void Kopyala(string s, string mesaj) { try { Clipboard.SetText(s); Bilgi(mesaj); } catch (Exception ex) { Bilgi("Kopyalanamadı: " + ex.Message, true); } }
 
-        void Menu(RaporSatiri s, RKayit k)
+        void Ac(RKayit k, bool dosya = false)
         {
-            s.MouseUp += (o, e) =>
-            {
-                if (e.Button == MouseButtons.Left && ModifierKeys == Keys.None && e.Clicks == 1) { }
-                new AcilirMenu().Ekle("Aç", Ik.Ac, () => DosyaAc(k))
-                    .Ekle("Düzelt…", Ik.Duzenle, () => KontrolEt(k))
-                    .Ayrac().Ekle("Arşivden kaldır", Ik.Sil, () => Kaldir(k), true).ImlecteGoster(this);
-            };
-            s.DoubleClick += (o, e) => DosyaAc(k);
-        }
-
-        void DosyaAc(RKayit k)
-        {
-            var h = host; if (h == null) return;
+            if (k.Durum == "kontrol" && !dosya) { if (d != null && d.Yonetir) KontrolEt(k); else Ac(k, true); return; }
+            var kn = kanal; if (kn == null) return;
+            Bilgi("Açılıyor: " + k.Ad + "…");
             Task.Run(() =>
             {
-                try { RaporIstemci.Ac(h, k); }
-                catch (Exception ex) { Ui(() => MK.Bilgi(Sahip, "Açılamadı", ex.Message, true)); }
+                try { RaporIstemci.Ac(kn, k); Ui(() => Bilgi("Açıldı: " + k.Ad + " · " + k.Tur)); }
+                catch (Exception ex) { Ui(() => Bilgi("Açılamadı: " + ex.Message, true)); }
+            });
+        }
+
+        void Kaydet(RKayit k)
+        {
+            var kn = kanal; if (kn == null) return;
+            Task.Run(() =>
+            {
+                try { var ad = RaporIstemci.MasaustuneKaydet(kn, k); Ui(() => Bilgi("Masaüstüne kaydedildi: " + ad)); }
+                catch (Exception ex) { Ui(() => Bilgi("Kaydedilemedi: " + ex.Message, true)); }
             });
         }
 
         void KontrolEt(RKayit k)
         {
-            if (host == null) return;
-            var adlar = d?.Kayitlar.Where(x => x.Durum == "guncel" || x.Durum == "eski").Select(x => (x.Ad, x.Tc)).Distinct().ToList() ?? new List<(string, string)>();
-            using (var f = new RaporKontrolForm(host, k, adlar))
-                if (f.ShowDialog(Sahip) == DialogResult.OK)
+            if (kanal == null || d == null || !d.Yonetir) return;
+            var adlar = d.Kayitlar.Where(x => x.Durum == "guncel" || x.Durum == "eski").Select(x => (x.Ad, x.Tc)).Distinct().ToList();
+            using (var f = new RaporKontrolForm(kanal, k, adlar))
+                if (f.ShowDialog(FindForm()) == DialogResult.OK)
                 {
-                    kaydet?.Invoke(f.Sonuc, 1);
-                    sonImza = ""; Al();
+                    kaydet?.Invoke(f.Sonuc, 1); Bilgi(f.Sonuc.Replace("Raporlar: ", ""));
+                    Yenile();
                 }
         }
 
         void Kaldir(RKayit k)
         {
-            if (MK.Sor(Sahip, "Arşivden kaldırılsın mı?", k.Ad + " · " + k.TurTam + " arşivden çıkarılır. (Dosya Sem'in silinenler klasöründe saklanır.)", "Kaldır", true) != true) return;
-            var h = host;
+            if (MK.Sor(FindForm(), "Arşivden kaldırılsın mı?", k.Ad + " · " + k.TurTam + " arşivden çıkarılır. (Dosya Sem'in silinenler klasöründe saklanır.)", "Kaldır", true) != true) return;
+            var kn = kanal;
             Task.Run(() =>
             {
                 try
                 {
-                    var c = Baglanti.Gonder(h.Ip, new Mesaj("RAPOR_KALDIR") { ["id"] = k.Id }, 15000);
+                    var c = kn.Gonder(new Mesaj("RAPOR_KALDIR") { ["id"] = k.Id }, 15000);
                     if (!c.Tamam) throw new Exception(c["aciklama"]);
                     kaydet?.Invoke("Raporlar: " + k.Ad + " · " + k.Tur + " arşivden kaldırıldı", 0);
+                    Ui(() => Bilgi("Arşivden kaldırıldı: " + k.Ad));
                 }
-                catch (Exception ex) { Ui(() => MK.Bilgi(Sahip, "Kaldırılamadı", ex.Message, true)); }
-                Ui(() => { sonImza = ""; Al(); });
+                catch (Exception ex) { Ui(() => Bilgi("Kaldırılamadı: " + ex.Message, true)); }
+                Ui(Yenile);
             });
         }
 
         void KlasoruAc()
         {
-            if (host == null || d == null) return;
-            var yol = host.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? d.Klasor : d.Paylasim;
+            if (!(kanal is PanelKanali pk) || d == null) return;
+            var yol = pk.Host.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? d.Klasor : d.Paylasim;
             try { Process.Start("explorer.exe", "\"" + yol + "\""); }
-            catch (Exception ex) { MK.Bilgi(Sahip, "Klasör açılamadı", yol + "\n" + ex.Message, true); }
+            catch (Exception ex) { MK.Bilgi(FindForm(), "Klasör açılamadı", yol + "\n" + ex.Message, true); }
         }
 
-        void Ayarlar()
+        public RDurum Durum => d;
+        public IRaporKanal Kanal => kanal;
+    }
+
+    // ================================================================== Panel sayfası (Merkez > Raporlar)
+    class RaporlarForm : ModernForm
+    {
+        readonly RaporGorunumu gor;
+        public RaporlarForm(List<Pc> pcler, YonetimAyar ayarlar, Action<string, int> kaydet) : base("Raporlar", 900, 640)
         {
-            using (var f = new RaporKurulumForm(pcler, ayarlar, host, d, kaydet)) f.ShowDialog(Sahip);
-            sonImza = ""; Al();
+            SabitBoyut = true;
+            RaporGorunumu g2 = null;
+            gor = g2 = new RaporGorunumu(() => { var h = RaporIstemci.Bul(pcler); return h != null ? new PanelKanali(h) : null; }, true, () =>
+            {
+                var h = RaporIstemci.Bul(pcler);
+                using (var f = new RaporKurulumForm(pcler, ayarlar, h, g2.Durum, kaydet)) f.ShowDialog(Sahip);
+                g2.Yenile();
+            }, kaydet)
+            {
+                Dock = DockStyle.Fill,
+                KanalYokMetni = () => ayarlar.RaporPc != ""
+                    ? ("Rapor bilgisayarı kapalı", ayarlar.RaporPc + " açıldığında raporlar burada görünür. Bu arada gruba atılanlar kaybolmaz.", false)
+                    : ("Rapor arşivi kurulmadı", "Telegram grubuna atılan raporları kendiliğinden klasörler.", true),
+            };
+            Icerik.Controls.Add(gor);
         }
     }
+
+    // ================================================================== "Sem Raporlar" penceresi (masaüstü kısayolu)
+    /// <summary>İzin verilen bilgisayarlarda: arama, açma, kaydetme; "Yönet" izniyle onay, düzeltme, kaldırma. Yönetim paneline erişim yok.</summary>
+    class RaporPenceresi : ModernForm
+    {
+        public RaporPenceresi(EventWaitHandle goster) : base("Sem Raporlar", 1000, 700)
+        {
+            SabitBoyut = true; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen;
+            var kanal = new PencereKanali();
+            var gor = new RaporGorunumu(() => kanal, false, null, null)
+            {
+                Dock = DockStyle.Fill,
+                KanalYokMetni = () => ("Rapor bilgisayarına ulaşılamadı", "", false),
+            };
+            Icerik.Controls.Add(gor);
+            Shown += (s, e) => gor.Focus();
+            if (goster != null)
+                new Thread(() => { try { while (goster.WaitOne()) BeginInvoke((Action)(() => { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); })); } catch { } }) { IsBackground = true }.Start();
+        }
+    }
+
 
     // ================================================================== Kontrol / düzeltme
     class RaporKontrolForm : ModernForm
     {
-        readonly Pc host; readonly RKayit k;
+        readonly IRaporKanal kanal; readonly RKayit k;
         readonly Buton cozger, ram, kaydetBtn;
-        readonly Giris ad, tc, altTur, tarih, bitis;
+        readonly Giris ad, tc, altTur, no, tarih, bitis;
         readonly Anahtar surekli;
-        readonly Label durum, altEtiket;
+        readonly Label durum, altEtiket, noEtiket;
         string tur;
         public string Sonuc = "";
 
-        public RaporKontrolForm(Pc host, RKayit k, List<(string ad, string tc)> bilinen) : base(k.Durum == "kontrol" ? "Raporu kontrol et" : "Raporu düzelt", 560, 640)
+        public RaporKontrolForm(IRaporKanal kanal, RKayit k, List<(string ad, string tc)> bilinen) : base(k.Durum == "kontrol" ? "Raporu kontrol et" : "Raporu düzelt", 560, 640)
         {
-            this.host = host; this.k = k; tur = k.Tur;
+            this.kanal = kanal; this.k = k; tur = k.Tur;
             int g = Icerik.Width, y = 0;
             if (k.Durum == "kontrol")
             {
@@ -519,7 +795,7 @@ namespace Sem.Yonetici
                 neden.SetBounds(0, y, g, Tema.S(40)); Icerik.Controls.Add(neden); y += Tema.S(44);
             }
             var ac = new Buton("Dosyayı aç", Ik.Ac, ButonTuru.Ikincil) { Location = new Point(0, y) };
-            ac.Click += (s, e) => Task.Run(() => { try { RaporIstemci.Ac(host, k); } catch (Exception ex) { BeginInvoke((Action)(() => durum.Text = "Açılamadı: " + ex.Message)); } });
+            ac.Click += (s, e) => Task.Run(() => { try { RaporIstemci.Ac(kanal, k); } catch (Exception ex) { BeginInvoke((Action)(() => durum.Text = "Açılamadı: " + ex.Message)); } });
             Icerik.Controls.Add(ac); y += Tema.S(52);
 
             Etiket("Tür", ref y);
@@ -536,8 +812,13 @@ namespace Sem.Yonetici
             ad.TextChanged += (s, e) => { var b = bilinen.FirstOrDefault(x => x.ad == ad.Text.Trim() && x.tc != ""); if (b.tc != null && tc.Text.Trim() == "") tc.Text = b.tc; };
             Etiket("TC kimlik no (biliniyorsa)", ref y);
             tc = Kutu(k.Tc, "11 hane", ref y, g / 2);
-            altEtiket = Etiket("RAM rapor türü (ör. Destek Eğitim)", ref y);
-            altTur = Kutu(k.Alt, "Destek Eğitim", ref y, g / 2);
+            // RAM: rapor türü ve rapor kayıt no yan yana
+            altEtiket = Yazi.Etiket("RAM rapor türü", 9f, true, Renk.Yazi2); altEtiket.Location = new Point(0, y);
+            noEtiket = Yazi.Etiket("Rapor kayıt no", 9f, true, Renk.Yazi2); noEtiket.Location = new Point(g / 2 + Tema.S(8), y);
+            Icerik.Controls.AddRange(new Control[] { altEtiket, noEtiket }); y += Tema.S(22);
+            altTur = new Giris { Ipucu = "Destek Eğitim", Text = k.Alt ?? "", Location = new Point(0, y), Width = g / 2 - Tema.S(8) };
+            no = new Giris { Ipucu = "ör. 9117904", Text = k.No ?? "", Location = new Point(g / 2 + Tema.S(8), y), Width = g / 2 - Tema.S(8) };
+            Icerik.Controls.AddRange(new Control[] { altTur, no }); y += Tema.S(52);
             var t1 = Yazi.Etiket("Rapor tarihi", 9f, true, Renk.Yazi2); t1.Location = new Point(0, y);
             var t2 = Yazi.Etiket("Bitiş tarihi", 9f, true, Renk.Yazi2); t2.Location = new Point(g / 2 + Tema.S(8), y);
             Icerik.Controls.AddRange(new Control[] { t1, t2 }); y += Tema.S(22);
@@ -579,7 +860,7 @@ namespace Sem.Yonetici
             tur = t;
             cozger.Tur = t == "ÇÖZGER" ? ButonTuru.Birincil : ButonTuru.Ikincil; cozger.Invalidate();
             ram.Tur = t == "RAM" ? ButonTuru.Birincil : ButonTuru.Ikincil; ram.Invalidate();
-            if (altTur != null) { altTur.Enabled = t == "RAM"; altEtiket.ForeColor = t == "RAM" ? Renk.Yazi2 : Renk.Yazi3; }
+            if (altTur != null) { altTur.Enabled = no.Enabled = t == "RAM"; altEtiket.ForeColor = noEtiket.ForeColor = t == "RAM" ? Renk.Yazi2 : Renk.Yazi3; }
         }
 
         void Gonder(bool yoksay)
@@ -595,14 +876,14 @@ namespace Sem.Yonetici
                 if (t1 == null || t2 == null) { durum.Text = "Tarihi gg.aa.yyyy olarak yazın (ör. 02.06.2026)."; return; }
                 // ÇÖZGER'de bitiş yazılmadıysa: bir yıllık sayılır
                 if (t2 == "" && !surekli.Acik && tur == "ÇÖZGER" && t1 != "") t2 = DateTime.ParseExact(t1, "yyyy-MM-dd", CultureInfo.InvariantCulture).AddYears(1).AddDays(-1).ToString("yyyy-MM-dd");
-                m["islem"] = "kaydet"; m["tur"] = tur; m["ad"] = ad.Text.Trim(); m["tc"] = tc.Text.Trim(); m["alt"] = tur == "RAM" ? altTur.Text.Trim() : "";
+                m["islem"] = "kaydet"; m["tur"] = tur; m["ad"] = ad.Text.Trim(); m["tc"] = tc.Text.Trim(); m["alt"] = tur == "RAM" ? altTur.Text.Trim() : ""; m["no"] = tur == "RAM" ? no.Text.Trim() : k.No ?? "";
                 m["tarih"] = t1; m["bitis"] = surekli.Acik ? "" : t2; m["surekli"] = surekli.Acik ? "1" : "0";
             }
             kaydetBtn.Enabled = false; durum.ForeColor = Renk.Yazi2; durum.Text = "Kaydediliyor…";
             Task.Run(() =>
             {
                 string hata = "";
-                try { var c = Baglanti.Gonder(host.Ip, m, 30000); if (!c.Tamam) hata = c["aciklama"]; }
+                try { var c = kanal.Gonder(m, 30000); if (!c.Tamam) hata = c["aciklama"]; }
                 catch (Exception ex) { hata = ex.Message; }
                 BeginInvoke((Action)(() =>
                 {
@@ -696,7 +977,8 @@ namespace Sem.Yonetici
             }
             Satir("Telegram hesabı: " + (d.Hesap != "" ? d.Hesap : "giriş yapıldı"), "Yeniden giriş yapmak ya da başka hesaba geçmek için", Ik.Kisi, AnahtarAdimi);
             Satir("Grup: " + d.Grup, "Raporların alındığı Telegram grubunu değiştir", Ik.Kisiler, GrupAdimi);
-            Satir("Masaüstü kısayolları", ayarlar.RaporKisayol.Count + " bilgisayarda \"Raporlar\" kısayolu · arşiv ağda salt okunur", Ik.Masaustu, ErisimAdimi);
+            int yon = ayarlar.RaporErisim.Count(x => x.Value == "yonet"), gor = ayarlar.RaporErisim.Count(x => x.Value == "gor");
+            Satir("Kimler açabilsin", (yon + gor == 0 ? "Henüz hiçbir bilgisayar seçilmedi" : (yon > 0 ? yon + " bilgisayar yönetir" : "") + (yon > 0 && gor > 0 ? ", " : "") + (gor > 0 ? gor + " bilgisayar görüntüler" : "")) + " · masaüstünde \"Raporlar\"", Ik.Masaustu, ErisimAdimi);
             Satir("Rapor bilgisayarı: " + host.Baslik, "Arşiv " + d.Klasor + " klasöründe · başka bilgisayara taşı", Ik.Bina, TasimaAdimi);
             Satir("Telegram bağlantısını kaldır", "Arşiv ve klasörler yerinde kalır; yeni raporlar alınmaz", Ik.Kapat, Kaldir, Renk.Hata);
         }
@@ -846,33 +1128,46 @@ namespace Sem.Yonetici
             });
         }
 
-        // ------------------------------------------------------------------ 5. Erişim (masaüstü kısayolları)
+        // ------------------------------------------------------------------ 5. Erişim (Sem Raporlar penceresi)
         void ErisimAdimi()
         {
-            var anahtarlar = new List<(Pc p, Anahtar a)>();
-            bool ilkKurulum = ayarlar.RaporKisayol.Count == 0;
+            var secimler = new List<(Pc p, UcluSecim s)>();
+            bool ilkKurulum = ayarlar.RaporErisim.Count == 0;
             Adim("5 / 5 · Kimler açabilsin", "Bitir", () =>
             {
-                ayarlar.RaporKisayol.Clear();
-                foreach (var (p, a) in anahtarlar) if (a.Acik) ayarlar.RaporKisayol.Add(p.Ad);
+                ayarlar.RaporErisim.Clear();
+                foreach (var (p, sc) in secimler) if (sc.Secim > 0) ayarlar.RaporErisim[p.Ad] = sc.Secim == 2 ? "yonet" : "gor";
                 ayarlar.RaporPc = host.Ad; ayarlar.Yaz();
-                var hedef = "\\\\" + host.Ad + "\\" + "Raporlar";
-                // Açık olanlara hemen; kapalılara açılınca (panel eşitler)
-                foreach (var (p, a) in anahtarlar.Where(x => x.p.Acik))
-                    Task.Run(() => { try { Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = a.Acik ? hedef : "" }, 8000); } catch { } });
-                kaydet?.Invoke("Raporlar: " + ayarlar.RaporKisayol.Count + " bilgisayarın masaüstüne \"Raporlar\" kısayolu konuyor", 1);
-                DialogResult = DialogResult.OK; Close();
+                var izin = ayarlar.RaporIzinMetni();
+                Bekle("İzinler kaydediliyor…");
+                // Önce rapor bilgisayarına izinler; sonra açık bilgisayarlara kısayol (kapalılar açılınca panel eşitler)
+                Gonder(host, new Mesaj("RAPOR_IZINLER") { ["izinler"] = izin }, 15000, c =>
+                {
+                    foreach (var (p, sc) in secimler.Where(x => x.p.Acik))
+                    {
+                        var hedef = sc.Secim > 0 ? host.Ip + "|" + host.Ad + "|" + (sc.Secim == 2 ? "yonet" : "gor") : "";
+                        Task.Run(() => { try { Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 8000); } catch { } });
+                    }
+                    int n = secimler.Count(x => x.s.Secim > 0);
+                    kaydet?.Invoke("Raporlar: " + n + " bilgisayara \"Raporlar\" erişimi verildi", 1);
+                    DialogResult = DialogResult.OK; Close();
+                });
             }, d != null && d.GirisVar && d.Acik ? (Action)Yonet : null);
             int y = 0;
-            Metin("Arşiv ağda salt okunur paylaşılır: açılabilir, kopyalanabilir ama silinemez ve değiştirilemez. Seçtiğiniz bilgisayarların masaüstüne \"Raporlar\" kısayolu konur.", ref y);
+            Metin("Seçilen bilgisayarların masaüstüne \"Raporlar\" kısayolu konur. Açılan pencerede yalnız raporlar vardır; Sem Ajan paneline erişilmez.", ref y);
+            Metin("Görüntüle: arar, açar, kaydeder.   Yönet: ayrıca okunamayanları onaylar, düzeltir, kaldırır.", ref y, 9f, Renk.Yazi3);
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, govde.Height - y), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             govde.Controls.Add(kutu);
-            int yy = 0;
-            foreach (var p in pcler.OrderBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik))
+            int yy = 0, sw = Tema.S(246);
+            foreach (var p in pcler.OrderBy(p => p.Ad == host.Ad ? 0 : 1).ThenBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik))
             {
-                bool varsayilan = ilkKurulum ? (p.Ad == host.Ad || p.SonDurum?["yonetici"] == "1") : ayarlar.RaporKisayol.Contains(p.Ad);
-                var a = new Anahtar(p.Baslik + (p.Acik ? "" : "  (kapalı, açılınca konur)")) { Width = kutu.Width - Tema.S(24), Location = new Point(0, yy), Acik = varsayilan };
-                kutu.Controls.Add(a); anahtarlar.Add((p, a)); yy += Tema.S(38);
+                string seviye;
+                if (ilkKurulum) seviye = p.Ad == host.Ad || p.SonDurum?["yonetici"] == "1" ? "yonet" : "";
+                else ayarlar.RaporErisim.TryGetValue(p.Ad, out seviye);
+                var ad = new RaporSatiri(p.Baslik, (p.Ad == host.Ad ? "rapor bilgisayarı" : p.SonDurum?["yonetici"] == "1" ? "yönetim paneli" : "") + (p.Acik ? "" : (p.Ad == host.Ad || p.SonDurum?["yonetici"] == "1" ? " · " : "") + "kapalı, açılınca uygulanır"), "")
+                { Ikon = p.Ikon, Width = kutu.Width - Tema.S(24) - sw - Tema.S(8), Location = new Point(0, yy), Cursor = Cursors.Default };
+                var sc = new UcluSecim("Yok", "Görüntüle", "Yönet") { Width = sw, Location = new Point(kutu.Width - Tema.S(24) - sw, yy + (ad.Height - Tema.S(32)) / 2), Secim = seviye == "yonet" ? 2 : seviye == "gor" ? 1 : 0 };
+                kutu.Controls.Add(ad); kutu.Controls.Add(sc); secimler.Add((p, sc)); yy += ad.Height + Tema.S(2);
             }
         }
 
@@ -904,6 +1199,49 @@ namespace Sem.Yonetici
                 var s = new RaporSatiri(p.Baslik, uygun ? p.Ip : "Sem önce güncellenmeli", "") { Ikon = p.Ikon, Width = kutu.Width - Tema.S(20), Location = new Point(0, yy) };
                 s.Click += (o, e) => { if (!uygun) return; secili = p; foreach (var x in satirlar) { x.Secili = x == s; x.Invalidate(); } };
                 satirlar.Add(s); kutu.Controls.Add(s); yy += Tema.S(56);
+            }
+        }
+    }
+
+    /// <summary>Üç seçenekli bölmeli düğme (Yok / Görüntüle / Yönet).</summary>
+    class UcluSecim : Control
+    {
+        readonly string[] secenek; int secim, uzerinde = -1;
+        public event EventHandler Degisti;
+        public int Secim { get => secim; set { secim = value; Invalidate(); } }
+        public UcluSecim(params string[] secenek)
+        {
+            this.secenek = secenek;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent; Cursor = Cursors.Hand; Height = Tema.S(32);
+        }
+        int Bolum(int x) => Math.Max(0, Math.Min(secenek.Length - 1, x * secenek.Length / Math.Max(1, Width)));
+        protected override void OnMouseMove(MouseEventArgs e) { var b = Bolum(e.X); if (b != uzerinde) { uzerinde = b; Invalidate(); } base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { uzerinde = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { var b = Bolum(e.X); if (b != secim) { Secim = b; Degisti?.Invoke(this, EventArgs.Empty); } base.OnMouseDown(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Tema.Kaliteli(g);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (var p = Tema.Yuvarlak(r, Tema.S(8)))
+            {
+                using (var b = new SolidBrush(Renk.Hover)) g.FillPath(b, p);
+            }
+            float w = (Width - Tema.S(6)) / (float)secenek.Length;
+            for (int i = 0; i < secenek.Length; i++)
+            {
+                var h = new RectangleF(Tema.S(3) + i * w, Tema.S(3), w, Height - Tema.S(6));
+                if (i == secim)
+                {
+                    var renk = i == 0 ? Renk.Yuzey : i == 1 ? Renk.Yuzey : Renk.Yazi;
+                    using (var p = Tema.Yuvarlak(h, Tema.S(6)))
+                    {
+                        using (var b = new SolidBrush(renk)) g.FillPath(b, p);
+                        if (i != 2) using (var pen = new Pen(Renk.Cizgi)) g.DrawPath(pen, p);
+                    }
+                }
+                var yaziRenk = i == secim ? (i == 2 ? Color.White : Renk.Yazi) : i == uzerinde ? Renk.Yazi2 : Renk.Yazi3;
+                Tema.YaziCiz(g, secenek[i], Tema.YaziKalin(8.75f), yaziRenk, h, StringAlignment.Center);
             }
         }
     }

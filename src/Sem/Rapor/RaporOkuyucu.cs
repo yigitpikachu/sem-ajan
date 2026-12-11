@@ -14,6 +14,7 @@ namespace Sem.Rapor
         public string AltTur = "";      // RAM: "Destek Eğitim" gibi
         public string Ad = "";          // "Zehra Özsoy"
         public string Tc = "";
+        public string RaporNo = "";
         public bool TcGecerli;
         public DateTime? RaporTarihi;
         public DateTime? Bitis;
@@ -66,6 +67,9 @@ namespace Sem.Rapor
 
             // ------------------------------------------------ Ad soyad
             r.Ad = AdBul(b);
+
+            // ------------------------------------------------ Rapor numarası
+            r.RaporNo = NoBul(b, r.Tur);
 
             // ------------------------------------------------ Tarihler
             if (r.Tur == "RAM")
@@ -130,6 +134,20 @@ namespace Sem.Rapor
         public static string Baslik(string s) =>
             string.Join(" ", (s ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(w => w.Substring(0, 1).ToUpper(Tr) + w.Substring(1).ToLower(Tr)));
+
+        // ------------------------------------------------------------------ Rapor no
+        /// <summary>ÇÖZGER: "Rapor Tarihi ve Rapor Numarası : 02.06.2026 / 202662145812368a6737"; RAM: "Rapor Kayıt No 9117904".</summary>
+        static string NoBul(string b, string tur)
+        {
+            Match m;
+            if (tur != "RAM")
+            {
+                m = Regex.Match(b, D("RAPOR NUMARASI") + @"\s*:?\s*(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}\s*/\s*)?([0-9A-Z]{4,40}?)(?=\d{1,2}[./-]\d{1,2}[./-]\d{4}|[^0-9A-Z]|$)");
+                if (m.Success) return m.Groups[1].Value;
+            }
+            m = Regex.Match(b, "(?:" + D("RAPOR KAYIT NO") + "|" + D("RAPOR NO") + @")\s*[:.]?\s*([0-9A-Z/-]{3,40})");
+            return m.Success ? m.Groups[1].Value.Trim('-', '/') : "";
+        }
 
         // ------------------------------------------------------------------ TC
         static string TcBul(string b)

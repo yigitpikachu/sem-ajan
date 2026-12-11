@@ -55,6 +55,44 @@ namespace Sem.Rapor
         public static Task<string> Ocr(byte[] resim) => Task.Run(() => RaporOcr.Oku(Hazirla(resim)));
 
         /// <summary>
+        /// Fotoğrafı okur; tür, ad ve geçerli TC birlikte çıkmadıysa yan/ters çekilmiş olabilir diye 90°, 270° ve 180° döndürüp
+        /// yeniden dener, en çok bilgi veren okumayı seçer. (TC sağlama kontrolü yanlış okunan rakamı yakalar.)
+        /// </summary>
+        public static async Task<string> EnIyiOcr(byte[] resim)
+        {
+            string enIyi = await Ocr(resim); int puan = Puan(enIyi);
+            if (puan >= 7) return enIyi;
+            foreach (var aci in new[] { RotateFlipType.Rotate90FlipNone, RotateFlipType.Rotate270FlipNone, RotateFlipType.Rotate180FlipNone })
+            {
+                byte[] d = Dondur(resim, aci); if (d == null) continue;
+                var m = await Ocr(d); int p = Puan(m);
+                if (p > puan) { enIyi = m; puan = p; }
+                if (puan >= 7) break;
+            }
+            return enIyi;
+        }
+
+        static int Puan(string metin)
+        {
+            var b = RaporOkuyucu.Coz(metin);
+            return (b.TcGecerli ? 3 : 0) + (b.Tur != "" ? 2 : 0) + (b.Ad != "" ? 2 : 0) + (b.RaporTarihi != null ? 1 : 0);
+        }
+
+        static byte[] Dondur(byte[] resim, RotateFlipType aci)
+        {
+            try
+            {
+                using (var ms = new MemoryStream(resim))
+                using (var img = Image.FromStream(ms))
+                {
+                    Yonelt(img); img.RotateFlip(aci);
+                    using (var o = new MemoryStream()) { img.Save(o, ImageFormat.Png); return o.ToArray(); }
+                }
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
         /// OCR için: EXIF yönüne göre döndürür, en fazla OCR sınırına (≈4000 px) küçültür, gri tona çevirip kontrastı artırır.
         /// </summary>
         static byte[] Hazirla(byte[] resim)

@@ -19,7 +19,7 @@ namespace Sem.Rapor
     public class RaporKayit
     {
         public string Id = "", Durum = "";       // guncel | eski | kontrol | yok
-        public string Tur = "", AltTur = "", Ad = "", Tc = "";
+        public string Tur = "", AltTur = "", Ad = "", Tc = "", No = "";
         public string Tarih = "", Bitis = "";     // yyyy-MM-dd
         public bool Surekli;
         public string Dosya = "";                 // arşiv köküne göre (ÇÖZGER\Ad - tarih.pdf)
@@ -34,6 +34,7 @@ namespace Sem.Rapor
         public long GrupId; public string GrupAd = "";
         public int SonMesaj; public bool GecmisBitti;
         public string Klasor = "", Hesap = "";
+        public string Izinler = "";              // "MUCAHIT=yonet;IDARE=gor" (Raporlar penceresi; panel her zaman tam yetkili)
     }
 
     /// <summary>
@@ -177,7 +178,7 @@ namespace Sem.Rapor
                     try { ArsiviDenetle(); } catch (Exception e) { Gunluk("Arşiv denetimi: " + e.Message); }
                     try { PaylasimiKur(); } catch (Exception e) { Gunluk("Paylaşım: " + e.Message); }
                 }
-                uyandir.WaitOne(TimeSpan.FromSeconds(hata == "" ? 30 : 90));
+                uyandir.WaitOne(TimeSpan.FromSeconds(hata == "" ? 60 : 120)); // dakikada bir (Müdür/Mücahit PC yorulmasın)
             }
             try { tg?.Dispose(); } catch { }
             tg = null; bagli = false;
@@ -281,7 +282,7 @@ namespace Sem.Rapor
                 pdf = RaporMetin.ResimlerdenPdf(hamlar);
                 var sb = new StringBuilder();
                 foreach (var h in hamlar)
-                    try { sb.AppendLine(await RaporMetin.Ocr(h)); }
+                    try { sb.AppendLine(await RaporMetin.EnIyiOcr(h)); }
                     catch (Exception e) { ocrHata = "Fotoğraf okunamadı: " + Kisa(e); }
                 metin = sb.ToString();
             }
@@ -298,7 +299,7 @@ namespace Sem.Rapor
 
             var k = new RaporKayit
             {
-                Id = YeniId(), Tur = b.Tur, AltTur = b.AltTur, Ad = b.Ad, Tc = b.TcGecerli ? b.Tc : "",
+                Id = YeniId(), Tur = b.Tur, AltTur = b.AltTur, Ad = b.Ad, Tc = b.TcGecerli ? b.Tc : "", No = b.RaporNo,
                 Tarih = b.RaporTarihi?.ToString("yyyy-MM-dd") ?? "", Bitis = b.Bitis?.ToString("yyyy-MM-dd") ?? "", Surekli = b.Surekli,
                 Hash = hash, Eklendi = Simdi(), Gonderen = ilk.Gonderen, Mesaj = ilk.Id, Canli = canli,
             };
@@ -481,17 +482,31 @@ namespace Sem.Rapor
         }
 
         // ================================================================== Masaüstü kısayolu (her bilgisayarda)
+        public static string IzinMetni() { try { Yukle(); return ayar.Acik ? (ayar.Izinler ?? "") : ""; } catch { return ""; } }
+
         public static string KisayolHedef() { try { return File.Exists(KisayolDosya) ? File.ReadAllText(KisayolDosya).Trim() : ""; } catch { return ""; } }
 
-        /// <summary>Ortak masaüstüne "Raporlar" kısayolu koyar (hedef boşsa kaldırır).</summary>
+        /// <summary>
+        /// Ortak masaüstüne "Raporlar" kısayolu koyar (Sem.exe /raporlar). hedef: "rapor bilgisayarının ip|adı|seviye"; boşsa kaldırır.
+        /// </summary>
         public static void Kisayol(string hedef)
         {
             var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Raporlar.lnk");
             if (string.IsNullOrWhiteSpace(hedef)) { try { File.Delete(lnk); } catch { } try { File.Delete(KisayolDosya); } catch { } return; }
-            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            try { File.Delete(lnk); } catch { }
-            Kurulum.KisayolOlustur(lnk, explorer, "\"" + hedef + "\"", "ÇÖZGER ve RAM rapor arşivi (salt okunur)");
+            bool vardi = File.Exists(lnk) && KisayolHedef() != "";
             File.WriteAllText(KisayolDosya, hedef);
+            if (!vardi)
+            {
+                try { File.Delete(lnk); } catch { }
+                Kurulum.KisayolOlustur(lnk, AjanAyar.KurulumExe, "/raporlar", "ÇÖZGER ve RAM raporları");
+            }
+        }
+
+        /// <summary>Bu bilgisayardaki Raporlar penceresinin bağlanacağı rapor bilgisayarı (ip, ad).</summary>
+        public static (string ip, string ad) Hedef()
+        {
+            var p = KisayolHedef().Split('|');
+            return p.Length >= 2 ? (p[0], p[1]) : ("", "");
         }
 
         // ================================================================== Olaylar ve özet
@@ -549,12 +564,35 @@ namespace Sem.Rapor
         }
 
         // ================================================================== Panelden gelen komutlar
+        /// <summary>Raporlar penceresinden gelen isteğin bilgisayarı için yetki: "", "gor", "yonet".</summary>
+        static string Yetki(string pc)
+        {
+            foreach (var x in (ayar.Izinler ?? "").Split(';'))
+            {
+                var p = x.Split('=');
+                if (p.Length == 2 && p[0].Equals(pc, StringComparison.OrdinalIgnoreCase)) return p[1];
+            }
+            return "";
+        }
+
         public static Mesaj Isle(Mesaj m, string kimden)
         {
             Yukle();
+            // Raporlar penceresi (yönetim paneli değil): yalnız izin verilen bilgisayarlar, yalnız kendi seviyesindeki işler
+            string yetki = "tam";
+            if (m["pencere"] == "1")
+            {
+                if (m.Komut == "RAPOR_KISAYOL") return Mesaj.Hata("Yetki yok");
+                yetki = Yetki(m["pc"]);
+                bool gorme = m.Komut == "RAPOR_DURUM" || m.Komut == "RAPOR_DOSYA";
+                bool yonetme = m.Komut == "RAPOR_KARAR" || m.Komut == "RAPOR_KALDIR" || m.Komut == "RAPOR_SIMDI";
+                if (!(gorme && (yetki == "gor" || yetki == "yonet")) && !(yonetme && yetki == "yonet"))
+                    return Mesaj.Hata(yetki == "" ? "Bu bilgisayarın raporlara erişim izni yok. İzni yönetim panelinden verilebilir." : "Bu işlem için \"Yönet\" izni gerekiyor.");
+            }
             switch (m.Komut)
             {
-                case "RAPOR_DURUM": return Durum();
+                case "RAPOR_IZINLER": ayar.Izinler = m["izinler"]; AyarKaydet(); return Mesaj.Basari();
+                case "RAPOR_DURUM": return Durum(yetki);
                 case "RAPOR_GIRIS": return Giris(m);
                 case "RAPOR_GRUPLAR": return Gruplar();
                 case "RAPOR_GRUP": return GrupSec(m);
@@ -572,11 +610,12 @@ namespace Sem.Rapor
             return null;
         }
 
-        static Mesaj Durum()
+        static Mesaj Durum(string yetki)
         {
             var r = Mesaj.Basari();
-            List<RaporKayit> l; lock (kilit) l = dizin.Where(k => k.Durum != "yok").ToList();
-            string[] ol; lock (olaylar) ol = olaylar.Skip(Math.Max(0, olaylar.Count - 40)).ToArray();
+            bool gorme = yetki == "gor";
+            List<RaporKayit> l; lock (kilit) l = dizin.Where(k => k.Durum != "yok" && !(gorme && k.Durum == "kontrol")).ToList();
+            string[] ol; lock (olaylar) ol = gorme ? new string[0] : olaylar.Skip(Math.Max(0, olaylar.Count - 40)).ToArray();
             var d = new Dictionary<string, object>
             {
                 ["acik"] = ayar.Acik, ["grup"] = ayar.GrupAd, ["hesap"] = ayar.Hesap, ["girisVar"] = File.Exists(Oturum) && ayar.ApiId != 0,
@@ -584,10 +623,10 @@ namespace Sem.Rapor
                 ["paylasim"] = "\\\\" + Environment.MachineName + "\\" + PaylasimAdi, ["paylasimDurum"] = sonPaylasim,
                 ["bagli"] = bagli, ["asama"] = asama, ["ilerleme"] = ilerleme, ["toplam"] = toplam, ["hata"] = hata, ["atlanan"] = atlanan,
                 ["sonKontrol"] = sonKontrol == DateTime.MinValue ? "" : sonKontrol.ToString("yyyy-MM-dd HH:mm"),
-                ["gecmisBitti"] = ayar.GecmisBitti, ["girisAdimi"] = girisAdimi,
+                ["gecmisBitti"] = ayar.GecmisBitti, ["girisAdimi"] = girisAdimi, ["yetki"] = yetki,
                 ["kayitlar"] = l.Select(k => new Dictionary<string, object>
                 {
-                    ["id"] = k.Id, ["durum"] = k.Durum, ["tur"] = k.Tur, ["alt"] = k.AltTur, ["ad"] = k.Ad, ["tc"] = k.Tc,
+                    ["id"] = k.Id, ["durum"] = k.Durum, ["tur"] = k.Tur, ["alt"] = k.AltTur, ["ad"] = k.Ad, ["tc"] = k.Tc, ["no"] = k.No,
                     ["tarih"] = k.Tarih, ["bitis"] = k.Bitis, ["surekli"] = k.Surekli, ["dosya"] = k.Dosya, ["eklendi"] = k.Eklendi,
                     ["gonderen"] = k.Gonderen, ["neden"] = k.Neden, ["metin"] = k.Durum == "kontrol" ? k.Metin : "",
                 }).ToList(),
@@ -758,6 +797,7 @@ namespace Sem.Rapor
             {
                 k.Tur = tur; k.Ad = ad; k.Tc = tc != "" ? tc : "AD:" + RaporOkuyucu.Katla(ad);
                 k.AltTur = tur == "RAM" ? m["alt"].Trim() : "";
+                if (m.Alan.ContainsKey("no")) k.No = m["no"].Trim();
                 k.Tarih = m["tarih"]; k.Bitis = m["bitis"]; k.Surekli = m["surekli"] == "1";
                 k.Neden = ""; k.Metin = ""; k.Durum = "";
             }

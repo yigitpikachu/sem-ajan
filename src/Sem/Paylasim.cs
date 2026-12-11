@@ -658,6 +658,7 @@ namespace Sem.Ajan
                         var a = EkranHatti.Coz(satir);
                         if (a.Length == 0) continue;
                         if (a[0] == "CIHAZLAR") CihazlariYolla(gonder);
+                        else if (a[0] == "RAPOR" && a.Length >= 4) { var id = a[1]; var veri = a[2]; int zaman; int.TryParse(a[3], out zaman); new Thread(() => RaporAktar(id, veri, zaman, gonder)) { IsBackground = true }.Start(); }
                         else if (a[0] == "GONDER" && a.Length >= 4)
                         {
                             var hedef = a[1]; var dosyalar = a[2].Split('\n').Where(x => x != "").ToList(); var metin = a[3];
@@ -667,6 +668,38 @@ namespace Sem.Ajan
                 }
                 catch { }
             }
+        }
+
+        /// <summary>
+        /// Raporlar penceresinin (kullanıcı oturumu) isteğini rapor bilgisayarına iletir. Şifre anahtarı yalnız hizmette durur;
+        /// istek "pencere" olarak işaretlenir, rapor bilgisayarı bu bilgisayarın iznine göre cevap verir.
+        /// </summary>
+        void RaporAktar(string id, string veri, int zaman, Action<string[]> gonder)
+        {
+            Mesaj cevap;
+            try
+            {
+                var m = Mesaj.Coz(Convert.FromBase64String(veri));
+                m["pencere"] = "1"; m["pc"] = Environment.MachineName;
+                var (ip, ad) = Rapor.RaporArsivi.Hedef();
+                if (ad == "") cevap = Mesaj.Hata("Bu bilgisayara rapor erişimi verilmemiş.");
+                else if (ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) cevap = Rapor.RaporArsivi.Isle(m, "") ?? Mesaj.Hata("Bilinmeyen komut");
+                else
+                {
+                    zaman = Math.Max(5000, Math.Min(120000, zaman));
+                    try { cevap = Ag.Gonder(ip, Ayar.Anahtar, m, zaman); }
+                    catch (Exception) when (!(Ayar.Anahtar == null))
+                    {
+                        // Adres değişmiş olabilir (DHCP): adıyla bulunur
+                        var k = Kesif.Sor(1500).FirstOrDefault(x => x.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase));
+                        if (k == null) throw new Exception(ad + " (rapor bilgisayarı) kapalı ya da ağda görünmüyor.");
+                        cevap = Ag.Gonder(k.Ip, Ayar.Anahtar, m, zaman);
+                        try { Rapor.RaporArsivi.Kisayol(k.Ip + Rapor.RaporArsivi.KisayolHedef().Substring(ip.Length)); } catch { }
+                    }
+                }
+            }
+            catch (Exception e) { cevap = Mesaj.Hata(e.Message); }
+            gonder(new[] { "RAPOR_CEVAP", id, Convert.ToBase64String(cevap.Paketle()) });
         }
 
         void CihazlariYolla(Action<string[]> gonder)

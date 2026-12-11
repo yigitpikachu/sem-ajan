@@ -717,18 +717,27 @@ namespace Sem.Yonetici
             catch { }
         }
 
-        /// <summary>Seçilen bilgisayarların masaüstüne "Raporlar" kısayolu (\\RAPORPC\Raporlar); seçilmeyenlerden kaldırılır.</summary>
+        /// <summary>
+        /// Raporlar erişimini eşitler: rapor bilgisayarına izin listesi (RAPOR_IZINLER), her bilgisayara masaüstü kısayolu
+        /// ("ip|ad|seviye"; erişimi olmayandan kaldırılır). Kapalı olanlar açılınca eşitlenir.
+        /// </summary>
         void RaporKisayolEsitle(Pc p, Mesaj d, Pc raporPc)
         {
             if (!d.Alan.ContainsKey("rapor_kisayol") || raporPc == null) return;
-            var hedef = ayarlar.RaporKisayol.Contains(p.Ad) ? "\\\\" + raporPc.Ad + "\\Raporlar" : "";
-            if (d["rapor_kisayol"] == hedef) return;
+            Mesaj gonder = null;
+            if (p.Ad == raporPc.Ad && d.Alan.ContainsKey("rapor_izin") && !string.Equals(d["rapor_izin"], ayarlar.RaporIzinMetni(), StringComparison.OrdinalIgnoreCase))
+                gonder = new Mesaj("RAPOR_IZINLER") { ["izinler"] = ayarlar.RaporIzinMetni() };
+            string seviye; ayarlar.RaporErisim.TryGetValue(p.Ad, out seviye);
+            var hedef = seviye == "gor" || seviye == "yonet" ? raporPc.Ip + "|" + raporPc.Ad + "|" + seviye : "";
+            bool kisayol = d["rapor_kisayol"] != hedef;
+            if (gonder == null && !kisayol) return;
             lock (raporKisayolGonderildi)
             {
                 if (raporKisayolGonderildi.TryGetValue(p.Ad, out var son) && (DateTime.Now - son).TotalMinutes < 5) return;
                 raporKisayolGonderildi[p.Ad] = DateTime.Now;
             }
-            try { Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 5000); } catch { }
+            try { if (gonder != null) Baglanti.Gonder(p.Ip, gonder, 5000); } catch { }
+            try { if (kisayol) Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 5000); } catch { }
         }
 
         void SorunRozeti()

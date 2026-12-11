@@ -229,7 +229,9 @@ namespace Sem.Arayuz
             {
                 sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
                 if (tekSatir) sf.FormatFlags |= StringFormatFlags.NoWrap;
+                var kirp = g.Save(); g.IntersectClip(alan);
                 g.DrawString(metin, f, br, alan, sf);
+                g.Restore(kirp);
             }
             g.TextRenderingHint = eski;
         }
