@@ -1106,7 +1106,7 @@ namespace Sem.Yonetici
             }, d != null && d.GirisVar && d.Acik ? (Action)Yonet : null);
             int y = 0;
             Metin("Raporların atıldığı grubu seçin.", ref y, 9.75f, Renk.Yazi);
-            gecmis = new Anahtar("Gruptaki eski raporları da arşivle", "Gruba bugüne kadar atılmış raporlar da klasörlenir. Eskiler için gruba yanıt yazılmaz, kimseye bildirim gitmez.")
+            gecmis = new Anahtar("Gruptaki eski raporları da arşivle", "Gruba bugüne kadar atılmış raporlar da klasörlenir. Eskilere yalnız 👍 (okunamayana 👀) konur, yanıt yazılmaz.")
             { Width = govde.Width, Location = new Point(0, govde.Height - Tema.S(64)), Acik = d == null || !d.Acik, Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             govde.Controls.Add(gecmis);
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, gecmis.Top - y - Tema.S(8)), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };

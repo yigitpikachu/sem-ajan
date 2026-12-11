@@ -308,6 +308,7 @@ namespace Sem.Rapor
                 Arsivle(k, pdf);
                 Olay("Arşivlendi: " + Etiket(k), 1);
                 if (canli) { await tg.Tepki(ilk.Id, "👍"); await tg.Yanitla(ilk.Id, "✅ Arşivlendi: " + Etiket(k)); }
+                else await EskiyeTepki(ilk.Id, "👍");
             }
             else
             {
@@ -321,7 +322,15 @@ namespace Sem.Rapor
                 DizinKaydet();
                 Olay("Kontrol bekliyor: " + (k.Ad != "" ? k.Ad : ilk.DosyaAdi != "" ? ilk.DosyaAdi : "fotoğraf") + " (" + k.Neden + ")", 2);
                 if (canli) await tg.Tepki(ilk.Id, "👀");
+                else await EskiyeTepki(ilk.Id, "👀");
             }
+        }
+
+        /// <summary>Eski (geçmişten alınan) rapora yalnız tepki: yanıt yazılmaz. Telegram'ın sınırına takılmamak için aralıklı.</summary>
+        static async Task EskiyeTepki(int mesaj, string emoji)
+        {
+            await tg.Tepki(mesaj, emoji);
+            await Task.Delay(1500);
         }
 
         /// <summary>Eksikleri arşivdeki öğrencilerden tamamlar: TC biliniyorsa ad, ad tek bir öğrenciye uyuyorsa TC.</summary>
@@ -805,11 +814,12 @@ namespace Sem.Rapor
             if (k.Tc.StartsWith("AD:")) { lock (kilit) k.Tc = ""; DizinKaydet(); }
             if (kontroldu) try { File.Delete(Path.Combine(Bekleyen, eskiDosya)); } catch { }
             Olay((kontroldu ? "Onaylandı ve arşivlendi: " : "Düzeltildi: ") + Etiket(k), 1);
-            if (kontroldu && k.Canli && k.Mesaj > 0)
+            // Onaylanan rapor: 👀 yerine 👍; yeni geldiyse yanıt da yazılır (eskilerde yalnız tepki)
+            if (kontroldu && k.Mesaj > 0)
                 Task.Run(async () =>
                 {
                     await tgKilit.WaitAsync();
-                    try { if (tg != null) { await tg.Tepki(k.Mesaj, "👍"); await tg.Yanitla(k.Mesaj, "✅ Arşivlendi: " + Etiket(k)); } }
+                    try { if (tg != null) { await tg.Tepki(k.Mesaj, "👍"); if (k.Canli) await tg.Yanitla(k.Mesaj, "✅ Arşivlendi: " + Etiket(k)); } }
                     catch { }
                     finally { tgKilit.Release(); }
                 });
