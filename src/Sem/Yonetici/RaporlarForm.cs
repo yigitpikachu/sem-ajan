@@ -153,6 +153,17 @@ namespace Sem.Yonetici
             Process.Start(new ProcessStartInfo(yol) { UseShellExecute = true });
         }
 
+        /// <summary>Raporu merkezin yazıcısına (Canon) gönderir; hata yoksa null.</summary>
+        public static string Yazdir(IRaporKanal k, RKayit r)
+        {
+            var (ad, veri) = Dosya(k, r);
+            var klasor = Path.Combine(Path.GetTempPath(), "Sem Raporlar");
+            Directory.CreateDirectory(klasor);
+            var yol = Path.Combine(klasor, ad);
+            File.WriteAllBytes(yol, veri);
+            return Ajan.Yazdirici.Yazdir(yol);
+        }
+
         /// <summary>Raporu kullanıcının masaüstüne kaydeder; dosya adını döndürür.</summary>
         public static string MasaustuneKaydet(IRaporKanal k, RKayit r)
         {
@@ -318,27 +329,58 @@ namespace Sem.Yonetici
     /// <summary>Raporlar: bir satır bir rapor. En yeni üstte. Çift tık açar, sağ tık menü.</summary>
     class RaporTablosu : ListBox
     {
-        int uzerinde = -1;
+        int uzerinde = -1, uzerindeSutun = -1;
         public string BosBaslik = "Rapor yok", BosAlt = "";
+        /// <summary>TC ya da rapor no hücresine tıklanınca: (kayıt, "tc" / "no"). Tek tıkla kopyalanır.</summary>
+        public event Action<RKayit, string> Kopya;
+        string kopyalandi = ""; // "id|alan": hücrede kısa süre "Kopyalandı" yazar
+        readonly Timer kopyaZaman = new Timer { Interval = 1400 };
+
+        /// <summary>Fare bu satırın kopyalanabilir hücresinde mi: 4 = rapor no (RAM), 5 = TC; değilse -1.</summary>
+        int KopyaSutunu(int i, Point p)
+        {
+            if (i < 0 || i >= Items.Count) return -1;
+            var k = (RKayit)Items[i]; var s = RaporSutun.Bul(Width);
+            for (int c = 4; c <= 5; c++)
+                if (p.X >= s[c].X - Tema.S(6) && p.X <= s[c].Right)
+                    return (c == 4 ? k.Tur == "RAM" && k.No != "" : k.Tc != "" && !k.Tc.StartsWith("AD:")) ? c : -1;
+            return -1;
+        }
         public RaporTablosu()
         {
             DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = Tema.S(46); BorderStyle = BorderStyle.None;
             BackColor = Renk.Zemin; IntegralHeight = false;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            kopyaZaman.Tick += (s, e) => { kopyaZaman.Stop(); kopyalandi = ""; Invalidate(); };
         }
+        protected override void Dispose(bool d) { if (d) kopyaZaman.Dispose(); base.Dispose(d); }
         public RKayit Secili => SelectedIndex >= 0 ? (RKayit)Items[SelectedIndex] : null;
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int i = IndexFromPoint(e.Location);
-            if (i != uzerinde) { uzerinde = i; Invalidate(); }
+            int c = KopyaSutunu(i, e.Location);
+            if (i != uzerinde || c != uzerindeSutun) { uzerinde = i; uzerindeSutun = c; Invalidate(); }
             Cursor = i >= 0 ? Cursors.Hand : Cursors.Default;
             base.OnMouseMove(e);
         }
-        protected override void OnMouseLeave(EventArgs e) { uzerinde = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { uzerinde = -1; uzerindeSutun = -1; Invalidate(); base.OnMouseLeave(e); }
+        /// <summary>Kopyalanabilir hücreye çift tıklanınca rapor açılmasın.</summary>
+        public bool SonTikKopya;
         protected override void OnMouseDown(MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Right) { int i = IndexFromPoint(e.Location); if (i >= 0) SelectedIndex = i; }
+            SonTikKopya = false;
+            if (e.Button == MouseButtons.Left)
+            {
+                int i = IndexFromPoint(e.Location), c = KopyaSutunu(i, e.Location);
+                if (c > 0)
+                {
+                    var k = (RKayit)Items[i]; var alan = c == 4 ? "no" : "tc";
+                    SonTikKopya = true; kopyalandi = k.Id + "|" + alan; kopyaZaman.Stop(); kopyaZaman.Start(); Invalidate();
+                    Kopya?.Invoke(k, alan);
+                }
+            }
             base.OnMouseDown(e);
         }
 
@@ -393,8 +435,28 @@ namespace Sem.Yonetici
             else Tema.YaziCiz(g, bit, Tema.Yazi(9.5f), bitRenk, H(3));
 
             // Rapor no yalnız RAM'de önemli (ÇÖZGER'de gösterilmez)
-            Tema.YaziCiz(g, k.Tur == "RAM" && k.No != "" ? k.No : "—", Tema.Yazi(9.5f), k.Tur == "RAM" ? ana : Renk.Yazi3, H(4));
-            Tema.YaziCiz(g, k.Tc != "" ? k.Tc : "—", Tema.Yazi(9.5f), ana, H(5));
+            KopyaHucresi(g, k, "no", k.Tur == "RAM" && k.No != "" ? k.No : "", H(4), e.Index, ana);
+            KopyaHucresi(g, k, "tc", k.Tc != "" && !k.Tc.StartsWith("AD:") ? k.Tc : "", H(5), e.Index, ana);
+        }
+
+        /// <summary>TC / rapor no hücresi: üzerine gelince mavi ve kopya simgesi; tıklanınca kısa süre "Kopyalandı".</summary>
+        void KopyaHucresi(Graphics g, RKayit k, string alan, string deger, RectangleF h, int satir, Color ana)
+        {
+            if (deger == "") { Tema.YaziCiz(g, "—", Tema.Yazi(9.5f), Renk.Yazi3, h); return; }
+            if (kopyalandi == k.Id + "|" + alan)
+            {
+                Tema.IkonCiz(g, Ik.Tik, 10f, Renk.YesilKoyu, new RectangleF(h.X, h.Y, Tema.S(16), h.Height));
+                Tema.YaziCiz(g, "Kopyalandı", Tema.YaziKalin(9f), Renk.YesilKoyu, new RectangleF(h.X + Tema.S(20), h.Y, h.Width - Tema.S(20), h.Height));
+                return;
+            }
+            bool ust = satir == uzerinde && uzerindeSutun == (alan == "no" ? 4 : 5);
+            Tema.YaziCiz(g, deger, Tema.Yazi(9.5f), ust ? Renk.MaviKoyu : ana, h);
+            if (satir == uzerinde)
+            {
+                float w = Tema.Olc(g, deger, Tema.Yazi(9.5f));
+                if (w + Tema.S(22) < h.Width + Tema.S(8))
+                    Tema.IkonCiz(g, Ik.Kopyala, 9f, ust ? Renk.MaviKoyu : Renk.Yazi3, new RectangleF(h.X + w + Tema.S(6), h.Y, Tema.S(16), h.Height));
+            }
         }
     }
 
@@ -484,7 +546,8 @@ namespace Sem.Yonetici
             ozet = Yazi.Etiket("", 9f, false, Renk.Yazi3, false); ozet.TextAlign = ContentAlignment.MiddleRight; ozet.AutoEllipsis = true;
             tbas = new TabloBaslik();
             tablo = new RaporTablosu();
-            tablo.DoubleClick += (s, e) => { var k = tablo.Secili; if (k != null) Ac(k); };
+            tablo.DoubleClick += (s, e) => { var k = tablo.Secili; if (k != null && !tablo.SonTikKopya) Ac(k); };
+            tablo.Kopya += (k, alan) => { if (alan == "tc") Kopyala(k.Tc, "TC kopyalandı: " + k.Tc + " (" + k.Ad + ")"); else Kopyala(k.No, "Rapor no kopyalandı: " + k.No + " (" + k.Ad + ")"); };
             tablo.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && tablo.Secili != null) Ac(tablo.Secili); };
             tablo.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right && tablo.Secili != null) Menu(tablo.Secili); };
             bilgi = Yazi.Etiket("", 9f, false, Renk.Yazi3, false); bilgi.AutoEllipsis = true;
@@ -640,7 +703,7 @@ namespace Sem.Yonetici
             var guncel = d.Kayitlar.Where(k => k.Durum == "guncel").ToList();
             int gecen = guncel.Count(k => k.GunKaldi < 0), yak = guncel.Count(k => k.GunKaldi >= 0 && k.GunKaldi <= 30);
             return gosterilen + " rapor gösteriliyor" + (gecen > 0 ? " · " + gecen + " raporun süresi doldu" : "") + (yak > 0 ? " · " + yak + " rapor 30 gün içinde doluyor" : "") +
-                   " · Açmak için çift tıklayın, diğer işler için sağ tıklayın.";
+                   " · Çift tık: aç · TC ya da rapor no'ya tık: kopyala · Sağ tık: yazdır, kaydet.";
         }
 
         void Bilgi(string s, bool hata = false)
@@ -655,7 +718,7 @@ namespace Sem.Yonetici
             if (k.Durum == "kontrol") { if (d.Yonetir) m.Ekle("Kontrol et…", Ik.Goz, () => KontrolEt(k)); m.Ekle("Dosyayı aç", Ik.Ac, () => Ac(k, true)); }
             else
             {
-                m.Ekle("Aç", Ik.Ac, () => Ac(k)).Ekle("Masaüstüne kaydet", Ik.Indir, () => Kaydet(k));
+                m.Ekle("Aç", Ik.Ac, () => Ac(k)).Ekle("Yazdır", Ik.YaziciIk, () => Yazdir(k)).Ekle("Masaüstüne kaydet", Ik.Indir, () => Kaydet(k));
                 if (k.Tc != "") m.Ekle("TC'yi kopyala", Ik.Kopyala, () => Kopyala(k.Tc, "TC kopyalandı: " + k.Tc));
                 if (k.Tur == "RAM" && k.No != "") m.Ekle("Rapor no'yu kopyala", Ik.Kopyala, () => Kopyala(k.No, "Rapor no kopyalandı: " + k.No));
                 if (d.Yonetir) m.Ayrac().Ekle("Düzelt…", Ik.Duzenle, () => KontrolEt(k)).Ekle("Arşivden kaldır", Ik.Sil, () => Kaldir(k), true);
@@ -674,6 +737,18 @@ namespace Sem.Yonetici
             {
                 try { RaporIstemci.Ac(kn, k); Ui(() => Bilgi("Açıldı: " + k.Ad + " · " + k.Tur)); }
                 catch (Exception ex) { Ui(() => Bilgi("Açılamadı: " + ex.Message, true)); }
+            });
+        }
+
+        void Yazdir(RKayit k)
+        {
+            var kn = kanal; if (kn == null) return;
+            Bilgi("Yazıcıya gönderiliyor: " + k.Ad + "…");
+            Task.Run(() =>
+            {
+                string h;
+                try { h = RaporIstemci.Yazdir(kn, k); } catch (Exception ex) { h = ex.Message; }
+                Ui(() => Bilgi(h == null ? "Yazıcıya gönderildi: " + k.Ad + " · " + k.Tur : "Yazdırılamadı: " + h, h != null));
             });
         }
 
