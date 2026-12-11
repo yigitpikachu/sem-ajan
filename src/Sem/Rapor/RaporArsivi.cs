@@ -390,7 +390,8 @@ namespace Sem.Rapor
             // Aynı adlı iki farklı öğrenci karışmasın: TC'nin son 4 hanesi eklenir
             if (dizin.Any(x => x != k && x.Tc != k.Tc && x.Tc != "" && RaporOkuyucu.Katla(x.Ad) == RaporOkuyucu.Katla(k.Ad) && x.Durum != "yok"))
                 ad += " " + (k.Tc.Length == 11 ? k.Tc.Substring(7) : "");
-            var ad2 = Temiz(ad) + (k.AltTur != "" ? " (" + Temiz(k.AltTur) + ")" : "") + " - " + (k.Tarih != "" ? k.Tarih : k.Eklendi.Substring(0, 10));
+            // "Ad Soyad (RAM) - 04.12.2026.pdf" (Osman: alt tür yerine RAM / ÇÖZGER, tarih gün.ay.yıl)
+            var ad2 = Temiz(ad) + " (" + k.Tur + ") - " + TarihTr(k.Tarih != "" ? k.Tarih : k.Eklendi.Substring(0, 10));
             var klasor = k.Durum == "eski" ? Path.Combine("Eski", k.Tur) : k.Tur;
             var yol = Path.Combine(klasor, ad2 + ".pdf");
             for (int i = 2; dizin.Any(x => x != k && x.Dosya.Equals(yol, StringComparison.OrdinalIgnoreCase) && x.Durum != "yok" && x.Durum != "kontrol"); i++)
@@ -548,7 +549,7 @@ namespace Sem.Rapor
         static string TarihTr(string iso) => iso.Length == 10 ? iso.Substring(8, 2) + "." + iso.Substring(5, 2) + "." + iso.Substring(0, 4) : iso;
 
         static string Etiket(RaporKayit k) =>
-            k.Ad + " · " + k.Tur + (k.AltTur != "" ? " (" + k.AltTur + ")" : "") +
+            k.Ad + " · " + k.Tur +
             (k.Surekli ? " · süresiz" : k.Bitis != "" ? " · bitiş " + TarihTr(k.Bitis) : "") + (k.Durum == "eski" ? " · daha yeni raporu var, Eski klasörüne kondu" : "");
 
         static int GunKaldi(RaporKayit k)
