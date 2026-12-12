@@ -23,6 +23,7 @@ namespace Sem.Arayuz
             l.Add(("07-ana-pencere-dar-izgara", () => AnaPencere(false, new[] { "IDARE-ELA", "MUCAHIT", "MUDUR" }, null, 900, 640)));
             RaporSahneleri(l);
             SaglikSahneleri(l);
+            DiyalogSahneleri(l);
         }
 
         /// <summary>Sahte bilgisayarlar (B00'daki gibi).</summary>

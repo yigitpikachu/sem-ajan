@@ -762,66 +762,78 @@ namespace Sem.Yonetici
             kutu.SetBounds(0, 0, Icerik.Width, Icerik.Height - Tema.S(56));
             kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             Icerik.Controls.Add(kutu);
-            int g = Icerik.Width - Tema.S(22), y = 0;
-            void Ekle(Control c, int yuk) { c.Location = new System.Drawing.Point(0, y); govde.Controls.Add(c); y += yuk; }
-            Label Not(string m) { var l = Yazi.Etiket(m, 9f, false, Renk.Yazi2, false); l.Size = new System.Drawing.Size(g, Tema.S(36)); return l; }
-            Giris Saat(string etiket, string deger)
+            int g = Icerik.Width - Tema.S(14), y = 0;
+            AyarGrubu grup = null;
+            void Bolum(string m)
             {
-                var e = Yazi.Etiket(etiket, 9.5f, false, Renk.Yazi, false); e.SetBounds(0, y + Tema.S(8), Tema.S(220), Tema.S(24)); govde.Controls.Add(e);
-                var gi = new Giris { Text = deger, Width = Tema.S(110) }; gi.Location = new System.Drawing.Point(Tema.S(230), y); govde.Controls.Add(gi);
-                y += gi.Height + Tema.S(8); return gi;
+                if (y > 0) y += Tema.S(18);
+                var l = Yazi.Bolum(m); l.Location = new System.Drawing.Point(Tema.S(4), y); govde.Controls.Add(l); y += Tema.S(22);
+                grup = new AyarGrubu { Location = new System.Drawing.Point(0, y), Width = g }; govde.Controls.Add(grup);
             }
-            Buton Dugme(string m, string ik, int x) { var b = new Buton(m, ik, ButonTuru.Ikincil) { Height = Tema.S(34) }; b.Location = new System.Drawing.Point(x, y); govde.Controls.Add(b); return b; }
+            T Ekle<T>(T c) where T : Control { grup.Ekle(c); y = grup.Bottom; return c; }
+            Anahtar Ac(string m, string acik, bool deger) => Ekle(new Anahtar(m, acik) { Acik = deger, Height = Tema.S(acik == "" ? 40 : 54) });
+            void Not(string m)
+            {
+                var l = Yazi.Etiket(m, Tema.Pt.Ikincil, false, Renk.Yazi2, false);
+                using (var gr = CreateGraphics()) l.SetBounds(Tema.S(4), y + Tema.S(8), g - Tema.S(8), (int)Math.Ceiling(gr.MeasureString(m, l.Font, g - Tema.S(8)).Height) + Tema.S(4));
+                govde.Controls.Add(l); y = l.Bottom;
+            }
+            Giris Alan(string etiket, string deger, int gen = 90, string ipucu = "") => (Giris)Ekle(new AyarSatiri(etiket, "", new Giris { Text = deger, Width = Tema.S(gen), Ipucu = ipucu })).Sag;
+            Buton Dugme(string m, string ik) { var b = new Buton(m, ik, ButonTuru.Ikincil) { Height = Tema.S(Olcu.ButonKucuk) }; b.BoyutAyarla(); return b; }
 
             // Sabah kartı
-            Ekle(Yazi.UstBaslik("Sabah durum kartı", Renk.Yazi3), Tema.S(24));
-            var sabah = new Anahtar("Her açık gün sabah özet göster", "Açılmayan bilgisayarlar, yazıcı, internet, bekleyen sorunlar, bakım ve yedek sonucu") { Width = g, Acik = a.SabahKart };
-            Ekle(sabah, Tema.S(48));
-            var sabahSaat = Saat("Saat", a.SabahKartSaat);
-            var sg = Dugme("Şimdi göster", Ik.Gunes, 0); y += Tema.S(46);
+            Bolum("Sabah durum kartı");
+            var sabah = Ac("Her açık gün sabah özet göster", "Açılmayanlar, yazıcı, internet, sorunlar, bakım ve yedek", a.SabahKart);
+            var sabahSaat = Alan("Saat", a.SabahKartSaat);
+            var sg = Dugme("Şimdi göster", Ik.Gunes);
+            Ekle(new AyarSatiri("Bugünün özeti", "", sg));
             sg.Click += (s, e) => SabahGoster?.Invoke();
 
             // Akşam bakımı
-            Ekle(Yazi.UstBaslik("Akşam bakımı", Renk.Yazi3), Tema.S(24));
-            var bakim = new Anahtar("Haftada bir akşam bakımı yap", "Kapalı bilgisayarlar ağdan açılır, eski Sem güncellenir; temizlik, hızlı virüs taraması ve Windows güncellemeleri yapılır") { Width = g, Acik = a.BakimAcik };
-            Ekle(bakim, Tema.S(56));
+            Bolum("Akşam bakımı");
+            var bakim = Ac("Haftada bir akşam bakımı yap", "Kapalılar ağdan açılır, eski Sem güncellenir", a.BakimAcik);
             var gunler = new[] { 1, 2, 3, 4, 5, 6, 0 };
-            var gunSec = new HapSecici(gunler.Select(i => (AjanAyar.GunAd[i].Substring(0, 3), System.Drawing.Color.Empty)).ToArray()) { Width = g, Secili = Array.IndexOf(gunler, a.BakimGun) };
-            Ekle(gunSec, Tema.S(44));
-            var bakimSaat = Saat("Başlama saati", a.BakimSaat);
-            var wu = new Anahtar("Windows güncellemelerini kur", "") { Width = g, Acik = a.BakimWu };
-            Ekle(wu, Tema.S(36));
-            var kapat = new Anahtar("Bitince bilgisayarları kapat", "Oturum açık olan bilgisayar kapatılmaz; normal kapanma saatine bırakılır") { Width = g, Acik = a.BakimKapat };
-            Ekle(kapat, Tema.S(52));
-            Ekle(Not("Müdür bilgisayarı ve Sem Ajan (saatin yanında) açık olmalı. Bakım sürerken bilgisayarlar otomatik kapanmaz." + (a.BakimSon != "" ? "\nSon: " + BakimMetni(a.BakimSon) : "")), Tema.S(44));
-            var bs = Dugme("Şimdi başlat", Ik.Yenile, 0); y += Tema.S(46);
+            var kisa = new[] { "Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt" };
+            var gunSec = new Segmentli(gunler.Select(i => (kisa[i], "")).ToArray()) { Secili = Math.Max(0, Array.IndexOf(gunler, a.BakimGun)) };
+            Ekle(new AyarSatiri("Gün", "", gunSec));
+            var bakimSaat = Alan("Başlama saati", a.BakimSaat);
+            var wu = Ac("Windows güncellemelerini kur", "", a.BakimWu);
+            var kapat = Ac("Bitince bilgisayarları kapat", "Oturum açık olan kapatılmaz; kapanma saatine bırakılır", a.BakimKapat);
+            var bs = Dugme("Şimdi başlat", Ik.Yenile);
+            Ekle(new AyarSatiri("Bakımı şimdi yap", a.BakimSon != "" ? "Son: " + BakimMetni(a.BakimSon) : "", bs));
             bs.Click += (s, e) => SimdiBakim?.Invoke();
+            Not("Temizlik, hızlı virüs taraması ve Windows güncellemeleri yapılır. Müdür bilgisayarı ve Sem Ajan (saatin yanında) açık olmalı; bakım sürerken bilgisayarlar otomatik kapanmaz.");
 
             // Gece yedeği
-            Ekle(Yazi.UstBaslik("Gece yedeği", Renk.Yazi3), Tema.S(24));
-            var yedek = new Anahtar("Her açık gün Sem Dosyalar'ı yedekle", "Yalnız değişen dosyalar Müdür bilgisayarına kopyalanır; eski sürümler gün sınırı kadar saklanır") { Width = g, Acik = a.YedekAcik };
-            Ekle(yedek, Tema.S(56));
-            var yedekSaat = Saat("Saat (kapanmadan önce)", a.YedekSaat);
-            var e1 = Yazi.Etiket("Yedek klasörü (D:\\ ya da USB disk)", 9.5f, false, Renk.Yazi, false); Ekle(e1, Tema.S(24));
-            var yol = new Giris { Text = a.YedekYol, Width = g - Tema.S(90) }; yol.Location = new System.Drawing.Point(0, y); govde.Controls.Add(yol);
-            var gozat = new Buton("Seç…", "", ButonTuru.Ikincil) { Height = yol.Height }; gozat.Location = new System.Drawing.Point(g - gozat.Width, y); govde.Controls.Add(gozat);
+            Bolum("Gece yedeği");
+            var yedek = Ac("Her açık gün Sem Dosyalar'ı yedekle", "Yalnız değişen dosyalar Müdür bilgisayarına kopyalanır", a.YedekAcik);
+            var yedekSaat = Alan("Saat (kapanmadan önce)", a.YedekSaat);
+            var yolKutu = new Panel { BackColor = Renk.Yuzey, Size = new System.Drawing.Size(Tema.S(260), Tema.S(Olcu.Buton)) };
+            var yol = new Giris { Text = a.YedekYol, Width = Tema.S(196), Ipucu = "D:\\Sem Yedek" };
+            var gozat = new Buton("Seç…", "", ButonTuru.Ikincil) { Height = yol.Height }; gozat.BoyutAyarla();
+            yolKutu.Height = yol.Height; yol.Width = yolKutu.Width - gozat.Width - Tema.S(6); gozat.Location = new System.Drawing.Point(yolKutu.Width - gozat.Width, 0);
+            yolKutu.Controls.Add(yol); yolKutu.Controls.Add(gozat);
+            Ekle(new AyarSatiri("Yedek klasörü", "D:\\ ya da USB disk", yolKutu));
             gozat.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = yol.Text }) if (d.ShowDialog(this) == DialogResult.OK) yol.Text = d.SelectedPath; };
-            y += yol.Height + Tema.S(8);
-            var e2 = Yazi.Etiket("Ek klasör (her bilgisayarda aynı yol; boş bırakılabilir)", 9.5f, false, Renk.Yazi, false); Ekle(e2, Tema.S(24));
-            var ek = new Giris { Text = a.YedekEk, Width = g, Ipucu = "ör. C:\\Users\\Public\\Documents" }; Ekle(ek, ek.Height + Tema.S(8));
-            var yedekGun = Saat("Eski sürümleri sakla (gün)", a.YedekGun.ToString());
-            Ekle(Not("Dosya başına en çok " + a.YedekSinirMb + " MB; büyükler atlanır." + (a.YedekSon != "" ? "\nSon: " + BakimMetni(a.YedekSon) : "")), Tema.S(44));
-            var ys = Dugme("Şimdi yedekle", Ik.BulutYukle, 0);
-            var gy = Dugme("Yedekten geri yükle…", Ik.Gecmis, ys.Right + Tema.S(8)); y += Tema.S(46);
+            var ek = Alan("Ek klasör", a.YedekEk, 260, "ör. C:\\Users\\Public\\Documents");
+            var yedekGun = Alan("Eski sürümleri sakla (gün)", a.YedekGun.ToString(), 70);
+            var dugmeler = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, BackColor = Renk.Yuzey, Margin = Padding.Empty, Padding = Padding.Empty };
+            var ys = Dugme("Şimdi yedekle", Ik.BulutYukle); var gy = Dugme("Geri yükle…", Ik.Gecmis);
+            ys.Margin = Padding.Empty; gy.Margin = Tema.Pd(6, 0, 0, 0);
+            dugmeler.Controls.Add(ys); dugmeler.Controls.Add(gy);
+            dugmeler.Size = new System.Drawing.Size(ys.Width + gy.Width + Tema.S(6), ys.Height);
+            Ekle(new AyarSatiri("Yedek", a.YedekSon != "" ? "Son: " + BakimMetni(a.YedekSon) : "", dugmeler));
             ys.Click += (s, e) => SimdiYedek?.Invoke();
             gy.Click += (s, e) => GeriYukle?.Invoke();
+            Not("Her bilgisayarda aynı ek klasör yedeklenir (boş bırakılabilir). Dosya başına en çok " + a.YedekSinirMb + " MB; büyükler atlanır.");
 
             // Duyurular
-            Ekle(Yazi.UstBaslik("Duyurular", Renk.Yazi3), Tema.S(24));
-            var duyuru = Saat("Kapalı bilgisayara gönderme süresi (saat)", a.DuyuruGecerlilikSaat.ToString());
-            Ekle(Not("Gönderirken kapalı olan bilgisayar bu süre içinde açılırsa duyuru ona da gider."), Tema.S(40));
+            Bolum("Duyurular");
+            var duyuru = Alan("Kapalı bilgisayara gönderme süresi (saat)", a.DuyuruGecerlilikSaat.ToString(), 70);
+            Not("Gönderirken kapalı olan bilgisayar bu süre içinde açılırsa duyuru ona da gider.");
+            var son = new Panel { BackColor = Renk.Zemin, Location = new System.Drawing.Point(0, y), Size = new System.Drawing.Size(1, Tema.S(8)) }; govde.Controls.Add(son);
 
-            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil, Ik.Tik);
+            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil);
             ok.Click += (s, e) =>
             {
                 TimeSpan t; int n;

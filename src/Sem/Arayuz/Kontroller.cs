@@ -321,6 +321,48 @@ namespace Sem.Arayuz
         }
     }
 
+    /// <summary>Ayar grubunda satır (B03): solda başlık ve açıklama, sağda küçük ikincil düğme ("Düzenle") ya da verilen denetim (saat alanı, seçici).</summary>
+    public class AyarSatiri : Control
+    {
+        public readonly Control Sag;
+        public Buton Dugme => Sag as Buton;
+        public string Aciklama { get; set; } = "";
+        public event Action Tik;
+        public AyarSatiri(string baslik, string aciklama, string dugme, string ikon = "")
+        {
+            Text = baslik; Aciklama = aciklama ?? "";
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Height = Tema.S(Aciklama == "" ? 44 : 56);
+            var d = new Buton(dugme, ikon, ButonTuru.Ikincil) { Height = Tema.S(Olcu.ButonKucuk) };
+            d.BoyutAyarla();
+            d.Click += (s, e) => Tik?.Invoke();
+            Sag = d;
+            Controls.Add(Sag);
+        }
+        public AyarSatiri(string baslik, string aciklama, Control sag)
+        {
+            Text = baslik; Aciklama = aciklama ?? "";
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Height = Math.Max(Tema.S(Aciklama == "" ? 44 : 56), sag.Height + Tema.S(12));
+            Sag = sag; Controls.Add(Sag);
+        }
+        protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); if (Sag != null) Sag.Location = new Point(Width - Sag.Width, (Height - Sag.Height) / 2); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Tema.Kaliteli(g);
+            int yaziG = Width - (Sag?.Width ?? 0) - Tema.S(12);
+            if (Aciklama == "") Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(0, 0, yaziG, Height));
+            else
+            {
+                float ort = Height / 2f;
+                Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(0, ort - Tema.S(19), yaziG, Tema.S(20)));
+                Tema.YaziCiz(g, Aciklama, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(0, ort + Tema.S(1), yaziG, Tema.S(18)));
+            }
+        }
+    }
+
     /// <summary>[ − ] 15 [ + ] sayı seçici.</summary>
     public class Adim : Control
     {

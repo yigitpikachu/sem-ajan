@@ -1616,7 +1616,7 @@ namespace Sem.Yonetici
             var atlanan = Atlananlar(h);
             // Kapalı bilgisayarlara açılınca (geçerlilik süresi içinde) gönderilir; geçmiş kapalıysa bekletilemez
             var ekNot = atlanan.Count == 0 ? "" : ayarlar.Duyurular ? atlanan.Count + " kapalı bilgisayara açılınca (" + DuyuruGecerlilikMetni + " içinde) gönderilecek." : atlanan.Count + " kapalı bilgisayara gitmeyecek (duyuru geçmişi kapalı).";
-            using (var f = new DuyuruYazForm(h.Count, ekNot))
+            using (var f = new DuyuruYazForm(h.Count, ekNot, h.Select(p => p.Baslik)))
             {
                 if (!Visible) { f.StartPosition = FormStartPosition.CenterScreen; f.TopMost = true; f.ShowInTaskbar = true; }
                 if ((Visible ? f.ShowDialog(this) : f.ShowDialog()) != DialogResult.OK) return;

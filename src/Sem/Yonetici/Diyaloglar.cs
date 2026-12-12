@@ -14,6 +14,17 @@ namespace Sem.Yonetici
 {
     static class Diyalog
     {
+        /// <summary>Önizleme için: Metin diyaloğunun penceresi (gösterilmeden).</summary>
+        public static ModernForm MetinFormu(string baslik, string aciklama, string varsayilan, string tamam = "Tamam")
+        {
+            var f = new ModernForm(baslik, 460, 250);
+            var a = Yazi.Etiket(aciklama, 10f, false, Renk.Yazi2, false); a.SetBounds(0, 0, f.Icerik.Width, Tema.S(48));
+            var g = new Giris { Text = varsayilan, Location = new Point(0, Tema.S(56)), Width = f.Icerik.Width };
+            f.Icerik.Controls.Add(a); f.Icerik.Controls.Add(g);
+            AltDugmeler(f, tamam);
+            return f;
+        }
+
         public static string Metin(IWin32Window sahip, string baslik, string aciklama, string varsayilan, string tamam = "Tamam")
         {
             using (var f = new ModernForm(baslik, 460, 250))
@@ -33,8 +44,9 @@ namespace Sem.Yonetici
         public static Buton AltDugmeler(ModernForm f, string tamamMetni, ButonTuru tur = ButonTuru.Birincil, string ikon = "")
         {
             var tamam = new Buton(tamamMetni, ikon, tur) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
-            tamam.Width = Math.Max(tamam.Width, Tema.S(120));
-            var vazgec = new Buton("Vazgeç", "", ButonTuru.Sade) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            tamam.Width = Math.Max(tamam.Width, Tema.S(96));
+            var vazgec = new Buton("Vazgeç", "", ButonTuru.Ikincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            vazgec.Width = Math.Max(vazgec.Width, Tema.S(84));
             tamam.Location = new Point(f.Icerik.Width - tamam.Width, f.Icerik.Height - tamam.Height);
             vazgec.Location = new Point(tamam.Left - vazgec.Width - Tema.S(8), tamam.Top);
             vazgec.Click += (s, e) => { f.DialogResult = DialogResult.Cancel; f.Close(); };
@@ -87,36 +99,85 @@ namespace Sem.Yonetici
         public string Baslik => bas.Text.Trim();
         public string Metin => metin.Text.Trim();
 
-        public DuyuruYazForm(int kisi, string ek = "") : base("Duyuru gönder", 540, 520)
+        /// <summary>B04: hazır mesaj çipleri, başlık, mesaj, alıcılar (gri kutuda mavi çipler), altta kısa açıklama ve Gönder.</summary>
+        public DuyuruYazForm(int kisi, string ek = "", IEnumerable<string> alicilar = null) : base("Duyuru gönder", 560, 470)
         {
-            int g = Icerik.Width;
-            var a = Yazi.Etiket((kisi > 0 ? kisi + " bilgisayarın ekranının ortasında görünecek ve \"Tamam\"a basılana kadar kapanmayacak." : "") + (ek != "" ? (kisi > 0 ? " " : "") + ek : ""), 10f, false, Renk.Yazi2, false);
-            a.SetBounds(0, 0, g, Tema.S(40));
-            Icerik.Controls.Add(a);
-            Diyalog.Baslik(Icerik, "Başlık", Tema.S(48));
-            bas = new Giris { Text = "Duyuru", Location = new Point(0, Tema.S(72)), Width = g };
-            Diyalog.Baslik(Icerik, "Mesaj", Tema.S(128));
-            metin = new Giris(false, true) { Location = new Point(0, Tema.S(152)), Width = g, Height = Tema.S(120) };
-            Icerik.Controls.Add(bas); Icerik.Controls.Add(metin);
-
-            Diyalog.Baslik(Icerik, "Hazır mesajlar", Tema.S(284));
-            var hazir = new FlowLayoutPanel { Location = new Point(-Tema.S(4), Tema.S(304)), Size = new Size(g + Tema.S(8), Tema.S(44)), BackColor = Renk.Zemin };
-            foreach (var (b, m) in new[] {
+            SabitBoyut = true;
+            int g = Icerik.Width, y = 0;
+            if (kisi > 0) AltBaslik = kisi + " bilgisayar";
+            var hz = Yazi.Etiket("Hazır:", Tema.Pt.Govde, false, Renk.Yazi2, false); hz.TextAlign = ContentAlignment.MiddleLeft;
+            using (var gr = CreateGraphics()) hz.SetBounds(0, y, (int)Tema.Olc(gr, hz.Text, hz.Font) + Tema.S(10), Tema.S(Olcu.ButonKucuk));
+            Icerik.Controls.Add(hz);
+            int x = hz.Right + Tema.S(4);
+            var cipler = new List<Buton>();
+            bas = new Giris { Text = "Duyuru", Ipucu = "Başlık", Width = g };
+            metin = new Giris(false, true) { Ipucu = "Mesaj", Width = g, Height = Tema.S(110) };
+            foreach (var (b0, m) in new[] {
                 ("Toplantı", "Öğretmenler odasında 10 dakika sonra kısa bir toplantı yapılacaktır."),
-                ("Ders bitiyor", "Ders süresi bitmek üzere. Lütfen çalışmalarınızı kaydedin."),
                 ("Mesai bitiyor", "Mesai bitiyor. Bilgisayarlar birazdan kapanacak, lütfen işlerinizi kaydedin."),
-                ("Yemek", "Yemek hazır, afiyet olsun!") })
+                ("Yemek", "Yemek hazır, afiyet olsun!"),
+                ("Ders bitiyor", "Ders süresi bitmek üzere. Lütfen çalışmalarınızı kaydedin.") })
             {
-                var btn = new Buton(b, "", ButonTuru.Ikincil) { Font = Tema.Yazi(9f), Height = Tema.S(34) };
-                btn.BoyutAyarla();
-                btn.Click += (s, e) => { bas.Text = b == "Yemek" ? "Duyuru" : b; metin.Text = m; metin.Focus(); };
-                hazir.Controls.Add(btn);
+                var b = b0;
+                var btn = new Buton(b, "", ButonTuru.Ikincil) { Height = Tema.S(Olcu.ButonKucuk) };
+                btn.BoyutAyarla(); btn.Location = new Point(x, y); x += btn.Width + Tema.S(6);
+                btn.Click += (s, e) => { bas.Text = b == "Yemek" ? "Duyuru" : b; metin.Text = m; foreach (var c in cipler) c.Secili = c == btn; metin.Focus(); };
+                cipler.Add(btn); Icerik.Controls.Add(btn);
             }
-            Icerik.Controls.Add(hazir);
-
-            var ok = Diyalog.AltDugmeler(this, "Gönder", ButonTuru.Birincil, Ik.Gonder);
+            y += Tema.S(Olcu.ButonKucuk) + Tema.S(14);
+            bas.Location = new Point(0, y); y += bas.Height + Tema.S(10);
+            metin.Location = new Point(0, y); y += metin.Height + Tema.S(10);
+            Icerik.Controls.Add(bas); Icerik.Controls.Add(metin);
+            var adlar = alicilar?.ToList() ?? new List<string>();
+            if (adlar.Count > 0)
+            {
+                var kutu = new AliciKutusu(adlar) { Location = new Point(0, y), Width = g };
+                Icerik.Controls.Add(kutu); y = kutu.Bottom + Tema.S(10);
+            }
+            var ok = Diyalog.AltDugmeler(this, "Gönder", ButonTuru.Birincil, Ik.Megafon);
+            var acik = Yazi.Etiket((kisi > 0 ? "Ekranın ortasında görünür, Tamam'a basılana kadar kapanmaz." : "") + (ek != "" ? (kisi > 0 ? " " : "") + ek : ""), Tema.Pt.Ikincil, false, Renk.Yazi2, false);
+            int sol = Icerik.Controls.OfType<Buton>().Where(c => (c.Anchor & AnchorStyles.Bottom) != 0).Min(c => c.Left) - Tema.S(16);
+            acik.SetBounds(0, ok.Top - Tema.S(6), sol, ok.Height + Tema.S(12)); acik.TextAlign = ContentAlignment.MiddleLeft; acik.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            Icerik.Controls.Add(acik);
+            Height -= ok.Top - y - Tema.S(8);
             ok.Click += (s, e) => { if (Metin == "") { metin.Focus(); return; } DialogResult = DialogResult.OK; Close(); };
             Shown += (s, e) => metin.Focus();
+        }
+
+        /// <summary>Alıcılar: gri kutuda mavi çipler (yalnız gösterim).</summary>
+        class AliciKutusu : Control
+        {
+            readonly List<string> adlar;
+            public AliciKutusu(List<string> adlar)
+            {
+                this.adlar = adlar;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                BackColor = Renk.Zemin; Height = Tema.S(44);
+            }
+            protected override void OnResize(EventArgs e)
+            {
+                base.OnResize(e);
+                using (var g = CreateGraphics()) { int h = (int)Diz(g, false) ; if (h != Height) Height = h; }
+            }
+            float Diz(Graphics g, bool ciz)
+            {
+                float x = Tema.S(8), y = Tema.S(8), h = Tema.S(26);
+                var f = Tema.YaziKalin(Tema.Pt.Ikincil);
+                if (ciz) Tema.Doldur(g, new RectangleF(0, 0, Width, Height), Tema.S(Olcu.KartYaricap), Renk.Alan);
+                foreach (var ad in adlar)
+                {
+                    float w = Tema.Olc(g, ad, f) + Tema.S(20);
+                    if (x + w > Width - Tema.S(8) && x > Tema.S(8)) { x = Tema.S(8); y += h + Tema.S(6); }
+                    if (ciz)
+                    {
+                        Tema.Doldur(g, new RectangleF(x, y, w, h), h / 2, Renk.Ton(Renk.Mavi, 0.14));
+                        Tema.YaziCiz(g, ad, f, Renk.MaviKoyu, new RectangleF(x, y, w, h), StringAlignment.Center);
+                    }
+                    x += w + Tema.S(6);
+                }
+                return y + h + Tema.S(8);
+            }
+            protected override void OnPaint(PaintEventArgs e) { Tema.Kaliteli(e.Graphics); Diz(e.Graphics, true); }
         }
     }
 
@@ -159,7 +220,7 @@ namespace Sem.Yonetici
             erteleDk = Satir("Ertele düğmesi kaç dakika ertelesin", ornek["ertele_dk"], 15, 1, 120, "dk", ref y);
             erteleHak = Satir("Günde en fazla kaç kez ertelenebilsin", ornek["ertele_hak"], 2, 0, 10, "kez", ref y);
 
-            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil, Ik.Tik);
+            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil);
             ok.Click += (s, e) =>
             {
                 var m = new Mesaj("AYAR");
@@ -333,7 +394,7 @@ namespace Sem.Yonetici
             var n2 = Yazi.Etiket("Özel saat, açık günlerin hepsinde geçerli. Saatli açma için Müdür o saatte açık olmalı. Kapalı bilgisayarlara ayarlar açıldıklarında uygulanır.", 9f, false, Renk.Yazi3, false);
             n2.SetBounds(x2, listeAlt + Tema.S(6), R, Tema.S(48)); n2.Anchor = AnchorStyles.Bottom | AnchorStyles.Left; Icerik.Controls.Add(n2);
 
-            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil, Ik.Tik);
+            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil);
             ok.Click += (s, e) => Kaydet();
         }
 
@@ -399,7 +460,7 @@ namespace Sem.Yonetici
             kutu = new Giris { Text = saat, Width = Tema.S(110), Height = Tema.S(38), Location = new Point(0, Tema.S(56)) };
             kutu.Kutu.TextAlign = HorizontalAlignment.Center; kutu.Kutu.MaxLength = 5;
             Icerik.Controls.AddRange(new Control[] { a, b, kutu });
-            var ok = Diyalog.AltDugmeler(this, "Tamam", ButonTuru.Birincil, Ik.Tik);
+            var ok = Diyalog.AltDugmeler(this, "Tamam", ButonTuru.Birincil);
             Action tamam = () =>
             {
                 TimeSpan t;
@@ -679,7 +740,7 @@ namespace Sem.Yonetici
         readonly Panel durumIkon;
         string ikon = Ik.Esitle; Color renk = Renk.Mavi;
 
-        readonly Anahtar oto;
+        readonly Anahtar oto; readonly AyarGrubu otoGrup;
         readonly Buton dosya, kapat;
 
         readonly SatirListesi tablo = new SatirListesi();
@@ -697,26 +758,28 @@ namespace Sem.Yonetici
             bool otoAcik = otoAcikSay >= otoKapaliSay;
             bool karisik = otoAcikSay > 0 && otoKapaliSay > 0;
             int g = Icerik.Width;
-            var kart = new KartPanel { Location = new Point(0, 0), Size = new Size(g, Tema.S(80)), BackColor = Renk.Zemin, Golge = false };
-            durumIkon = new Panel { Size = Tema.S(40, 40), Location = Tema.P(16, 20), BackColor = Renk.Yuzey };
-            durumIkon.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); using (var b = new SolidBrush(Renk.Acik(renk, 30))) e.Graphics.FillEllipse(b, 0, 0, durumIkon.Width - 1, durumIkon.Height - 1); Tema.IkonCiz(e.Graphics, ikon, 13f, renk, new RectangleF(0, 0, durumIkon.Width, durumIkon.Height)); };
-            durum = Yazi.Etiket("Yeni sürüm denetleniyor…", 11f, true); durum.BackColor = Renk.Yuzey; durum.Location = Tema.P(68, 18);
-            var kurulu = Yazi.Etiket("Kurulu sürüm: " + Sabitler.Surum, 9f, false, Renk.Yazi2); kurulu.BackColor = Renk.Yuzey; kurulu.Location = Tema.P(69, 44);
+            var kart = new Panel { Location = new Point(0, 0), Size = new Size(g, Tema.S(72)), BackColor = Renk.Zemin };
+            kart.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.Doldur(e.Graphics, new RectangleF(0, 0, kart.Width, kart.Height), Tema.S(Olcu.KartYaricap), Renk.Alan); };
+            durumIkon = new Panel { Size = Tema.S(36, 36), Location = Tema.P(16, 18), BackColor = Renk.Alan };
+            durumIkon.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.IkonKare(e.Graphics, new RectangleF(0, 0, durumIkon.Width, durumIkon.Height), ikon, renk); };
+            durum = Yazi.Etiket("Yeni sürüm denetleniyor…", Tema.Pt.Govde, true, Renk.Yazi, false); durum.BackColor = Renk.Alan; durum.SetBounds(Tema.S(64), Tema.S(16), g - Tema.S(80), Tema.S(20)); durum.AutoEllipsis = true;
+            var kurulu = Yazi.Etiket("Kurulu sürüm: " + Sabitler.Surum, Tema.Pt.Ikincil, false, Renk.Yazi2, false); kurulu.BackColor = Renk.Alan; kurulu.SetBounds(Tema.S(64), Tema.S(38), g - Tema.S(80), Tema.S(18));
             kart.Controls.AddRange(new Control[] { durumIkon, durum, kurulu });
             Icerik.Controls.Add(kart);
 
-            notlar = Yazi.Etiket("", 9.5f, false, Renk.Yazi2, false);
+            notlar = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false);
             Icerik.Controls.Add(notlar);
 
-            dagit = new Buton("İndir ve tüm bilgisayarlara dağıt", Ik.Indir, ButonTuru.Birincil) { Width = g, Height = Tema.S(42), Visible = false };
+            dagit = new Buton("İndir ve tüm bilgisayarlara dağıt", Ik.Indir, ButonTuru.Birincil) { Width = g, Visible = false };
             dagit.Click += (s, e) => Dagit();
             Icerik.Controls.Add(dagit);
 
             oto = new Anahtar("Otomatik güncelleme" + (karisik ? " · karışık" : ""), karisik
                 ? otoAcikSay + " bilgisayarda açık, " + otoKapaliSay + " bilgisayarda kapalı. Değiştirince hepsine uygulanır."
-                : "Bilgisayarlar yeni sürümü kendileri denetleyip kurar.") { Width = g, Acik = otoAcik };
+                : "Bilgisayarlar yeni sürümü kendileri denetleyip kurar.") { Acik = otoAcik, Height = Tema.S(54) };
             oto.Degisti += (s, e) => OtoGuncelle = oto.Acik;
-            Icerik.Controls.Add(oto);
+            otoGrup = new AyarGrubu { Width = g }; otoGrup.Ekle(oto);
+            Icerik.Controls.Add(otoGrup);
 
             // Bilgisayarların sürümleri: bu panelin sürümünden eski olanlar tek tuşla güncellenir
             var bu = SurumOku(Sabitler.Surum);
@@ -758,7 +821,7 @@ namespace Sem.Yonetici
             eskiler.Click += (s, e) => { EskileriGuncelle = true; DialogResult = DialogResult.OK; Close(); };
             Icerik.Controls.Add(eskiler);
 
-            dosya = new Buton("Dosyadan güncelle…", Ik.Klasor, ButonTuru.Sade) { Font = Tema.Yazi(9.5f) };
+            dosya = new Buton("Dosyadan güncelle…", Ik.Klasor, ButonTuru.Sade);
             dosya.BoyutAyarla();
             dosya.Click += (s, e) => { DosyadanSec = true; DialogResult = DialogResult.OK; Close(); };
             kapat = new Buton("Kapat", "", ButonTuru.Ikincil);
@@ -780,11 +843,11 @@ namespace Sem.Yonetici
                 using (var gr = notlar.CreateGraphics()) nh = Math.Min(Tema.S(140), (int)Math.Ceiling(gr.MeasureString(notlar.Text, notlar.Font, g).Height) + Tema.S(2));
             }
             notlar.SetBounds(0, y, g, nh); notlar.Visible = nh > 0; if (nh > 0) y += nh + Tema.S(12);
-            if (dagit.Visible) { dagit.Location = new Point(0, y); y += dagit.Height + Tema.S(16); }
-            oto.Location = new Point(0, y); y += oto.Height + Tema.S(12);
+            if (Tema.KendiGorunur(dagit)) { dagit.Location = new Point(0, y); y += dagit.Height + Tema.S(16); }
+            otoGrup.Location = new Point(0, y); y += otoGrup.Height + Tema.S(12);
             int sh = Math.Min(Tema.S(230), Tema.S(30) + tabloSatir * Tema.S(26));
             tablo.Kutu.SetBounds(0, y, g, sh); y += sh + Tema.S(8);
-            if (eskiler.Visible) { eskiler.Location = new Point(0, y); y += eskiler.Height + Tema.S(12); }
+            if (Tema.KendiGorunur(eskiler)) { eskiler.Location = new Point(0, y); y += eskiler.Height + Tema.S(12); }
             y += Tema.S(6);
             dosya.Location = new Point(0, y + (kapat.Height - dosya.Height) / 2);
             kapat.Location = new Point(g - kapat.Width, y);
@@ -794,6 +857,7 @@ namespace Sem.Yonetici
         }
 
         void Durum(string metin, string ik, Color r) { durum.Text = metin; ikon = ik; renk = r; durumIkon.Invalidate(); }
+        internal void OnizlemeYeni(string numara, string not) { Durum("Yeni sürüm hazır: " + numara, Ik.Indir, Renk.Turuncu); notlar.Text = not; dagit.Visible = true; Diz(); }
 
         Guncelleme.Surum bulunan;
 
@@ -809,7 +873,7 @@ namespace Sem.Yonetici
                         bulunan = s;
                         if (s.YeniMi)
                         {
-                            Durum("Yeni sürüm hazır: " + s.Numara, Ik.Zil, Renk.Turuncu);
+                            Durum("Yeni sürüm hazır: " + s.Numara, Ik.Indir, Renk.Turuncu);
                             notlar.Text = string.IsNullOrWhiteSpace(s.Notlar) ? "Bu sürümle ilgili not yok." : s.Notlar.Trim();
                             dagit.Visible = true;
                         }
@@ -934,7 +998,7 @@ namespace Sem.Yonetici
             }
             altQ = new Anahtar("Alt+Q ile öndeki programı kapat", "Sol Alt + Q, öndeki programı kapatır. Kaydedilmemiş belge varsa program yine sorar.") { Location = new Point(0, Tema.S(328)), Width = g, Acik = altQAcik };
             Icerik.Controls.AddRange(new Control[] { a, ad, grup, akis, altQ });
-            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil, Ik.Tik);
+            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil);
             ok.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
             ad.Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; DialogResult = DialogResult.OK; Close(); } };
             Shown += (s, e) => ad.Focus();
@@ -969,7 +1033,7 @@ namespace Sem.Yonetici
                 Yerlesim(); sat.Ad.Focus();
             };
             Icerik.Controls.Add(ekle);
-            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil, Ik.Tik);
+            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil);
             ok.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
             Yerlesim();
         }
@@ -1018,82 +1082,99 @@ namespace Sem.Yonetici
     }
 
     /// <summary>Özellikleri aç/kapa ve sabah açılma saati.</summary>
+    /// <summary>Ayarlar (B03): başlıkta sekmeler, her sekmede çerçeveli gruplar içinde aç/kapa satırları.</summary>
     class AyarlarForm : ModernForm
     {
         public readonly YonetimAyar Ayar;
         public bool Paylasim, Telefon;
         readonly Anahtar onizleme, dosya, yazici, program, duvar, duyuru, paylasim, telefon, yanit, klasik, tusGosterge;
+        readonly Segmentli sekme;
+        readonly List<Panel> sayfalar = new List<Panel>();
 
-        public AyarlarForm(YonetimAyar mevcut, bool paylasimAcik, bool telefonAcik, Action acKapAc, Action otomatikAc = null) : base("Ayarlar", 520, 1060)
+        public AyarlarForm(YonetimAyar mevcut, bool paylasimAcik, bool telefonAcik, Action acKapAc, Action otomatikAc = null) : base("Ayarlar", 680, 600)
         {
+            SabitBoyut = true;
             int g = Icerik.Width;
             Ayar = mevcut;
-            var ust = Yazi.UstBaslik("Görünen özellikler", Renk.Yazi3); ust.Location = new Point(0, Tema.S(2));
-            Icerik.Controls.Add(ust);
-            int y = Tema.S(26);
-            Func<string, bool, Anahtar> ekle = (metin, acik) =>
+            sekme = new Segmentli(("Görünen özellikler", ""), ("Paylaşım", ""), ("Bu bilgisayar", ""), ("Otomatik işler", "")) { Anchor = AnchorStyles.Top };
+            sekme.Location = new Point((ClientSize.Width - sekme.Width) / 2 + Tema.S(30), (BaslikYuksekligi - sekme.Height) / 2);
+            Controls.Add(sekme); sekme.BringToFront();
+            sekme.Degisti += (s, e) => { for (int i = 0; i < sayfalar.Count; i++) sayfalar[i].Visible = i == sekme.Secili; };
+
+            int y = 0; Panel sayfa = null; AyarGrubu grup = null;
+            Action yeniSayfa = () =>
             {
-                var a = new Anahtar(metin) { Location = new Point(0, y), Width = g, Acik = acik };
-                Icerik.Controls.Add(a); y += Tema.S(36); return a;
+                sayfa = new Panel { BackColor = Renk.Zemin, Location = Point.Empty, Size = new Size(g, Icerik.Height - Tema.S(48)), Visible = sayfalar.Count == 0 };
+                sayfalar.Add(sayfa); Icerik.Controls.Add(sayfa); y = 0;
             };
-            onizleme = ekle("Ekran görme ve uzaktan kontrol", mevcut.Onizleme);
-            dosya = ekle("Dosya gönder ve al", mevcut.Dosya);
-            yazici = ekle("Yazıcı kur ve onar", mevcut.Yazici);
-            program = ekle("Program kur", mevcut.Program);
-            duvar = ekle("Duvar kâğıdı", mevcut.Duvar);
-            duyuru = ekle("Duyuru geçmişi (kim okudu)", mevcut.Duyurular);
-            var not = Yazi.Etiket("Kapatılan özellikler menülerden kalkar. Ekran görme kapanınca bilgisayarlar da ekran isteğini reddeder.", 9f, false, Renk.Yazi3, false); not.SetBounds(0, y + Tema.S(2), g, Tema.S(36));
-            Icerik.Controls.Add(not);
+            Action<string> bolum = metin =>
+            {
+                if (y > 0) y += Tema.S(18);
+                var l = Yazi.Bolum(metin); l.Location = new Point(Tema.S(4), y); sayfa.Controls.Add(l); y += Tema.S(22);
+                grup = new AyarGrubu { Location = new Point(0, y), Width = g }; sayfa.Controls.Add(grup);
+                grup.Resize += (s, e) => { };
+            };
+            Func<string, string, bool, Anahtar> ekle = (metin, aciklama, acik) =>
+            {
+                var a = grup.Ekle(new Anahtar(metin, aciklama) { Acik = acik, Height = Tema.S(aciklama == "" ? 40 : 54) });
+                y = grup.Bottom; return a;
+            };
+            Action<string> not = metin =>
+            {
+                var l = Yazi.Etiket(metin, Tema.Pt.Ikincil, false, Renk.Yazi2, false);
+                using (var gr = CreateGraphics()) l.SetBounds(Tema.S(4), y + Tema.S(8), g - Tema.S(8), (int)Math.Ceiling(gr.MeasureString(metin, l.Font, g - Tema.S(8)).Height) + Tema.S(4));
+                sayfa.Controls.Add(l); y = l.Bottom;
+            };
+            Action<string, string, string, Action> dugmeSatiri = (metin, aciklama, ikon, tik) =>
+            {
+                var r = grup.Ekle(new AyarSatiri(metin, aciklama, "Düzenle", ikon));
+                r.Tik += () => tik?.Invoke(); y = grup.Bottom;
+            };
 
-            y += Tema.S(52);
-            var ust2 = Yazi.UstBaslik("Açılış ve kapanış", Renk.Yazi3); ust2.Location = new Point(0, y);
-            Icerik.Controls.Add(ust2);
-            y += Tema.S(24);
-            var acKapNot = Yazi.Etiket("Açık günler, kapanma saatleri, sabah açılma ve hangi bilgisayarın açılıp kapanacağı.", 9.5f, false, Renk.Yazi2, false);
-            acKapNot.SetBounds(0, y + Tema.S(2), g - Tema.S(130), Tema.S(40));
-            var acKapBtn = new Buton("Düzenle", Ik.Takvim, ButonTuru.Ikincil) { Height = Tema.S(38) };
-            acKapBtn.Location = new Point(g - acKapBtn.Width, y);
-            acKapBtn.Click += (s, e) => acKapAc?.Invoke();
-            Icerik.Controls.Add(acKapNot); Icerik.Controls.Add(acKapBtn);
-            y += Tema.S(4);
+            // Görünen özellikler
+            yeniSayfa();
+            bolum("İzleme");
+            onizleme = ekle("Ekran görme ve uzaktan kontrol", "Kapanınca bilgisayarlar da ekran isteğini reddeder", mevcut.Onizleme);
+            duyuru = ekle("Duyuru geçmişi", "Kim okudu, ne zaman", mevcut.Duyurular);
+            bolum("Kurulum");
+            dosya = ekle("Dosya gönder ve al", "", mevcut.Dosya);
+            yazici = ekle("Yazıcı kur ve onar", "", mevcut.Yazici);
+            program = ekle("Program kur", "", mevcut.Program);
+            duvar = ekle("Duvar kâğıdı", "", mevcut.Duvar);
+            not("Kapatılan özellikler menülerden kalkar.");
 
-            y += Tema.S(52);
-            var ust3 = Yazi.UstBaslik("Paylaşım", Renk.Yazi3); ust3.Location = new Point(0, y);
-            Icerik.Controls.Add(ust3);
-            y += Tema.S(24);
-            paylasim = new Anahtar("Bilgisayarlar arası dosya paylaşımı", "") { Location = new Point(0, y), Width = g, Acik = paylasimAcik };
-            Icerik.Controls.Add(paylasim); y += Tema.S(36);
-            telefon = new Anahtar("Telefonlardan dosya kabul et (LocalSend)", "") { Location = new Point(0, y), Width = g, Acik = telefonAcik };
-            Icerik.Controls.Add(telefon); y += Tema.S(40);
-            var pnot = Yazi.Etiket("Telefondaki LocalSend uygulaması bilgisayarları adlarıyla görür. Bu bilgisayar telefonlarda \"Müdür\" olarak görünür: gelen dosya için Kaydet, Yazdır ya da Reddet sorulur.", 9f, false, Renk.Yazi2, false);
-            pnot.SetBounds(0, y, g, Tema.S(52));
-            Icerik.Controls.Add(pnot);
-            y += Tema.S(56);
-            yanit = new Anahtar("Gelen mesaja yanıt verilebilsin", "") { Location = new Point(0, y), Width = g, Acik = mevcut.MesajYanit };
-            Icerik.Controls.Add(yanit); y += Tema.S(36);
-            klasik = new Anahtar("Klasik sağ tık menüsü (Windows 11)", "") { Location = new Point(0, y), Width = g, Acik = mevcut.KlasikMenu };
-            Icerik.Controls.Add(klasik); y += Tema.S(40);
-            var knot = Yazi.Etiket("Windows 11'de \"Sem ile gönder\" dahil tüm seçenekler doğrudan görünür; bir sonraki oturum açılışında etkinleşir. Windows 10'a dokunulmaz.", 9f, false, Renk.Yazi2, false);
-            knot.SetBounds(0, y, g, Tema.S(52));
-            Icerik.Controls.Add(knot);
-            y += Tema.S(56);
-            tusGosterge = new Anahtar("Caps Lock ve Num Lock göstergesi", "") { Location = new Point(0, y), Width = g, Acik = mevcut.TusGosterge };
-            Icerik.Controls.Add(tusGosterge); y += Tema.S(40);
+            // Paylaşım
+            yeniSayfa();
+            bolum("Dosya paylaşımı");
+            paylasim = ekle("Bilgisayarlar arası dosya paylaşımı", "", paylasimAcik);
+            telefon = ekle("Telefonlardan dosya kabul et", "LocalSend uygulamasıyla", telefonAcik);
+            not("Telefondaki LocalSend uygulaması bilgisayarları adlarıyla görür. Bu bilgisayar telefonlarda \"Müdür\" olarak görünür: gelen dosya için Kaydet, Yazdır ya da Reddet sorulur.");
+            bolum("Mesajlar");
+            yanit = ekle("Gelen mesaja yanıt verilebilsin", "", mevcut.MesajYanit);
 
-            y += Tema.S(8);
-            var ust4 = Yazi.UstBaslik("Otomatik işler", Renk.Yazi3); ust4.Location = new Point(0, y);
-            Icerik.Controls.Add(ust4);
-            y += Tema.S(24);
-            var otoNot = Yazi.Etiket("Sabah durum kartı, akşam bakımı, gece yedeği ve kapalı bilgisayarlara duyuru süresi.", 9.5f, false, Renk.Yazi2, false);
-            otoNot.SetBounds(0, y + Tema.S(2), g - Tema.S(130), Tema.S(40));
-            var otoBtn = new Buton("Düzenle", Ik.Zamanlayici, ButonTuru.Ikincil) { Height = Tema.S(38) };
-            otoBtn.Location = new Point(g - otoBtn.Width, y);
-            otoBtn.Click += (s, e) => otomatikAc?.Invoke();
-            Icerik.Controls.Add(otoNot); Icerik.Controls.Add(otoBtn);
+            // Bu bilgisayar / bilgisayarlarda
+            yeniSayfa();
+            bolum("Bilgisayarlarda");
+            tusGosterge = ekle("Caps Lock ve Num Lock göstergesi", "", mevcut.TusGosterge);
+            klasik = ekle("Klasik sağ tık menüsü", "Windows 11 için; sonraki oturum açılışında", mevcut.KlasikMenu);
+            not("Klasik menüde \"Sem ile gönder\" dahil bütün seçenekler doğrudan görünür. Windows 10'a dokunulmaz.");
+
+            // Otomatik işler
+            yeniSayfa();
+            bolum("Zamanlama");
+            dugmeSatiri("Açılış ve kapanış", "Açık günler, kapanma saatleri, sabah açılma", Ik.Takvim, acKapAc);
+            dugmeSatiri("Otomatik işler", "Sabah durum kartı, akşam bakımı, gece yedeği", Ik.Zamanlayici, otomatikAc);
+            not("Kapalı bilgisayarlara bekleyen duyuruların süresi de Otomatik işler'den ayarlanır.");
+
             paylasim.Degisti += (s, e) => { telefon.Enabled = paylasim.Acik; telefon.Invalidate(); };
             telefon.Enabled = paylasim.Acik;
 
-            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil, Ik.Tik);
+            // Pencere en uzun sekme kadar
+            int enUzun = sayfalar.Max(p => p.Controls.Cast<Control>().Max(c => c.Bottom));
+            Height -= Icerik.Height - Tema.S(48) - enUzun - Tema.S(8);
+            foreach (var p in sayfalar) p.Height = enUzun + Tema.S(8);
+
+            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil);
             ok.Click += (s, e) =>
             {
                 Ayar.Onizleme = onizleme.Acik; Ayar.Dosya = dosya.Acik; Ayar.Yazici = yazici.Acik; Ayar.Program = program.Acik;
@@ -1103,6 +1184,8 @@ namespace Sem.Yonetici
                 DialogResult = DialogResult.OK; Close();
             };
         }
+
+        internal void OnizlemeSekme(int i) => sekme.Secili = i;
     }
 
     /// <summary>Bir bilgisayarın ekranını büyük ve birkaç saniyede bir yenilenerek gösterir.</summary>
