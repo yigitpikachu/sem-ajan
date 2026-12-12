@@ -110,6 +110,7 @@ namespace Sem.Yonetici
             var ipucu = new ToolTip();
             ipucu.SetToolTip(kartGorunum, "Kart görünümü"); ipucu.SetToolTip(listeGorunum, "Liste görünümü"); ipucu.SetToolTip(yenileBtn, "Yenile");
             bas.Controls.AddRange(new Control[] { h1, altBaslik, tumunuSec, yenileBtn, kartGorunum, listeGorunum });
+            ToplantiDugmesiKur(bas);
             bas.Resize += (s, e) => UstDugmeleriDiz();
             tumunuSec.Click += (s, e) => TumunuSec();
             yenileBtn.Click += (s, e) => { Yenile(); OnizlemeYenile(); };
@@ -220,6 +221,8 @@ namespace Sem.Yonetici
                 if (e.Button == MouseButtons.Left) Guvenli(TepsiPaneli);
                 else if (e.Button == MouseButtons.Right)
                     new AcilirMenu().Ekle("Paneli aç", Ik.Ac, () => Guvenli(PaneliAc))
+                        .Ekle("Sabah durumu", Ik.Gunes, () => Guvenli(() => SabahKarti(true)))
+                        .Ekle(ToplantiAcik ? "Toplantı modunu bitir (" + ToplantiSaati + ")" : "Toplantı modu…", Ik.Duraklat, () => Guvenli(ToplantiDegistir))
                         .Ekle("Dosya gönder…", Ik.Paylas, () => { try { Process.Start(AjanAyar.KurulumExe, "/paylas"); } catch { } })
                         .Ekle("Sem Dosyalar klasörü", Ik.Klasor, () => { try { Process.Start("explorer.exe", "\"" + Sem.Ajan.Klasorler.Kok + "\""); } catch { } })
                         .Ayrac().Ekle("Sem Ajan'dan çık", Ik.Kapat, Cik).ImlecteGoster(this);
@@ -355,6 +358,7 @@ namespace Sem.Yonetici
             ListeyiCiz(); SecimGuncelle(); Yenile(); yenile.Start(); onizlemeZaman.Start();
             try { SorunRozeti(); } catch { }
             try { SaglikTaramasiKur(); } catch { }
+            try { OzellikZamaniKur(); } catch { }
             Task.Run(() =>
             {
                 try { var s2 = Guncelleme.SonSurum(); if (s2.YeniMi) BeginInvoke((Action)(() => { menuGuncelle.Rozet = "Yeni"; menuGuncelle.Invalidate(); Tost("Yeni sürüm hazır: " + s2.Numara + ". Yan menüden \"Güncellemeler\"e tıklayın."); })); }
@@ -867,6 +871,7 @@ namespace Sem.Yonetici
             tumunuSec.Location = new Point(yenileBtn.Left - tumunuSec.Width - Tema.S(8), Tema.S(4));
             listeGorunum.Location = new Point(tumunuSec.Left - listeGorunum.Width - Tema.S(14), Tema.S(4));
             kartGorunum.Location = new Point(listeGorunum.Left - kartGorunum.Width - Tema.S(2), Tema.S(4));
+            if (toplantiBtn != null) toplantiBtn.Location = new Point(kartGorunum.Left - toplantiBtn.Width - Tema.S(14), Tema.S(4));
         }
 
         int TostHedefY() => (surumKarti != null && surumKarti.Visible ? surumKarti.Top : AltKenar) - tost.Height - Tema.S(12);
@@ -1143,6 +1148,8 @@ namespace Sem.Yonetici
                             }
                             // Açılış ve kapanış ayarları (tek ekrandan) her bilgisayara; kapalı olanlara açılınca
                             if (plan != null) AcKapEsitle(acKap, plan, p, d);
+                            // Toplantı modu, bekleyen duyurular (açılan bilgisayarlara)
+                            EkDurumIsle(p, d);
                             // Öğretmenden gelen sorun bildirimi
                             if (d["sorun"] != "") foreach (var not in Izleme.SorunlariAl(p, d["sorun"])) SorunGeldi(p.Baslik, not);
                             if (d["yonetici"] == "1" && d.Alan.ContainsKey("internet")) IzlemeUyarilari(d);
@@ -1317,7 +1324,8 @@ namespace Sem.Yonetici
             altBaslik.Text = kopya.Count == 0 ? "Ağdaki Sem bilgisayarları aranıyor…" :
                 acik == 0 ? $"{kopya.Count} bilgisayar  ·  hepsi kapalı" :
                 $"{kopya.Count} bilgisayar  ·  {acik} açık  ·  " + (saatler.Count == 0 ? "bugün kapanış planı yok" : "bugün " + ozKapanma.Deger + (saatler.Distinct().Count() > 1 ? " civarı" : "") + " kapanır");
-            tepsi.Text = "Sem Ajan  ·  " + acik + " / " + kopya.Count + " açık";
+            if (ToplantiAcik) altBaslik.Text += "  ·  toplantı modu " + ToplantiSaati + "'e kadar";
+            tepsi.Text = "Sem Ajan  ·  " + acik + " / " + kopya.Count + " açık" + (ToplantiAcik ? " · toplantı" : "");
             Yerlestir();
         }
 

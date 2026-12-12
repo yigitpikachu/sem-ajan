@@ -213,6 +213,16 @@ namespace Sem.Yonetici
         // "Sem Raporlar" penceresine erişim: bilgisayar adı → "gor" (görüntüle) / "yonet" (onay, düzeltme, kaldırma)
         public string RaporPc = "", RaporBildirim = "", RaporYedek = ""; // RaporYedek: ikinci kopyanın tutulduğu bilgisayar
         public Dictionary<string, string> RaporErisim = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Toplantı/etkinlik modu: bitiş ("o" biçimi); boşsa kapalı. Açılan bilgisayarlara da uygulanır.
+        public string ToplantiBitis = "";
+        // Sabah durum kartı (Müdür panelinde, her açık gün bir kez)
+        public bool SabahKart = true; public string SabahKartSaat = "09:15", SabahKartGun = "";
+        // Akşam bakımı: haftanın günü (DayOfWeek) ve saat; varsayılan kapalı
+        public bool BakimAcik; public int BakimGun = 5; public string BakimSaat = "18:00", BakimSon = "";
+        public bool BakimWu = true, BakimKapat = true;
+        // Gece yedeği: Sem Dosyalar (ve istenirse ek klasör) her gün bu saatte Müdür bilgisayarına
+        public bool YedekAcik; public string YedekYol = @"D:\Sem Yedek", YedekEk = "", YedekSaat = "17:30", YedekSon = "";
+        public int YedekGun = 30, YedekSinirMb = 200;
         /// <summary>Rapor bilgisayarına gönderilen izin listesi: "AD=seviye;…" (sıralı, karşılaştırılabilir)</summary>
         public string RaporIzinMetni() => string.Join(";", RaporErisim.Where(x => x.Value == "gor" || x.Value == "yonet").OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase).Select(x => x.Key + "=" + x.Value));
         // Alt+Q (öndeki programı kapat): bilgisayar bilgisayar. Hiç ayarlanmadıysa yalnız Müdür bilgisayarında açık.
@@ -272,6 +282,21 @@ namespace Sem.Yonetici
                 if (d.TryGetValue("rapor_pc", out u)) a.RaporPc = u;
                 if (d.TryGetValue("rapor_bildirim", out u)) a.RaporBildirim = u;
                 if (d.TryGetValue("rapor_yedek", out u)) a.RaporYedek = u;
+                if (d.TryGetValue("toplanti_bitis", out u)) a.ToplantiBitis = u;
+                a.SabahKart = b("sabah_kart", true);
+                if (d.TryGetValue("sabah_kart_saat", out u) && u != "") a.SabahKartSaat = u;
+                if (d.TryGetValue("sabah_kart_gun", out u)) a.SabahKartGun = u;
+                a.BakimAcik = b("bakim", false); a.BakimWu = b("bakim_wu", true); a.BakimKapat = b("bakim_kapat", true);
+                if (d.TryGetValue("bakim_gun", out u) && int.TryParse(u, out n) && n >= 0 && n <= 6) a.BakimGun = n;
+                if (d.TryGetValue("bakim_saat", out u) && u != "") a.BakimSaat = u;
+                if (d.TryGetValue("bakim_son", out u)) a.BakimSon = u;
+                a.YedekAcik = b("yedek", false);
+                if (d.TryGetValue("yedek_yol", out u) && u != "") a.YedekYol = u;
+                if (d.TryGetValue("yedek_ek", out u)) a.YedekEk = u;
+                if (d.TryGetValue("yedek_saat", out u) && u != "") a.YedekSaat = u;
+                if (d.TryGetValue("yedek_son", out u)) a.YedekSon = u;
+                if (d.TryGetValue("yedek_gun", out u) && int.TryParse(u, out n) && n >= 1 && n <= 365) a.YedekGun = n;
+                if (d.TryGetValue("yedek_sinir_mb", out u) && int.TryParse(u, out n) && n >= 1) a.YedekSinirMb = n;
                 if (d.TryGetValue("rapor_erisim", out u)) foreach (var x in u.Split(';')) { var q = x.Split('|'); if (q.Length == 2 && q[0] != "") a.RaporErisim[q[0]] = q[1]; }
             }
             catch { }
@@ -293,6 +318,10 @@ namespace Sem.Yonetici
                 for (int g = 0; g < 7; g++) l.Add("acilis_" + AjanAyar.GunKod[g] + "=" + Acilis[g]);
                 l.Add("acilis_ozel=" + SozlukYaz(AcilisOzel)); l.Add("kapanis_ozel=" + SozlukYaz(KapanisOzel)); l.Add("yonetici_ayarli=" + b(YoneticiAyarli)); l.Add("alt_q_tanimli=" + b(AltQTanimli)); l.Add("alt_q=" + string.Join(";", AltQ));
                 l.Add("paylasim_hedef=" + Paylasim); l.Add("telefon_hedef=" + Telefon); l.Add("oto_guncelle_hedef=" + OtoGuncelle);
+                l.Add("toplanti_bitis=" + ToplantiBitis);
+                l.Add("sabah_kart=" + b(SabahKart)); l.Add("sabah_kart_saat=" + SabahKartSaat); l.Add("sabah_kart_gun=" + SabahKartGun);
+                l.Add("bakim=" + b(BakimAcik)); l.Add("bakim_wu=" + b(BakimWu)); l.Add("bakim_kapat=" + b(BakimKapat)); l.Add("bakim_gun=" + BakimGun); l.Add("bakim_saat=" + BakimSaat); l.Add("bakim_son=" + BakimSon);
+                l.Add("yedek=" + b(YedekAcik)); l.Add("yedek_yol=" + YedekYol); l.Add("yedek_ek=" + YedekEk); l.Add("yedek_saat=" + YedekSaat); l.Add("yedek_son=" + YedekSon); l.Add("yedek_gun=" + YedekGun); l.Add("yedek_sinir_mb=" + YedekSinirMb);
                 l.Add("rapor_pc=" + RaporPc); l.Add("rapor_bildirim=" + RaporBildirim); l.Add("rapor_yedek=" + RaporYedek); l.Add("rapor_erisim=" + string.Join(";", RaporErisim.Select(x => x.Key + "|" + x.Value)));
                 Depo.GuvenliYaz(Dosya_, l);
             }
