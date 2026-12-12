@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
+using UglyToad.PdfPig.Tokens;
 using UglyToad.PdfPig.Writer;
 
 namespace Sem.Rapor
@@ -17,64 +18,174 @@ namespace Sem.Rapor
     /// <summary>PDF'ten metin, fotoğraftan OCR (Windows'un kendi metin tanıması) ve fotoğrafları tek PDF'te birleştirme.</summary>
     public static class RaporMetin
     {
-        /// <summary>PDF'in metni; metin yoksa (taranmış PDF) sayfa resimleri OCR ile okunur.</summary>
-        public static async Task<(string metin, bool ocr)> PdfOku(byte[] pdf)
+        /// <summary>PDF okuma sonucu: metin, OCR kullanıldı mı, okunamayan sayfa resmi varsa açıklaması.</summary>
+        public class PdfSonuc { public string Metin = ""; public bool Ocr; public string Sorun = ""; }
+
+        /// <summary>
+        /// PDF'in metni. Metni az olan sayfalar (taranmış ya da kapağı yazılı, içi taranmış PDF) ilk 6 sayfaya kadar OCR ile okunur.
+        /// CCITT (faks) sıkıştırmalı taramalar TIFF'e sarılıp okunur; JBIG2 / JPEG2000 okunamazsa Sorun dolar (sessizce atlanmaz).
+        /// </summary>
+        public static async Task<PdfSonuc> PdfOku(byte[] pdf)
         {
+            var sonuc = new PdfSonuc();
             var sb = new StringBuilder();
-            var resimler = new List<byte[]>();
+            var okunamayan = new List<string>();
+            var sayfalar = new List<(string metin, List<byte[]> resimler)>();
             using (var d = PdfDocument.Open(pdf, new ParsingOptions { UseLenientParsing = true, SkipMissingFonts = true }))
             {
                 foreach (var p in d.GetPages())
                 {
-                    try { sb.AppendLine(ContentOrderTextExtractor.GetText(p)); } catch { }
-                    if (p.Number <= 4)
+                    string t = "";
+                    try { t = ContentOrderTextExtractor.GetText(p) ?? ""; } catch { }
+                    var resimler = new List<byte[]>();
+                    if (p.Number <= 6 && t.Count(char.IsLetter) < 80)
                         try
                         {
                             foreach (var r in p.GetImages())
                             {
                                 if (r.WidthInSamples < 600 || r.HeightInSamples < 600) continue; // logo, imza gibi küçükler
                                 var ham = r.RawBytes.ToArray();
+                                var sozluk = r.ImageDictionary?.ToString() ?? "";
                                 if (ham.Length > 3 && ham[0] == 0xFF && ham[1] == 0xD8) resimler.Add(ham); // JPEG olduğu gibi
+                                else if (sozluk.Contains("CCITTFaxDecode") && Ccitt(r, ham) is byte[] tif) resimler.Add(tif);
                                 else if (r.TryGetPng(out var png)) resimler.Add(png);
+                                else okunamayan.Add(sozluk.Contains("JBIG2") ? "JBIG2" : sozluk.Contains("JPX") ? "JPEG2000" : sozluk.Contains("CCITT") ? "CCITT" : "bilinmeyen");
                             }
                         }
-                        catch { }
+                        catch (Exception e) { okunamayan.Add(e.Message); }
+                    sayfalar.Add((t, resimler));
                 }
             }
-            var metin = sb.ToString();
-            if (metin.Count(char.IsLetter) >= 80 || resimler.Count == 0) return (metin, false);
-            var ocr = new StringBuilder();
-            foreach (var r in resimler) ocr.AppendLine(await Ocr(r));
-            return (ocr.ToString(), true);
+            bool ocrHatasi = false;
+            foreach (var (t, resimler) in sayfalar)
+            {
+                sb.AppendLine(t);
+                foreach (var r in resimler)
+                {
+                    try { sb.AppendLine(await Ocr(r, 3000)); sonuc.Ocr = true; }
+                    catch (Exception e) { if (!ocrHatasi) okunamayan.Add("metin tanıma: " + e.Message); ocrHatasi = true; }
+                }
+            }
+            sonuc.Metin = sb.ToString();
+            if (okunamayan.Count > 0 && sonuc.Metin.Count(char.IsLetter) < 120)
+                sonuc.Sorun = "taranmış sayfa okunamadı (" + string.Join(", ", okunamayan.Distinct().Take(3)) + ")";
+            return sonuc;
+        }
+
+        /// <summary>
+        /// PDF'teki CCITT G3/G4 faks resmini GDI+'ın açabildiği tek şeritli TIFF'e sarar (Windows tarayıcılarının çoğu böyle kaydeder).
+        /// </summary>
+        static byte[] Ccitt(IPdfImage r, byte[] veri)
+        {
+            try
+            {
+                int k = 0, sutun = 1728, satir = 0;
+                if (r.ImageDictionary.TryGet(NameToken.Create("DecodeParms"), out IToken dp) || r.ImageDictionary.TryGet(NameToken.Create("DP"), out dp))
+                {
+                    if (dp is ArrayToken at) dp = at.Data.OfType<DictionaryToken>().FirstOrDefault();
+                    if (dp is DictionaryToken pd)
+                    {
+                        if (pd.TryGet(NameToken.Create("K"), out NumericToken nk)) k = nk.Int;
+                        if (pd.TryGet(NameToken.Create("Columns"), out NumericToken nc)) sutun = nc.Int;
+                        if (pd.TryGet(NameToken.Create("Rows"), out NumericToken nr)) satir = nr.Int;
+                    }
+                }
+                if (satir <= 0) satir = r.HeightInSamples;
+                if (sutun <= 0) sutun = r.WidthInSamples;
+                var girdiler = new List<(ushort etiket, ushort tur, uint deger)>
+                {
+                    (256, 4, (uint)sutun), (257, 4, (uint)satir), (258, 3, 1), (259, 3, (uint)(k < 0 ? 4 : 3)), (262, 3, 0),
+                    (273, 4, 0), (277, 3, 1), (278, 4, (uint)satir), (279, 4, (uint)veri.Length),
+                };
+                if (k >= 0) girdiler.Add((292, 4, (uint)(k > 0 ? 1 : 0)));
+                int ifd = 8, veriYeri = ifd + 2 + girdiler.Count * 12 + 4;
+                using (var ms = new MemoryStream())
+                using (var w = new BinaryWriter(ms))
+                {
+                    w.Write((byte)'I'); w.Write((byte)'I'); w.Write((ushort)42); w.Write((uint)ifd);
+                    w.Write((ushort)girdiler.Count);
+                    foreach (var (e, t, v) in girdiler)
+                    {
+                        w.Write(e); w.Write(t); w.Write((uint)1);
+                        var deger = e == 273 ? (uint)veriYeri : v;
+                        if (t == 3) { w.Write((ushort)deger); w.Write((ushort)0); } else w.Write(deger);
+                    }
+                    w.Write((uint)0);
+                    w.Write(veri);
+                    var tif = ms.ToArray();
+                    using (var dene = new MemoryStream(tif)) using (var img = Image.FromStream(dene)) { } // açılmıyorsa null
+                    return tif;
+                }
+            }
+            catch { return null; }
         }
 
         // ------------------------------------------------------------------ OCR
-        static readonly object ocrKilit = new object();
+        static int ocrDurum; // 0 bilinmiyor, 1 var, -1 yok
+
+        /// <summary>Bu bilgisayarda Windows metin tanıma (OCR) kullanılabilir mi (bir kez denenir).</summary>
+        public static bool OcrVar
+        {
+            get
+            {
+                if (ocrDurum == 0)
+                {
+                    try { ocrDurum = RaporOcr.Hazir() ? 1 : -1; } catch { ocrDurum = -1; }
+                }
+                return ocrDurum == 1;
+            }
+        }
 
         /// <summary>Resmi düzeltip (boyut, gri ton) Windows OCR ile okur. Önce Türkçe, yoksa kullanıcı dili.</summary>
-        public static Task<string> Ocr(byte[] resim) => Task.Run(() => RaporOcr.Oku(Hazirla(resim)));
+        public static Task<string> Ocr(byte[] resim, int enBuyuk = 2400) => Task.Run(() => RaporOcr.Oku(Hazirla(resim, enBuyuk)));
 
         /// <summary>
-        /// Fotoğrafı okur; tür, ad ve geçerli TC birlikte çıkmadıysa yan/ters çekilmiş olabilir diye 90°, 270° ve 180° döndürüp
-        /// yeniden dener, en çok bilgi veren okumayı seçer. (TC sağlama kontrolü yanlış okunan rakamı yakalar.)
+        /// Fotoğrafı okur. Önce orta çözünürlükte bir kez (sohbet fotoğraflarının çoğu burada elenir). Rapora benziyorsa ya da sonuç sınırdaysa
+        /// tam çözünürlükte yeniden; yazı çok azsa ya da rapor izleri olup bilgiler eksikse yan/ters çekilmiş olabilir diye döndürerek denenir.
+        /// (TC sağlama kontrolü yanlış okunan rakamı yakalar.) raporMu: metinde rapor izi var mı.
         /// </summary>
-        public static async Task<string> EnIyiOcr(byte[] resim)
+        public static async Task<(string metin, bool raporMu)> EnIyiOcr(byte[] resim)
         {
-            string enIyi = await Ocr(resim); int puan = Puan(enIyi);
-            if (puan >= 7) return enIyi;
-            foreach (var aci in new[] { RotateFlipType.Rotate90FlipNone, RotateFlipType.Rotate270FlipNone, RotateFlipType.Rotate180FlipNone })
+            string enIyi = await Ocr(resim, 2200); int puan = Puan(enIyi);
+            bool iz = Iz(enIyi);
+            if (puan >= 7) return (enIyi, true);
+            if (iz || puan >= 2)
             {
-                byte[] d = Dondur(resim, aci); if (d == null) continue;
-                var m = await Ocr(d); int p = Puan(m);
+                var m = await Ocr(resim, 3800); int p = Puan(m);
                 if (p > puan) { enIyi = m; puan = p; }
-                if (puan >= 7) break;
+                iz |= Iz(m);
+                if (puan >= 7) return (enIyi, true);
             }
-            return enIyi;
+            // Döndürme: yazı çok az (yan çekilmiş belge) ya da rapor izi var ama bilgiler eksik
+            if (enIyi.Count(char.IsLetter) < 60 || iz)
+            {
+                bool ilk = true;
+                foreach (var aci in new[] { RotateFlipType.Rotate90FlipNone, RotateFlipType.Rotate270FlipNone, RotateFlipType.Rotate180FlipNone })
+                {
+                    byte[] d = Dondur(resim, aci); if (d == null) continue;
+                    var m = await Ocr(d, 2600); int p = Puan(m);
+                    bool bu = Iz(m);
+                    if (p > puan) { enIyi = m; puan = p; }
+                    iz |= bu;
+                    if (puan >= 7) break;
+                    // İlk döndürmede de hiçbir rapor izi yoksa kişisel fotoğraftır: diğer açılar denenmez
+                    if (ilk && !iz) break;
+                    ilk = false;
+                }
+            }
+            return (enIyi, iz || puan >= 3);
+        }
+
+        /// <summary>Metinde rapor izi: tür başlıkları, "rapor", "kimlik", "kurul".</summary>
+        static bool Iz(string metin)
+        {
+            var k = RaporOkuyucu.Katla(metin ?? "");
+            return k.Contains("RAPOR") || k.Contains("KIMLIK") || k.Contains("KURUL") || k.Contains("COZGER") || k.Contains("GEREKSINIM") || k.Contains("REHBERLIK");
         }
 
         static int Puan(string metin)
         {
-            var b = RaporOkuyucu.Coz(metin);
+            var b = RaporOkuyucu.Coz(metin, true);
             return (b.TcGecerli ? 3 : 0) + (b.Tur != "" ? 2 : 0) + (b.Ad != "" ? 2 : 0) + (b.RaporTarihi != null ? 1 : 0);
         }
 
@@ -95,7 +206,7 @@ namespace Sem.Rapor
         /// <summary>
         /// OCR için: EXIF yönüne göre döndürür, en fazla OCR sınırına (≈4000 px) küçültür, gri tona çevirip kontrastı artırır.
         /// </summary>
-        static byte[] Hazirla(byte[] resim)
+        static byte[] Hazirla(byte[] resim, int enBuyuk = 3800)
         {
             try
             {
@@ -104,7 +215,7 @@ namespace Sem.Rapor
                 {
                     Yonelt(src);
                     int en = src.Width, boy = src.Height;
-                    double olcek = Math.Min(1.0, 3800.0 / Math.Max(en, boy));
+                    double olcek = Math.Min(1.0, (double)enBuyuk / Math.Max(en, boy));
                     if (Math.Max(en, boy) < 1400) olcek = 1400.0 / Math.Max(en, boy); // küçük fotoğrafı büyüt
                     int w = Math.Max(1, (int)(en * olcek)), h = Math.Max(1, (int)(boy * olcek));
                     using (var hedef = new Bitmap(w, h, PixelFormat.Format24bppRgb))
@@ -186,6 +297,12 @@ namespace Sem.Rapor
     /// <summary>Windows OCR (WinRT) ayrı sınıfta: WinRT türleri yalnız fotoğraf okunurken yüklenir.</summary>
     static class RaporOcr
     {
+        /// <summary>OCR motoru kurulabiliyor mu (dil paketi var mı).</summary>
+        public static bool Hazir() =>
+            (Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("tr"))
+             ?? Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages()
+             ?? Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"))) != null;
+
         public static string Oku(byte[] hazir)
         {
             var motor = Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("tr"))

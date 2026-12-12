@@ -21,9 +21,17 @@ namespace Sem.Rapor
         public bool Surekli;
         public string SureMetni = "";   // "Bir Yıl"
         public bool RaporaBenziyor;     // tür çıkmasa da "rapor + T.C. kimlik" gibi izler var
+        public bool Ocr;                // metin OCR'dan geldi (ad yazımı PDF metnindekinden zayıf sayılır)
+        public string RedNedeni = "";   // rapor değilse neden ("RAM formu (rapor değil)")
 
         /// <summary>Kendiliğinden arşive konabilir mi: tür, isim ve geçerli TC bulundu.</summary>
         public bool Emin => Tur != "" && Ad != "" && TcGecerli;
+
+        /// <summary>Rapor tarihi okunamadı (arşiv tarihi yerine konmaz, kontrole düşer).</summary>
+        public bool TarihYok => RaporTarihi == null;
+
+        /// <summary>Bitiş ne yazıyor ne hesaplanabiliyor (süresiz de değil).</summary>
+        public bool SureBilinmiyor => !Surekli && Bitis == null;
 
         /// <summary>Emin değilse nedeni (panelde gösterilir).</summary>
         public string Eksik
@@ -39,6 +47,13 @@ namespace Sem.Rapor
         }
     }
 
+    /// <summary>Öğrenci listesinden (e-Okul / RAM dökümü) saklanan bilgiler: yalnız TC, ad, soyad, rapor kayıt no, eğitim türü.</summary>
+    public class Ogrenci
+    {
+        public string Tc = "", Ad = "", Soyad = "", No = "", Egitim = "";
+        public string TamAd => (Ad + " " + Soyad).Trim();
+    }
+
     /// <summary>
     /// ÇÖZGER ve RAM (Özel Eğitim Değerlendirme Kurulu) raporlarının metninden tür, ad soyad, TC ve tarihleri çıkarır.
     /// Metin PDF'ten ya da OCR'dan gelebilir: OCR Türkçe harfleri düşürebildiği için desenler harf sınıflarıyla yazılır.
@@ -46,27 +61,58 @@ namespace Sem.Rapor
     public static class RaporOkuyucu
     {
         static readonly CultureInfo Tr = new CultureInfo("tr-TR");
+        const RegexOptions Ro = RegexOptions.Multiline | RegexOptions.CultureInvariant;
+        const string Harf = "A-ZÇĞİÖŞÜ";
 
-        public static RaporBilgi Coz(string metin)
+        /// <summary>NFC'ye çevirir, tek başına kalan birleşik noktayı (U+0307) ve görünmez boşlukları temizler.</summary>
+        public static string Normal(string s)
         {
-            var r = new RaporBilgi();
-            metin = (metin ?? "").Replace(' ', ' ').Replace('­', '-');
-            var b = metin.ToUpper(Tr);
+            s = (s ?? "").Normalize(NormalizationForm.FormC);
+            var sb = new StringBuilder(s.Length);
+            foreach (var c in s)
+            {
+                if (c == '̇' || c == '​' || c == '﻿') continue;
+                sb.Append(c == ' ' ? ' ' : c == '­' ? '-' : c);
+            }
+            return sb.ToString();
+        }
+
+        public static RaporBilgi Coz(string metin, bool ocr = false)
+        {
+            var r = new RaporBilgi { Ocr = ocr };
+            var orj = Normal(metin);
+            var b = orj.ToUpper(Tr);                 // harf harf: indeksler orj ile aynı
+            if (b.Length != orj.Length) { orj = b; } // (olmaz; yine de güvenli)
             var sik = Katla(b);
+            // Kaynak büyük harfle Türkçe "İ" yazmıyorsa (ASCII büyük harf) "I" i de olabilir ı da: adlarda "i" sayılır
+            bool belirsizI = orj.IndexOf('İ') < 0;
 
             // ------------------------------------------------ Tür: başlıkta önce geçen kazanır
-            int cz = IlkIndeks(sik, "OZELGEREKSINIMRAPORU", "COZGER", "OZELGEREKSINIMLIRAPORU");
+            int cz = IlkIndeks(sik, "OZELGEREKSINIMRAPORU", "COZGER", "OZELGEREKSINIMLIRAPORU", "COCUKLARICINOZELGEREKSINIM",
+                                    "OZURLUSAGLIKKURULURAPORU", "ENGELLISAGLIKKURULURAPORU", "ENGELLIBIREYLERICINSAGLIKKURULURAPORU", "OZURLUBIREYLERICINSAGLIKKURULURAPORU",
+                                    "OZURLULUKSAGLIKKURULURAPORU", "ENGELLILIKSAGLIKKURULURAPORU");
             int rm = IlkIndeks(sik, "REHBERLIKVEARASTIRMA", "DEGERLENDIRMEKURULURAPORU", "OZELEGITIMDEGERLENDIRMEKURULU", "EGITSELDEGERLENDIRME");
             if (cz >= 0 && (rm < 0 || cz <= rm)) r.Tur = "ÇÖZGER";
             else if (rm >= 0) r.Tur = "RAM";
-            r.RaporaBenziyor = r.Tur != "" || (sik.Contains("RAPOR") && (sik.Contains("KIMLIK") || sik.Contains("TC")));
+
+            // RAM'in rapor olmayan formları: Eğitsel Değerlendirme İstek Formu, BEP (bireyselleştirilmiş eğitim programı)
+            bool kurulRaporu = sik.Contains("KURULURAPORU") || sik.Contains("OZELGEREKSINIMRAPORU");
+            var bas = sik.Length > 700 ? sik.Substring(0, 700) : sik;
+            if (!kurulRaporu && (sik.Contains("ISTEKFORMU") || bas.Contains("BIREYSELLESTIRILMISEGITIMPROGRAMI") || bas.Contains("BEPFORMU") || bas.Contains("BEPPLANI")
+                                 || Regex.IsMatch(b.Length > 700 ? b.Substring(0, 700) : b, "(?<![" + Harf + "])BEP(?![" + Harf + "])")))
+            {
+                r.Tur = ""; r.RedNedeni = "RAM formu (rapor değil)";
+                r.Tc = TcBul(b); r.TcGecerli = r.Tc != "";
+                return r;
+            }
+            r.RaporaBenziyor = r.Tur != "" || (sik.Contains("RAPOR") && (sik.Contains("KIMLIK") || Regex.IsMatch(b, "(?<![" + Harf + "])T\\s*\\.\\s*C\\s*\\.?(?![" + Harf + "])")));
 
             // ------------------------------------------------ TC kimlik
             r.Tc = TcBul(b);
             r.TcGecerli = r.Tc != "";
 
             // ------------------------------------------------ Ad soyad
-            r.Ad = AdBul(b);
+            r.Ad = AdBul(b, orj, belirsizI);
 
             // ------------------------------------------------ Rapor numarası
             r.RaporNo = NoBul(b, r.Tur);
@@ -75,65 +121,153 @@ namespace Sem.Rapor
             if (r.Tur == "RAM")
             {
                 var alt = Regex.Match(b, D("KURULU RAPORU") + @"\s*\(([^)\n]{3,40})\)");
-                if (alt.Success) r.AltTur = Baslik(alt.Groups[1].Value.Trim());
-                r.RaporTarihi = TarihBul(b, "BAŞLANGIÇ TARİHİ") ?? TarihBul(b, "KARAR TARİHİ") ?? TarihBul(b, "RAPOR TARİHİ");
-                r.Bitis = TarihBul(b, "BİTİŞ TARİHİ");
-                if (r.Bitis == null && sik.Contains("SUREKLI")) r.Surekli = SureBul(b, r) && r.Surekli;
+                if (alt.Success) r.AltTur = AltTurNormal(alt.Groups[1].Value);
+                r.RaporTarihi = TarihBul(b, "BAŞLANGIÇ TARİHİ", "KARAR TARİHİ", "RAPOR TARİHİ", "KURUL TARİHİ", "DÜZENLENME TARİHİ");
+                r.Bitis = TarihBul(b, "BİTİŞ TARİHİ", "SON GEÇERLİLİK TARİHİ", "GEÇERLİLİK TARİHİ");
+                if (r.Bitis == null)
+                {
+                    SureBul(b, r);
+                    if (!r.Surekli && r.RaporTarihi != null && r.SureMetni != "")
+                    {
+                        var (yil, ay) = SureCoz(r.SureMetni);
+                        if (yil + ay > 0) r.Bitis = r.RaporTarihi.Value.AddYears(yil).AddMonths(ay).AddDays(-1);
+                    }
+                }
             }
             else if (r.Tur == "ÇÖZGER")
             {
-                r.RaporTarihi = TarihBul(b, "RAPOR TARİHİ") ?? TarihBul(b, "MÜRACAAT TARİHİ");
+                r.RaporTarihi = TarihBul(b, "RAPOR TARİHİ", "KURUL TARİHİ", "KARAR TARİHİ", "DÜZENLENME TARİHİ", "MÜRACAAT TARİHİ", "BAŞVURU TARİHİ");
+                // Açık yazılmış bitiş tarihi her zaman süreden önce gelir
+                r.Bitis = TarihBul(b, "GEÇERLİLİK BİTİŞ TARİHİ", "RAPOR BİTİŞ TARİHİ", "BİTİŞ TARİHİ", "SON GEÇERLİLİK TARİHİ", "GEÇERLİLİK TARİHİ");
                 SureBul(b, r);
-                if (!r.Surekli && r.RaporTarihi != null && r.SureMetni != "")
+                if (r.Surekli) r.Bitis = null;
+                else if (r.Bitis == null && r.RaporTarihi != null && r.SureMetni != "")
                 {
                     var (yil, ay) = SureCoz(r.SureMetni);
                     if (yil + ay > 0) r.Bitis = r.RaporTarihi.Value.AddYears(yil).AddMonths(ay).AddDays(-1);
                 }
             }
+            // Akla yatkınlık: rapor tarihi ileri bir gün olamaz; bitiş rapor tarihinden önce ya da 15 yıldan sonra olamaz
+            if (r.RaporTarihi != null && r.RaporTarihi > DateTime.Today.AddDays(60)) r.RaporTarihi = null;
+            // bitiş rapor tarihinden önce ya da 15 yıldan sonra olamaz
+            if (r.Bitis != null && r.RaporTarihi != null && (r.Bitis < r.RaporTarihi || r.Bitis > r.RaporTarihi.Value.AddYears(15))) r.Bitis = null;
             return r;
         }
 
+        /// <summary>RAM alt türü: "DESTEK EĞİTİM" / "Destek  eğitim" → "Destek Eğitim" (karşılaştırma Katla ile yapılır).</summary>
+        public static string AltTurNormal(string s) => Baslik(Regex.Replace(Normal(s ?? ""), @"\s+", " ").Trim(), false);
+
         // ------------------------------------------------------------------ Ad soyad
-        static string AdBul(string b)
+        // Ad etiketinden önce bunlardan biri geçiyorsa (ANNE ADI, OKULUN ADI, HASTANENİN ADI) öğrencinin adı değildir
+        static readonly string Yakin = @"(?<!(?:ANNE|BABA|VEL[İI]|VAS[İI]|HASTANE|OKUL|KURUM|MERKEZ|HEK[İI]M|DOKTOR|[ÜU]N[İI]VERS[İI]TE|DANI[ŞS]MAN|ÖĞRETMEN|OGRETMEN)[" + Harf + "]{0,6}\\s*)";
+
+        static string AdBul(string b, string orj, bool belirsizI)
         {
             // Her sayfanın üstündeki "Hasta T.C: ..., Ad-Soyad: ZEHRA ÖZSOY, Başvuru..." satırı en temizi
             var desenler = new[]
             {
-                D("AD-SOYAD") + @"\s*:\s*([^,\n:]+)",
-                D("ADI VE SOYADI") + @"\s*:?\s*([^\n:]+)",
-                D("ADI SOYADI") + @"\s*:?\s*([^\n:]+?)\s*(?:" + D("ANNE ADI") + "|" + D("BABA ADI") + "|" + D("DOĞUM") + "|" + D("CİNSİYET") + @"|$)",
-                D("AD SOYAD") + @"\s*:?\s*([^\n:]+?)\s*(?:" + D("ANNE ADI") + "|" + D("BABA ADI") + "|" + D("DOĞUM") + @"|$)",
-                D("ADI") + @"\s*:\s*([^\n:]+)",
+                Yakin + D("AD-SOYAD") + @"\s*:\s*([^,\n:]+)",
+                "(?:" + D("ÖĞRENCİNİN") + "|" + D("ÇOCUĞUN") + "|" + D("HASTANIN") + "|" + D("BİREYİN") + "|" + D("DANIŞANIN") + "|" + D("ÖĞRENCİ") + @")\s*" + D("ADI") + @"\s*(?:" + D("VE") + @")?\s*" + D("SOYADI") + @"\s*:?\s*([^\n:]+)",
+                Yakin + D("ADI VE SOYADI") + @"\s*:?\s*([^\n:]+)",
+                Yakin + D("ADI SOYADI") + @"\s*:?\s*([^\n:]+)",
+                Yakin + D("AD SOYAD") + @"\s*:?\s*([^\n:]+)",
             };
             foreach (var d in desenler)
-                foreach (Match m in Regex.Matches(b, d, RegexOptions.Multiline))
+                foreach (Match m in Regex.Matches(b, d, Ro))
                 {
-                    var ad = AdTemizle(m.Groups[1].Value);
+                    var g = m.Groups[1];
+                    var ad = AdTemizle(g.Value, orj.Substring(g.Index, g.Length), belirsizI);
                     if (ad != "") return ad;
                 }
+            // "ADI: ZEHRA" ve altında "SOYADI: ÖZSOY"
+            foreach (Match m in Regex.Matches(b, Yakin + "(?<![" + Harf + "])" + D("ADI") + @"\s*:\s*([^\n:]+?)\s*\n?\s*" + D("SOYADI") + @"\s*:\s*([^\n:]+)", Ro))
+            {
+                var a = m.Groups[1]; var s = m.Groups[2];
+                var ad = AdTemizle(a.Value + " " + s.Value, orj.Substring(a.Index, a.Length) + " " + orj.Substring(s.Index, s.Length), belirsizI);
+                if (ad != "") return ad;
+            }
+            foreach (Match m in Regex.Matches(b, Yakin + "(?<![" + Harf + "])" + D("ADI") + @"\s*:\s*([^\n:]+)", Ro))
+            {
+                var g = m.Groups[1];
+                var ad = AdTemizle(g.Value, orj.Substring(g.Index, g.Length), belirsizI);
+                if (ad != "") return ad;
+            }
             return "";
         }
 
-        static string AdTemizle(string s)
+        /// <summary>Alan etiketinde kesilir (ad soyadın arkasından gelen "BABA ADI", "DOĞUM TARİHİ" gibi).</summary>
+        static readonly HashSet<string> Durak = new HashSet<string>
         {
-            s = new string(s.Select(c => char.IsLetter(c) || c == ' ' ? c : ' ').ToArray());
-            s = Regex.Replace(s, @"\s+", " ").Trim();
-            // Kalın yazı PDF'te iki kez basılmış olabilir: "ZEHRA ÖZSOYZEHRA ÖZSOY"
-            if (s.Length >= 6 && s.Length % 2 == 0 && s.Substring(0, s.Length / 2) == s.Substring(s.Length / 2)) s = s.Substring(0, s.Length / 2);
-            var k = s.Split(' ');
-            if (k.Length >= 4 && k.Length % 2 == 0 && k.Take(k.Length / 2).SequenceEqual(k.Skip(k.Length / 2))) s = string.Join(" ", k.Take(k.Length / 2));
-            k = s.Split(' ');
-            if (k.Length < 2 || k.Length > 5 || k.Any(x => x.Length < 2)) return "";
-            if (k.Any(x => YasakKelime.Contains(Katla(x)))) return "";
-            return Baslik(s);
+            "BABA", "BABASI", "BABASININ", "ANNE", "ANNESI", "ANNESININ", "VELI", "VELISI", "VASI", "DOGUM", "DOG", "TARIHI", "TARIH", "YERI", "ADRES", "ADRESI", "TC", "KIMLIK", "NUMARASI", "NO",
+            "CINSIYET", "CINSIYETI", "SINIFI", "SINIF", "YAS", "YASI", "TEL", "TELEFON", "BASVURU", "KAN", "GRUBU", "UYRUGU", "ERKEK", "KIZ", "KADIN", "PROTOKOL", "DOSYA", "ADI", "SOYADI", "AD", "SOYAD",
+        };
+        /// <summary>Bunlardan biri geçiyorsa okunan şey ad değil kurum adıdır (hasta/öğrenci adı yerine "… HASTANESİ").</summary>
+        static readonly HashSet<string> Kurum = new HashSet<string>
+        {
+            "HASTANE", "HASTANESI", "OKUL", "OKULU", "ILKOKULU", "ORTAOKULU", "LISESI", "LISE", "ANAOKULU", "KOLEJI", "MUDURLUGU", "MUDURLUK", "MERKEZ", "MERKEZI", "UNIVERSITESI", "UNIVERSITE",
+            "FAKULTESI", "BAKANLIGI", "DEVLET", "EGITIM", "ARASTIRMA", "REHBERLIK", "RAPOR", "RAPORU", "KURUL", "KURULU", "SAGLIK", "VAKFI", "DERNEGI", "BELEDIYESI", "OZEL", "REHABILITASYON",
+            "KLINIGI", "KLINIK", "POLIKLINIGI", "SERVISI", "BOLUMU", "IL", "ILCE", "MILLI", "TIP", "HEKIM", "HEKIMI", "DR", "DOKTOR", "UZMAN",
+        };
+
+        static string AdTemizle(string s, string o, bool belirsizI)
+        {
+            // Harf olmayanlar boşluk (iki metinde aynı yerde: s büyük harfli, o asıl yazım)
+            var sk = new StringBuilder(s.Length); var ok = new StringBuilder(o.Length);
+            for (int i = 0; i < s.Length && i < o.Length; i++)
+            {
+                bool h = char.IsLetter(s[i]);
+                sk.Append(h ? s[i] : ' '); ok.Append(h ? o[i] : ' ');
+            }
+            var sw = sk.ToString().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+            var ow = ok.ToString().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+            if (sw.Count != ow.Count) ow = sw.ToList();
+            // Kalın yazı PDF'te iki kez basılmış olabilir: "ZEHRA ÖZSOYZEHRA ÖZSOY" ya da "ZEHRA ÖZSOY ZEHRA ÖZSOY"
+            var bit = string.Join(" ", sw);
+            if (bit.Length >= 6)
+            {
+                // "ÖZSOYZEHRA" gibi yapışık tekrar: tam ortadan ikiye bölünen dizi
+                var yapisik = string.Join(" ", sw);
+                int yarim = yapisik.Length / 2;
+                if (yapisik.Length % 2 == 0 && yapisik.Substring(0, yarim) == yapisik.Substring(yarim))
+                {
+                    var ilkYari = yapisik.Substring(0, yarim).Split(' ').Length;
+                    sw = sw.Take(ilkYari).ToList(); ow = ow.Take(ilkYari).ToList();
+                    if (sw.Count > 0) { sw[sw.Count - 1] = sw[sw.Count - 1].Substring(0, Math.Min(sw[sw.Count - 1].Length, yapisik.Substring(0, yarim).Split(' ').Last().Length)); ow[ow.Count - 1] = ow[ow.Count - 1].Substring(0, sw[sw.Count - 1].Length); }
+                }
+            }
+            if (sw.Count >= 4 && sw.Count % 2 == 0 && sw.Take(sw.Count / 2).SequenceEqual(sw.Skip(sw.Count / 2))) { sw = sw.Take(sw.Count / 2).ToList(); ow = ow.Take(sw.Count).ToList(); }
+            // Etiket gelince kes ("ZEHRA ÖZSOY BABA ADI" → "ZEHRA ÖZSOY")
+            int kes = sw.FindIndex(x => Durak.Contains(Katla(x)));
+            if (kes >= 0) { sw = sw.Take(kes).ToList(); ow = ow.Take(kes).ToList(); }
+            if (sw.Count < 2 || sw.Count > 5 || sw.Any(x => x.Length < 2)) return "";
+            if (sw.Any(x => Kurum.Contains(Katla(x)))) return "";
+            // Asıl metinde küçük harf varsa (PDF'te "Zehra Özsoy") o yazım korunur; tamamı büyükse başlık yapılır
+            var sonuc = new List<string>();
+            for (int i = 0; i < sw.Count; i++)
+            {
+                var w = ow[i];
+                bool karisik = w.Any(char.IsLower) && w.Any(char.IsUpper) && char.IsUpper(w[0]);
+                sonuc.Add(karisik ? w : Kelime(sw[i], belirsizI));
+            }
+            return string.Join(" ", sonuc);
         }
 
-        static readonly HashSet<string> YasakKelime = new HashSet<string> { "BABA", "ANNE", "DOGUM", "TARIHI", "YERI", "ADRES", "ADRESI", "TC", "KIMLIK", "NUMARASI", "RAPOR", "OKULU", "SINIFI" };
+        /// <summary>"YUNUS EMRE KILIÇ" → "Yunus Emre Kılıç". belirsizI: kaynak "İ" yazmıyorsa büyük "I" "i" sayılır ("ISMAIL" → "İsmail").</summary>
+        public static string Baslik(string s, bool belirsizI = false) =>
+            string.Join(" ", Normal(s).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(w => Kelime(w, belirsizI)));
 
-        /// <summary>"YUNUS EMRE KILIÇ" → "Yunus Emre Kılıç"</summary>
-        public static string Baslik(string s) =>
-            string.Join(" ", (s ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(w => w.Substring(0, 1).ToUpper(Tr) + w.Substring(1).ToLower(Tr)));
+        static string Kelime(string w, bool belirsizI)
+        {
+            if (w.Length == 0) return w;
+            if (belirsizI) w = w.Replace('I', 'İ');
+            var k = w.ToLower(Tr);
+            return Normal(k.Substring(0, 1).ToUpper(Tr) + k.Substring(1));
+        }
+
+        /// <summary>Panelde elle yazılan ad: karışık harfli kelime olduğu gibi (ilk harf büyük), tamamı büyük/küçükse Türkçe başlık.</summary>
+        public static string AdDuzelt(string s) =>
+            string.Join(" ", Normal(s).Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).Select(w =>
+                w.Any(char.IsLower) && w.Any(char.IsUpper) ? w.Substring(0, 1).ToUpper(Tr) + w.Substring(1) : Kelime(w, false)));
 
         // ------------------------------------------------------------------ Rapor no
         /// <summary>ÇÖZGER: "Rapor Tarihi ve Rapor Numarası : 02.06.2026 / 202662145812368a6737"; RAM: "Rapor Kayıt No 9117904".</summary>
@@ -145,31 +279,63 @@ namespace Sem.Rapor
                 m = Regex.Match(b, D("RAPOR NUMARASI") + @"\s*:?\s*(?:\d{1,2}[./-]\d{1,2}[./-]\d{4}\s*/\s*)?([0-9A-Z]{4,40}?)(?=\d{1,2}[./-]\d{1,2}[./-]\d{4}|[^0-9A-Z]|$)");
                 if (m.Success) return m.Groups[1].Value;
             }
-            m = Regex.Match(b, "(?:" + D("RAPOR KAYIT NO") + "|" + D("RAPOR NO") + @")\s*[:.]?\s*([0-9A-Z/-]{3,40})");
-            return m.Success ? m.Groups[1].Value.Trim('-', '/') : "";
+            m = Regex.Match(b, "(?:" + D("RAPOR KAYIT NO") + "|" + D("RAPOR NO") + "|" + D("KAYIT NO") + @")\s*[:.]?\s*([0-9A-Z/-]{3,40})");
+            if (!m.Success) return "";
+            var v = m.Groups[1].Value.Trim('-', '/');
+            // OCR: rakamların arasındaki O sıfırdır
+            if (v.Count(char.IsDigit) >= v.Length - 2) v = v.Replace('O', '0');
+            return v;
         }
 
         // ------------------------------------------------------------------ TC
+        static readonly Regex TcEtiket = new Regex("(?<![" + Harf + "])T\\s*\\.?\\s*C\\s*\\.?(?![" + Harf + "])|K[İI]ML[İI]K", Ro);
+        static readonly Regex Yakini = new Regex(@"ANNE|BABA|VEL[İI]|VAS[İI]|HEK[İI]M|DOKTOR|DR\s*\.|BA[ŞS]VURAN|DANI[ŞS]MAN", Ro);
+        static readonly Regex Kendisi = new Regex(@"[ÖO]ĞRENC[İI]|OGRENC[İI]|HASTA|ÇOCU|COCU|B[İI]REY|AD\s*-?\s*SOYAD", Ro);
+
         static string TcBul(string b)
         {
             var adaylar = new List<(int yer, string tc)>();
-            foreach (Match m in Regex.Matches(b, @"\d+"))
+            // OCR sıfırı O okuyabilir: rakam ve O'dan oluşan, harfle bitişik olmayan diziler
+            foreach (Match m in Regex.Matches(b, "(?<![" + Harf + "0-9])[0-9O]{11,22}(?![" + Harf + "0-9])"))
             {
                 var v = m.Value;
+                if (v.Count(c => c == 'O') > 2) continue;
+                v = v.Replace('O', '0');
                 if (v.Length == 22 && v.Substring(0, 11) == v.Substring(11)) v = v.Substring(0, 11); // iki kez basılmış
                 if (v.Length == 11 && TcDogru(v)) adaylar.Add((m.Index, v));
             }
+            foreach (Match m in Regex.Matches(b, @"\d+"))
+            {
+                var v = m.Value;
+                if (v.Length == 22 && v.Substring(0, 11) == v.Substring(11)) v = v.Substring(0, 11);
+                if (v.Length == 11 && TcDogru(v) && !adaylar.Any(a => a.yer == m.Index)) adaylar.Add((m.Index, v));
+            }
             if (adaylar.Count == 0) return "";
-            // "T.C" / "KİMLİK" etiketine en yakın olan
-            var etiket = Regex.Matches(b, @"T\s*\.?\s*C\s*\.?|K[İI]ML[İI]K").Cast<Match>().Select(m => m.Index).ToList();
-            if (etiket.Count == 0) return adaylar[0].tc;
-            return adaylar.OrderBy(a => etiket.Where(e => e <= a.yer).Select(e => a.yer - e).DefaultIfEmpty(100000).Min()).First().tc;
+            var etiket = TcEtiket.Matches(b).Cast<Match>().Select(m => m.Index).ToList();
+            // Puan (küçük iyi): etikete uzaklık; önünde veli/anne/baba/hekim geçiyorsa büyük ceza; öğrenci/hasta etiketi yakınsa ödül; her sayfada tekrar eden (öğrencinin) ödül
+            double Puan((int yer, string tc) a)
+            {
+                double p = etiket.Where(e => e <= a.yer).Select(e => (double)(a.yer - e)).DefaultIfEmpty(5000).Min();
+                // Numaranın kime ait olduğu aynı satırdaki etiketten anlaşılır ("Veli T.C.: …", "Öğrenci TC: …");
+                // numara tek başına bir satırdaysa (tablo hücresi) bir üst satıra bakılır. Önceki satırdaki "Baba Adı: …" alanı sayılmaz.
+                int bas = a.yer > 0 ? b.LastIndexOf('\n', a.yer - 1) + 1 : 0;
+                if (b.Substring(bas, a.yer - bas).Count(char.IsLetter) < 2 && bas > 1) bas = b.LastIndexOf('\n', bas - 2) + 1;
+                bas = Math.Max(bas, a.yer - 70);
+                var once = b.Substring(bas, a.yer - bas);
+                var yak = Yakini.Matches(once).Cast<Match>().Select(x => x.Index).DefaultIfEmpty(-1).Max();
+                var ken = Kendisi.Matches(once).Cast<Match>().Select(x => x.Index).DefaultIfEmpty(-1).Max();
+                if (yak >= 0 && yak > ken) p += 10000;
+                else if (ken >= 0) p -= 40;
+                p -= 15 * (adaylar.Count(x => x.tc == a.tc) - 1);
+                return p;
+            }
+            return adaylar.OrderBy(Puan).ThenBy(a => a.yer).First().tc;
         }
 
         /// <summary>T.C. kimlik numarası sağlama kontrolü.</summary>
         public static bool TcDogru(string t)
         {
-            if (t == null || t.Length != 11 || t[0] == '0' || !t.All(char.IsDigit)) return false;
+            if (t == null || t.Length != 11 || t[0] == '0' || !t.All(c => c >= '0' && c <= '9')) return false;
             var d = t.Select(c => c - '0').ToArray();
             int tek = d[0] + d[2] + d[4] + d[6] + d[8], cift = d[1] + d[3] + d[5] + d[7];
             if (((tek * 7 - cift) % 10 + 10) % 10 != d[9]) return false;
@@ -177,45 +343,139 @@ namespace Sem.Rapor
         }
 
         // ------------------------------------------------------------------ Tarih ve süre
-        static DateTime? TarihBul(string b, string etiket)
+        static readonly string[] Aylar = { "OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN", "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK" };
+        static readonly string TarihDesen =
+            @"(?:(?<g>[0-3O]?[0-9O])\s*[./-]\s*(?<a>[01O]?[0-9O])\s*[./-]\s*(?<y>[12][0-9O]{3})" +
+            @"|(?<g>[0-3]?[0-9])\s*[./-]?\s*(?<ay>" + string.Join("|", Aylar.Select(D)) + @")\s*[./-]?\s*(?<y>[12][0-9O]{3}))";
+
+        /// <summary>Etiketlerden ilk bulunanın tarihi. Değer etiketin sağında ya da bir alt satırda (tablo hücresi) olabilir.</summary>
+        static DateTime? TarihBul(string b, params string[] etiketler)
         {
-            var m = Regex.Match(b, D(etiket) + @"[^\d\n]{0,40}?(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4})");
-            if (!m.Success) return null;
-            try { return new DateTime(int.Parse(m.Groups[3].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[1].Value)); }
-            catch { return null; }
+            foreach (var etiket in etiketler)
+            {
+                foreach (Match m in Regex.Matches(b, D(etiket) + @"[^\d\n]{0,40}?(?:\n[^\d\n]{0,40}?)?" + TarihDesen, Ro))
+                {
+                    var t = TarihCoz(m);
+                    if (t != null) return t;
+                }
+            }
+            return null;
         }
 
-        static bool SureBul(string b, RaporBilgi r)
+        static DateTime? TarihCoz(Match m)
         {
-            var m = Regex.Match(b, D("RAPORUN SÜRESİ") + @"\s*:?\s*([^\n(]{2,40})");
-            if (!m.Success) return false;
-            var s = m.Groups[1].Value.Trim();
-            r.SureMetni = Baslik(s);
-            r.Surekli = Katla(s).StartsWith("SUREKLI");
-            return true;
+            string R(string s) => s.Replace('O', '0');
+            int g, a, y;
+            if (!int.TryParse(R(m.Groups["g"].Value), out g) || !int.TryParse(R(m.Groups["y"].Value), out y)) return null;
+            if (m.Groups["ay"].Success)
+            {
+                var k = Katla(m.Groups["ay"].Value);
+                a = Array.FindIndex(Aylar, x => Katla(x) == k.Replace('0', 'O')) + 1;
+                if (a == 0) a = Array.FindIndex(Aylar, x => Katla(x) == k) + 1;
+                if (a == 0) return null;
+            }
+            else if (!int.TryParse(R(m.Groups["a"].Value), out a)) return null;
+            if (y < 2000 || y > DateTime.Today.Year + 15 || a < 1 || a > 12 || g < 1 || g > DateTime.DaysInMonth(y, a)) return null;
+            return new DateTime(y, a, g);
         }
 
-        static readonly Dictionary<string, int> Sayilar = new Dictionary<string, int>
-        { { "BIR", 1 }, { "IKI", 2 }, { "UC", 3 }, { "DORT", 4 }, { "BES", 5 }, { "ALTI", 6 }, { "YEDI", 7 }, { "SEKIZ", 8 }, { "DOKUZ", 9 }, { "ON", 10 }, { "ONIKI", 12 }, { "ONSEKIZ", 18 } };
+        static void SureBul(string b, RaporBilgi r)
+        {
+            foreach (var etiket in new[] { "RAPORUN SÜRESİ", "RAPOR SÜRESİ", "RAPOR GEÇERLİLİK SÜRESİ", "GEÇERLİLİK SÜRESİ", "GEÇERLİK SÜRESİ" })
+            {
+                var m = Regex.Match(b, D(etiket) + @"\s*:?\s*([^\n]{2,40})", Ro);
+                if (!m.Success) continue;
+                var s = m.Groups[1].Value.Trim();
+                r.SureMetni = Baslik(s);
+                r.Surekli = SuresizMi(s);
+                return;
+            }
+            // Etiketsiz: metinde "SÜRESİZ" / "SÜREKLİ" raporu
+            var sik = Katla(b);
+            if (sik.Contains("SURESIZ") || sik.Contains("SUREKLIRAPOR") || sik.Contains("RAPORSUREKLI")) { r.Surekli = true; r.SureMetni = "Süresiz"; }
+        }
 
-        /// <summary>"Bir Yıl", "2 YIL", "6 Ay", "İki Yıl Altı Ay" → (yıl, ay)</summary>
+        /// <summary>"Süresiz", "Sürekli", "Daimi", "Ömür boyu" → süresiz rapor.</summary>
+        public static bool SuresizMi(string s)
+        {
+            var k = Katla((s ?? "").ToUpper(Tr));
+            return k.StartsWith("SURESIZ") || k.StartsWith("SUREKLI") || k.StartsWith("DAIMI") || k.StartsWith("OMURBOYU") || k.StartsWith("KALICI");
+        }
+
+        static readonly Dictionary<string, double> Sayilar = new Dictionary<string, double>
+        {
+            { "BIR", 1 }, { "IKI", 2 }, { "UC", 3 }, { "DORT", 4 }, { "BES", 5 }, { "ALTI", 6 }, { "YEDI", 7 }, { "SEKIZ", 8 }, { "DOKUZ", 9 },
+            { "ON", 10 }, { "YIRMI", 20 }, { "OTUZ", 30 }, { "KIRK", 40 }, { "ELLI", 50 }, { "ALTMIS", 60 }, { "YETMIS", 70 }, { "SEKSEN", 80 }, { "DOKSAN", 90 },
+            { "BUCUK", 0.5 }, { "YARIM", 0.5 },
+        };
+
+        /// <summary>
+        /// "Bir Yıl", "2 YIL", "6 Ay", "İki Yıl Altı Ay", "On İki Ay", "Yirmi Dört Ay", "1,5 Yıl", "2 (İki) Yıl", "Bir buçuk yıl" → (yıl, ay).
+        /// Süresiz / anlaşılamayan: (0, 0).
+        /// </summary>
         public static (int yil, int ay) SureCoz(string s)
         {
-            int yil = 0, ay = 0, son = 0;
-            foreach (var k in s.ToUpper(Tr).Split(new[] { ' ', ',', '.', '/' }, StringSplitOptions.RemoveEmptyEntries).Select(Katla))
+            s = Normal(s).ToUpper(Tr);
+            if (SuresizMi(s)) return (0, 0);
+            // "2 (İKİ) YIL": rakamdan sonra yazıyla tekrarı atılır
+            s = Regex.Replace(s, @"(\d+(?:[.,]\d+)?)\s*\(\s*[" + Harf + @"\s]+\)", "$1");
+            // "2 YIL (24 AY)": birimden sonraki parantez aynı sürenin tekrarıdır
+            int par = s.IndexOf('(');
+            if (par > 0 && Regex.IsMatch(Katla(s.Substring(0, par)), "YIL|AY|SENE")) s = s.Substring(0, par);
+            s = s.Replace('(', ' ').Replace(')', ' ');
+            double ay = 0, sayi = 0; bool rakam = false, var_ = false;
+            foreach (Match t in Regex.Matches(s, @"\d+(?:[.,]\d+)?|[" + Harf + "]+"))
             {
-                int n;
-                if (int.TryParse(k, out n) || Sayilar.TryGetValue(k, out n)) son = n;
-                else if (k.StartsWith("YIL")) { yil += son > 0 ? son : 1; son = 0; }
-                else if (k == "AY" || k.StartsWith("AYL")) { ay += son > 0 ? son : 1; son = 0; }
+                var k = t.Value;
+                if (char.IsDigit(k[0]))
+                {
+                    double n; if (!double.TryParse(k.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out n)) continue;
+                    sayi = n; rakam = true; var_ = true; continue;
+                }
+                var w = Katla(k);
+                if (Sayilar.TryGetValue(w, out var d))
+                {
+                    if (rakam) { if (d == 0.5) sayi += 0.5; continue; } // "2 iki yıl": rakam esas
+                    sayi += d; var_ = true; continue;
+                }
+                if (w.StartsWith("YIL") || w == "SENE" || w.StartsWith("SENEL")) { ay += (var_ ? sayi : 1) * 12; sayi = 0; rakam = var_ = false; }
+                else if (w == "AY" || w.StartsWith("AYL")) { ay += var_ ? sayi : 1; sayi = 0; rakam = var_ = false; }
+                else if (var_ && w != "VE") { sayi = 0; rakam = var_ = false; } // birimsiz sayı (tarih, no) unutulur
             }
-            return (yil, ay);
+            int top = (int)Math.Round(ay);
+            return (top / 12, top % 12);
+        }
+
+        // ------------------------------------------------------------------ Öğrenci listesi
+        /// <summary>Listeyi çözer (test edilebilsin diye ayrı): öğrenciler, geçersiz TC'li atlanan satır sayısı, hata.</summary>
+        public static (List<Ogrenci> l, int atlanan, string hata) ListeCoz(string metin)
+        {
+            var satirlar = (metin ?? "").Replace("\r", "").Split('\n').Select(x => x.Split('\t')).ToList();
+            int bas = satirlar.FindIndex(s => s.Any(h => Katla(h).Contains("KIMLIKNO")) && s.Any(h => Katla(h) == "ADI"));
+            if (bas < 0) return (null, 0, "Başlık satırı bulunamadı. Listeyi başlığıyla birlikte (T.C. Kimlik No, Adı, Soyadı …) kopyalayıp yapıştırın.");
+            var h = satirlar[bas].Select(x => Katla(x)).ToList();
+            int Sutun(Func<string, bool> f) => h.FindIndex(x => f(x));
+            int cTc = Sutun(x => x.Contains("KIMLIKNO")), cNo = Sutun(x => x.Contains("RAPORKAYITNO") || x == "RAPORNO"),
+                cAd = Sutun(x => x == "ADI"), cSoyad = Sutun(x => x == "SOYADI"), cEgitim = Sutun(x => x.Contains("EGITIMTURU"));
+            if (cSoyad < 0) return (null, 0, "\"Soyadı\" sütunu bulunamadı.");
+            var l = new Dictionary<string, Ogrenci>(); int atlanan = 0;
+            foreach (var s in satirlar.Skip(bas + 1))
+            {
+                string A(int i) => i >= 0 && i < s.Length ? Normal(s[i]).Trim() : "";
+                if (s.All(x => x.Trim() == "")) continue;
+                var tc = A(cTc).Replace(" ", "");
+                if (!TcDogru(tc) || A(cAd) == "") { atlanan++; continue; }
+                l[tc] = new Ogrenci { Tc = tc, Ad = Baslik(A(cAd)), Soyad = Baslik(A(cSoyad)), No = A(cNo), Egitim = A(cEgitim) };
+            }
+            if (l.Count == 0) return (null, atlanan, "Listede geçerli TC kimlik numaralı öğrenci bulunamadı.");
+            return (l.Values.ToList(), atlanan, null);
         }
 
         // ------------------------------------------------------------------ Yardımcılar
         /// <summary>Türkçe harfleri sadeleştirir, boşluk ve noktalamayı atar: "ÇÖZGER RAPORU" → "COZGERRAPORU".</summary>
         public static string Katla(string s)
         {
+            s = s ?? "";
             var sb = new StringBuilder(s.Length);
             foreach (var c in s)
             {
@@ -227,11 +487,19 @@ namespace Sem.Rapor
                     case 'Ö': case 'ö': sb.Append('O'); break;
                     case 'Ş': case 'ş': sb.Append('S'); break;
                     case 'Ü': case 'ü': sb.Append('U'); break;
+                    case 'Â': case 'â': sb.Append('A'); break;
+                    case 'Î': case 'î': sb.Append('I'); break;
+                    case 'Û': case 'û': sb.Append('U'); break;
+                    case '̇': break;
                     default: if (char.IsLetterOrDigit(c)) sb.Append(char.ToUpperInvariant(c)); break;
                 }
             }
             return sb.ToString();
         }
+
+        /// <summary>Ad karşılaştırma anahtarı: büyük/küçük ve Türkçe harf farkı yok, kelimeler tek boşlukla ("ŞULE  ÖZ" → "SULE OZ").</summary>
+        public static string AdAnahtar(string s) =>
+            string.Join(" ", Normal(s).ToUpper(Tr).Split(new[] { ' ', '\t', '-', '.', ',' }, StringSplitOptions.RemoveEmptyEntries).Select(Katla).Where(x => x != ""));
 
         static int IlkIndeks(string s, params string[] l) => l.Select(x => s.IndexOf(x, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(-1).Min();
 
