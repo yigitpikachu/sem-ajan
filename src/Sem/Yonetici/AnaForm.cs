@@ -165,7 +165,11 @@ namespace Sem.Yonetici
             var yeniDuyuru = new Buton("Yeni duyuru", Ik.Megafon, ButonTuru.Birincil) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             dbas.Controls.Add(yeniDuyuru);
             dbas.Resize += (s, e) => yeniDuyuru.Location = new Point(dbas.Width - yeniDuyuru.Width, Tema.S(4));
-            yeniDuyuru.Click += (s, e) => Guvenli(() => { var h = AcikHedefler(); if (h.Count == 0) Tost("Açık bilgisayar yok."); else DuyuruGonder(h); });
+            yeniDuyuru.Click += (s, e) => Guvenli(() => { var h = AcikHedefler(); if (h.Count == 0 && Atlananlar(h).Count == 0) Tost("Bilgisayar yok."); else DuyuruGonder(h); });
+            var tekrarBtn = new Buton("Tekrarlayan", Ik.Takvim, ButonTuru.Ikincil) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            dbas.Controls.Add(tekrarBtn);
+            dbas.Resize += (s, e) => tekrarBtn.Location = new Point(yeniDuyuru.Left - tekrarBtn.Width - Tema.S(8), Tema.S(4));
+            tekrarBtn.Click += (s, e) => Guvenli(TekrarlayanDuyuruYonet);
             var dkart = new KartPanel { Dock = DockStyle.Fill, Padding = Tema.Pd(4, 8, 4, 12), BackColor = Renk.Zemin, Cizgisiz = true };
             duyurular = new DuyuruListesi { Dock = DockStyle.Fill };
             duyurular.MouseUp += (s, e) => { int i = duyurular.IndexFromPoint(e.Location); if (i >= 0) Guvenli(() => DuyuruDetay((DuyuruKaydi)duyurular.Items[i])); };
@@ -1458,7 +1462,9 @@ namespace Sem.Yonetici
         {
             if (surenIslemler.Contains("Duyuru")) { Tost("Önceki duyuru gönderiliyor, biraz bekleyin…"); return; }
             var atlanan = Atlananlar(h);
-            using (var f = new DuyuruYazForm(h.Count))
+            // Kapalı bilgisayarlara açılınca (geçerlilik süresi içinde) gönderilir; geçmiş kapalıysa bekletilemez
+            var ekNot = atlanan.Count == 0 ? "" : ayarlar.Duyurular ? atlanan.Count + " kapalı bilgisayara açılınca (" + DuyuruGecerlilikMetni + " içinde) gönderilecek." : atlanan.Count + " kapalı bilgisayara gitmeyecek (duyuru geçmişi kapalı).";
+            using (var f = new DuyuruYazForm(h.Count, ekNot))
             {
                 if (!Visible) { f.StartPosition = FormStartPosition.CenterScreen; f.TopMost = true; f.ShowInTaskbar = true; }
                 if ((Visible ? f.ShowDialog(this) : f.ShowDialog()) != DialogResult.OK) return;
@@ -1466,6 +1472,7 @@ namespace Sem.Yonetici
                 k.Hedef = h.Concat(atlanan).Select(p => p.Ad).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (ayarlar.Duyurular) DuyuruGecmisi.Ekle(k);
                 HedefKaydet(h, atlanan);
+                if (h.Count == 0) { Kaydet("Duyuru: bilgisayarlar açılınca gönderilecek (" + string.Join(", ", atlanan.Select(p => p.Baslik)) + ")", 0); Tost("Duyuru: açık bilgisayar yok, " + atlanan.Count + " bilgisayara açılınca gönderilecek."); return; }
                 DuyuruYolla(k, h);
             }
         }

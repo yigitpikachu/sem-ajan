@@ -87,10 +87,10 @@ namespace Sem.Yonetici
         public string Baslik => bas.Text.Trim();
         public string Metin => metin.Text.Trim();
 
-        public DuyuruYazForm(int kisi) : base("Duyuru gönder", 540, 520)
+        public DuyuruYazForm(int kisi, string ek = "") : base("Duyuru gönder", 540, 520)
         {
             int g = Icerik.Width;
-            var a = Yazi.Etiket(kisi + " bilgisayarın ekranının ortasında görünecek ve \"Tamam\"a basılana kadar kapanmayacak.", 10f, false, Renk.Yazi2, false);
+            var a = Yazi.Etiket((kisi > 0 ? kisi + " bilgisayarın ekranının ortasında görünecek ve \"Tamam\"a basılana kadar kapanmayacak." : "") + (ek != "" ? (kisi > 0 ? " " : "") + ek : ""), 10f, false, Renk.Yazi2, false);
             a.SetBounds(0, 0, g, Tema.S(40));
             Icerik.Controls.Add(a);
             Diyalog.Baslik(Icerik, "Başlık", Tema.S(48));
