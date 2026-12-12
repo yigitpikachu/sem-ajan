@@ -520,6 +520,7 @@ namespace Sem.Rapor
                 Arsivle(k, pdf);
                 bool degisti = onceki != null || kontroller.Count > 0;
                 Olay((degisti ? "Fotoğrafın yerine PDF'i konuldu: " : "Arşivlendi: ") + Etiket(k) + (k.Isaret != "" ? " (incelenecek: " + k.Isaret + ")" : ""), k.Isaret != "" ? 2 : 1);
+                if (k.Tc != "" && OgrenciListesi().Count > 0 && OgrenciBul(k.Tc) == null) Olay("Yeni öğrenci (listede yok): " + k.Ad + " · " + k.Tur, 1);
                 if (canli) { await tg.Tepki(ilk.Id, "👍"); await tg.Yanitla(ilk.Id, "✅ Arşivlendi: " + Etiket(k) + (degisti ? " (önceki fotoğrafın yerine bu PDF konuldu)" : "")); }
                 else await EskiyeTepki(ilk.Id, "👍");
                 // Kontrolde bekleyen fotoğrafın 👀'ü 👍 olur
@@ -1020,7 +1021,7 @@ namespace Sem.Rapor
                     ["id"] = k.Id, ["durum"] = k.Durum, ["tur"] = k.Tur, ["alt"] = k.AltTur, ["ad"] = k.Ad, ["tc"] = k.Tc, ["no"] = k.No,
                     ["tarih"] = k.Tarih, ["bitis"] = k.Bitis, ["surekli"] = k.Surekli, ["dosya"] = k.Dosya, ["eklendi"] = k.Eklendi,
                     ["gonderen"] = k.Gonderen, ["neden"] = k.Neden, ["metin"] = k.Durum == "kontrol" ? k.Metin : "",
-                    ["isaret"] = gorme ? "" : k.Isaret, ["egitim"] = k.Tc != "" && egitim.TryGetValue(k.Tc, out var e) ? e : "",
+                    ["isaret"] = gorme ? "" : k.Isaret, ["egitim"] = k.Tc != "" && egitim.TryGetValue(k.Tc, out var e) ? e : (k.Tc != "" && liste.Count > 0 ? "Yeni öğrenci" : ""),
                 }).ToList(),
                 ["atlananlar"] = atl.Select(k => new Dictionary<string, object>
                 {

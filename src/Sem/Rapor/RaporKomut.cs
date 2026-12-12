@@ -297,7 +297,7 @@ namespace Sem.Rapor
             if (l.Count == 0 || k.Tc == "") return;
             var o = OgrenciBul(k.Tc);
             var ekle = new List<string>();
-            if (o == null) ekle.Add(ListeIsaretleri[0]);
+            if (o == null) { } // listede yok = yeni öğrenci: işaret konmaz, olay olarak bildirilir (Osman)
             else
             {
                 bool elle = k.AdKaynak == "elle";
