@@ -1024,7 +1024,7 @@ namespace Sem.Yonetici
         public bool Paylasim, Telefon;
         readonly Anahtar onizleme, dosya, yazici, program, duvar, duyuru, paylasim, telefon, yanit, klasik, tusGosterge;
 
-        public AyarlarForm(YonetimAyar mevcut, bool paylasimAcik, bool telefonAcik, Action acKapAc) : base("Ayarlar", 520, 980)
+        public AyarlarForm(YonetimAyar mevcut, bool paylasimAcik, bool telefonAcik, Action acKapAc, Action otomatikAc = null) : base("Ayarlar", 520, 1060)
         {
             int g = Icerik.Width;
             Ayar = mevcut;
@@ -1079,6 +1079,17 @@ namespace Sem.Yonetici
             y += Tema.S(56);
             tusGosterge = new Anahtar("Caps Lock ve Num Lock göstergesi", "") { Location = new Point(0, y), Width = g, Acik = mevcut.TusGosterge };
             Icerik.Controls.Add(tusGosterge); y += Tema.S(40);
+
+            y += Tema.S(8);
+            var ust4 = Yazi.UstBaslik("Otomatik işler", Renk.Yazi3); ust4.Location = new Point(0, y);
+            Icerik.Controls.Add(ust4);
+            y += Tema.S(24);
+            var otoNot = Yazi.Etiket("Sabah durum kartı, akşam bakımı, gece yedeği ve kapalı bilgisayarlara duyuru süresi.", 9.5f, false, Renk.Yazi2, false);
+            otoNot.SetBounds(0, y + Tema.S(2), g - Tema.S(130), Tema.S(40));
+            var otoBtn = new Buton("Düzenle", Ik.Zamanlayici, ButonTuru.Ikincil) { Height = Tema.S(38) };
+            otoBtn.Location = new Point(g - otoBtn.Width, y);
+            otoBtn.Click += (s, e) => otomatikAc?.Invoke();
+            Icerik.Controls.Add(otoNot); Icerik.Controls.Add(otoBtn);
             paylasim.Degisti += (s, e) => { telefon.Enabled = paylasim.Acik; telefon.Invalidate(); };
             telefon.Enabled = paylasim.Acik;
 

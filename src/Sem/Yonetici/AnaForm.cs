@@ -2339,7 +2339,7 @@ namespace Sem.Yonetici
         {
             var bu = BuPc()?.SonDurum;
             bool eskiPay = bu == null || bu["paylasim"] != "0", eskiTel = bu == null || bu["telefon"] != "0";
-            using (var f = new AyarlarForm(YonetimAyar.Oku(), eskiPay, eskiTel, () => Guvenli(AcilisKapanis)))
+            using (var f = new AyarlarForm(YonetimAyar.Oku(), eskiPay, eskiTel, () => Guvenli(AcilisKapanis), () => Guvenli(OtomatikIsler)))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
                 if (f.Paylasim != eskiPay || f.Telefon != eskiTel)

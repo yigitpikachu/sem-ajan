@@ -140,10 +140,6 @@ namespace Sem.Yonetici
         }
 
         // Sonraki adımlarda doldurulur
-        void SabahKarti(bool elle) { }
-        void SabahKartiZamani(DateTime simdi) { }
-        void BakimZamani(DateTime simdi) { }
-        void YedekZamani(DateTime simdi) { }
 
         // ------------------------------------------------------------------ Bekleyen duyurular (kapalı bilgisayarlara açılınca)
         string DuyuruGecerlilikMetni => ayarlar.DuyuruGecerlilikSaat % 24 == 0 ? (ayarlar.DuyuruGecerlilikSaat / 24) + " gün" : ayarlar.DuyuruGecerlilikSaat + " saat";
@@ -276,6 +272,565 @@ namespace Sem.Yonetici
                 f.Shown += (s, e) => ciz();
                 f.ShowDialog(this);
             }
+        }
+
+        // ------------------------------------------------------------------ Sabah durum kartı
+        // Açık günlerde ayarlanan saatte (varsayılan 09:15) bir kez: açılmayan bilgisayarlar, yazıcı, internet ve son hız testi,
+        // bekleyen sağlık sorunları ve sorun bildirimleri, akşam bakımı ve gece yedeği sonucu. Saatin yanındaki menüden her an istenebilir.
+        readonly DateTime panelBasladi = DateTime.Now;
+        int sabahHazirlaniyor;
+
+        void SabahKartiZamani(DateTime simdi)
+        {
+            if (!ayarlar.SabahKart || ayarlar.Kapanma[(int)simdi.DayOfWeek] == "") return;
+            var bugun = simdi.ToString("yyyy-MM-dd");
+            TimeSpan ts;
+            if (ayarlar.SabahKartGun == bugun || !TimeSpan.TryParse(ayarlar.SabahKartSaat, out ts)) return;
+            if (simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(3)) return;
+            if ((simdi - panelBasladi).TotalMinutes < 2) return; // önce bilgisayarların durumu bir kez alınsın
+            ayarlar.SabahKartGun = bugun; ayarlar.Yaz();
+            SabahKarti(false);
+        }
+
+        class SabahOzeti { public List<(string Metin, int Tur)> Satirlar = new List<(string, int)>(); public string Kisa = ""; public int Tur; }
+
+        void SabahKarti(bool elle)
+        {
+            if (Interlocked.Exchange(ref sabahHazirlaniyor, 1) == 1) { if (elle) Tost("Sabah durumu hazırlanıyor…"); return; }
+            if (elle) Tost("Sabah durumu hazırlanıyor…");
+            List<Pc> h; lock (pcKilit) h = pcler.ToList();
+            var a = ayarlar;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var o = SabahOzetiHazirla(h, a);
+                    Kaydet("Sabah durumu: " + o.Kisa, o.Tur);
+                    BeginInvoke((Action)(() =>
+                    {
+                        try { new BildirimForm("Sabah durumu · " + DateTime.Now.ToString("d MMMM dddd", Tr), o.Kisa + "\nAyrıntı için tıklayın", Ik.Gunes, o.Tur == 2 ? Renk.Turuncu : Renk.Yesil, () => Guvenli(() => SabahDetay(o))).Show(); } catch { }
+                    }));
+                }
+                catch (Exception ex) { Kaydet("Sabah durumu hazırlanamadı: " + ex.Message, 2); }
+                finally { Interlocked.Exchange(ref sabahHazirlaniyor, 0); }
+            });
+        }
+
+        SabahOzeti SabahOzetiHazirla(List<Pc> h, YonetimAyar a)
+        {
+            var o = new SabahOzeti(); var kisa = new List<string>(); bool sorun = false;
+            int gun = (int)DateTime.Now.DayOfWeek;
+            // Bilgisayarlar: bugün açılması beklenip açılmayanlar (sabah açılma listesinde olmayanlar hariç)
+            var acik = h.Where(p => p.Acik).ToList();
+            var acilmayan = h.Where(p => !p.Acik && !a.Acilmayan.Contains(p.Ad) && !BuPc(p)).ToList();
+            o.Satirlar.Add((acik.Count + "/" + h.Count + " bilgisayar açık", 1));
+            if (acilmayan.Count > 0)
+            {
+                sorun = true;
+                o.Satirlar.Add(("Açılmayan: " + string.Join(", ", acilmayan.Select(p => p.Baslik)) + (a.Acilis[gun] != "" ? " (sabah açılma " + a.Acilis[gun] + "; Wake-on-LAN kapalı ya da elektrik kesik olabilir)" : ""), 2));
+                kisa.Add(acilmayan.Count + " bilgisayar açılmadı");
+            }
+            else kisa.Add("bilgisayarlar açık");
+            // Yazıcı ve internet: Müdür bilgisayarından
+            var yon = Izleme.YoneticiBul(h);
+            if (yon == null) o.Satirlar.Add(("Yazıcı ve internet bilgisi için Müdür bilgisayarı açık olmalı", 0));
+            else
+            {
+                var d = yon.SonDurum;
+                var yd = d?["yazici_durum"] ?? "";
+                try
+                {
+                    var t = Baglanti.Gonder(yon.Ip, new Mesaj("TONER_DURUM"), 15000);
+                    if (!t.Tamam) o.Satirlar.Add(("Yazıcı: " + t["aciklama"], 0));
+                    else if (t["ulasti"] != "1") { o.Satirlar.Add(("Yazıcıya ulaşılamıyor (kapalı ya da ağda değil)", 2)); kisa.Add("yazıcıya ulaşılamıyor"); sorun = true; }
+                    else
+                    {
+                        var parca = new List<string> { yd != "" && yd != "ulasilamadi" ? yd : "hazır" };
+                        int yz; if (int.TryParse(t["yuzde"], out yz) && yz >= 0) parca.Add("toner %" + yz);
+                        if (t["kalan_gun"] != "") parca.Add("toner tahminen " + t["kalan_gun"] + " gün");
+                        bool yu = (yd != "" && yd != "ulasilamadi") || t["uyari"] != "";
+                        o.Satirlar.Add(("Yazıcı: " + string.Join(", ", parca) + (t["uyari"] != "" ? " · " + t["uyari"] : ""), yu ? 2 : 1));
+                        kisa.Add(yu ? "yazıcı: " + (yd != "" && yd != "ulasilamadi" ? yd : t["uyari"]) : "yazıcı hazır");
+                        sorun |= yu;
+                    }
+                }
+                catch (Exception ex) { o.Satirlar.Add(("Yazıcı okunamadı: " + ex.Message, 0)); }
+                try
+                {
+                    var k = Baglanti.Gonder(yon.Ip, new Mesaj("INTERNET_KARNE") { ["ay"] = DateTime.Today.ToString("yyyy-MM") }, 15000);
+                    var satirlar = Izleme.Satirlar(k.Veri);
+                    var kes = satirlar.FirstOrDefault(x => x[0] == "S");
+                    var hiz = satirlar.Where(x => x[0] == "H" && x.Length >= 5).OrderByDescending(x => x[1]).FirstOrDefault();
+                    DateTime z;
+                    if (kes != null && Izleme.Zaman(kes[1], out z)) { o.Satirlar.Add(("İnternet kesik (" + z.ToString("HH:mm") + "'den beri)", 2)); kisa.Add("internet kesik"); sorun = true; }
+                    else if (d != null && Izleme.Zaman(d["internet_olcum"], out z) && (DateTime.Now - z).TotalMinutes < 10) { o.Satirlar.Add(("İnternet bağlı", 1)); kisa.Add("internet bağlı"); }
+                    else o.Satirlar.Add(("İnternet henüz ölçülmedi", 0));
+                    if (hiz != null && Izleme.Zaman(hiz[1], out z))
+                        o.Satirlar.Add(("Son hız testi " + z.ToString("d MMM HH:mm", Tr) + ": ↓ " + Izleme.Ondalik(Izleme.Ciftle(hiz[2])) + " · ↑ " + Izleme.Ondalik(Izleme.Ciftle(hiz[3])) + " Mbit/sn", 0));
+                    var dun = satirlar.Where(x => x[0] == "K" && x.Length >= 4 && x[1].StartsWith(DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd"))).Count();
+                    if (dun > 0) o.Satirlar.Add(("Dün " + dun + " internet kesintisi oldu", 2));
+                }
+                catch (Exception ex) { o.Satirlar.Add(("İnternet bilgisi alınamadı: " + ex.Message, 0)); }
+            }
+            // Bilgisayar sağlığı ve sorun bildirimleri
+            int saglik = SaglikTarama.SorunluSayisi(h);
+            if (saglik > 0) { o.Satirlar.Add(("Bilgisayar sağlığı: " + saglik + " bilgisayarda sorun var", 2)); kisa.Add(saglik + " sağlık sorunu"); sorun = true; }
+            int bildirim = Izleme.Sorunlar().Count(x => x.Durum != "goruldu");
+            if (bildirim > 0) { o.Satirlar.Add(("Öğretmenlerden " + bildirim + " yeni sorun bildirimi", 2)); kisa.Add(bildirim + " sorun bildirimi"); sorun = true; }
+            // Akşam bakımı sonuçları (son 3 gün)
+            var bakim = h.Where(p => p.SonDurum != null && p.SonDurum["bakim_sonuc"] != "").Select(p => (p, x: p.SonDurum["bakim_sonuc"].Split(new[] { '|' }, 3))).Where(t => t.x.Length == 3 && DateTime.TryParse(t.x[0], out var bz) && (DateTime.Now - bz).TotalDays < 3).ToList();
+            if (bakim.Count > 0)
+            {
+                int hatali = bakim.Count(t => t.x[1] == "h");
+                o.Satirlar.Add(("Akşam bakımı: " + bakim.Count + " bilgisayarda yapıldı" + (hatali > 0 ? ", " + hatali + " tanesinde sorun" : ""), hatali > 0 ? 2 : 1));
+                foreach (var t in bakim) o.Satirlar.Add(("   " + t.p.Baslik + ": " + t.x[2], t.x[1] == "h" ? 2 : 0));
+                if (hatali > 0) { kisa.Add("bakımda " + hatali + " sorun"); sorun = true; }
+            }
+            else if (a.BakimAcik && a.BakimSon != "" && DateTime.TryParse(a.BakimSon.Split('|')[0], out var bs) && (DateTime.Now - bs).TotalDays < 3)
+                o.Satirlar.Add(("Akşam bakımı: " + a.BakimSon.Substring(a.BakimSon.IndexOf('|') + 1), 0));
+            // Gece yedeği
+            if (a.YedekAcik && a.YedekSon != "")
+            {
+                var y = a.YedekSon.Split(new[] { '|' }, 3);
+                if (y.Length == 3 && DateTime.TryParse(y[0], out var yz) && (DateTime.Now - yz).TotalDays < 3)
+                {
+                    o.Satirlar.Add(("Gece yedeği (" + yz.ToString("d MMM HH:mm", Tr) + "): " + y[2], y[1] == "h" ? 2 : 1));
+                    if (y[1] == "h") { kisa.Add("yedekte sorun"); sorun = true; }
+                }
+            }
+            o.Tur = sorun ? 2 : 1;
+            o.Kisa = string.Join(", ", kisa);
+            if (o.Kisa != "") o.Kisa = char.ToUpper(o.Kisa[0]) + o.Kisa.Substring(1);
+            return o;
+        }
+
+        void SabahDetay(SabahOzeti o)
+        {
+            PaneliAc();
+            using (var f = new ModernForm("Sabah durumu · " + DateTime.Now.ToString("d MMMM dddd", Tr), 620, 480))
+            {
+                var liste = new SatirListesi();
+                liste.Kutu.SetBounds(0, 0, f.Icerik.Width, f.Icerik.Height - Tema.S(52));
+                liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+                f.Icerik.Controls.Add(liste.Kutu);
+                liste.Temizle();
+                foreach (var x in o.Satirlar) liste.Metin(x.Metin, x.Tur == 2 ? Renk.HataKoyu : x.Tur == 1 ? Renk.YesilKoyu : Renk.Yazi2, 9.75f, x.Tur == 2);
+                liste.Bitir();
+                var ok = Diyalog.AltDugmeler(f, "Tamam", ButonTuru.Ikincil);
+                ok.Click += (s, e) => f.Close();
+                f.ShowDialog(this);
+            }
+        }
+
+        // ------------------------------------------------------------------ Akşam bakım penceresi
+        // Ayarlanan gün ve saatte (varsayılan kapalı; ör. Cuma 18:00): kapalı bilgisayarlar ağdan açılır, eski Sem güncellenir,
+        // sonra her bilgisayara tek BAKIM işi gider (temizlik, hızlı virüs taraması, Windows Update). İş sürerken otomatik kapanma bekler;
+        // bitince oturum açık değilse bilgisayar kendini kapatır. Sonuç ertesi sabah kartında görünür. Müdür bilgisayarı ve panel açık olmalı.
+        int bakimSuruyor;
+
+        void BakimZamani(DateTime simdi)
+        {
+            if (!ayarlar.BakimAcik || (int)simdi.DayOfWeek != ayarlar.BakimGun) return;
+            TimeSpan ts;
+            if (!TimeSpan.TryParse(ayarlar.BakimSaat, out ts) || simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(2)) return;
+            if (ayarlar.BakimSon.StartsWith(simdi.ToString("yyyy-MM-dd"))) return;
+            BakimBaslat(false);
+        }
+
+        void BakimBaslat(bool elle)
+        {
+            if (Interlocked.Exchange(ref bakimSuruyor, 1) == 1) { if (elle) Tost("Akşam bakımı zaten sürüyor."); return; }
+            var a = ayarlar;
+            a.BakimSon = DateTime.Now.ToString("s") + "|s|başladı"; a.Yaz();
+            Kaydet("Akşam bakımı başladı" + (elle ? " (elle)" : ""), 0);
+            Tost("Akşam bakımı başladı: kapalı bilgisayarlar açılıyor…");
+            Task.Run(() =>
+            {
+                try
+                {
+                    List<Pc> tum; lock (pcKilit) tum = pcler.Where(p => !BuPc(p)).ToList();
+                    // 1) Kapalı olanları ağdan aç (sabah açılmayacaklar listesindekiler hariç)
+                    var kapali = tum.Where(p => !p.Acik && !a.Acilmayan.Contains(p.Ad)).ToList();
+                    int sinyal = 0;
+                    foreach (var p in kapali) try { Baglanti.Uyandir(p.Mac); sinyal++; } catch { }
+                    if (sinyal > 0)
+                    {
+                        Kaydet("Akşam bakımı: " + sinyal + " bilgisayara açma sinyali gönderildi, 4 dakika beklenecek", 0);
+                        for (int i = 0; i < 8 && kapali.Any(p => !p.Acik); i++) { Thread.Sleep(30000); try { BeginInvoke((Action)Yenile); } catch { } }
+                        Thread.Sleep(5000);
+                    }
+                    var acik = tum.Where(p => p.Acik).ToList();
+                    var acilmayan = kapali.Where(p => !p.Acik).Select(p => p.Baslik).ToList();
+                    if (acilmayan.Count > 0) Kaydet("Akşam bakımı: açılmayan bilgisayarlar: " + string.Join(", ", acilmayan) + " (Wake-on-LAN kapalı olabilir)", 2);
+                    if (acik.Count == 0) { BakimBitir(a, "h", "açık bilgisayar yok" + (acilmayan.Count > 0 ? ", " + acilmayan.Count + " açılmadı" : "")); return; }
+                    // 2) Eski Sem'leri güncelle (bu bilgisayardaki sürümle); hizmet yeniden başlayınca bakım gönderilir
+                    var bu = GuncellemeForm.SurumOku(Sabitler.Surum);
+                    var eski = acik.Where(p => GuncellemeForm.SurumOku(p.SonDurum?["surum"]) is Version v && bu != null && v < bu).ToList();
+                    if (eski.Count > 0)
+                    {
+                        byte[] exe = null;
+                        try { var vi = System.Diagnostics.FileVersionInfo.GetVersionInfo(AjanAyar.KurulumExe); if (vi.ProductName == "Sem Ajan" && new Version(vi.FileMajorPart, vi.FileMinorPart, vi.FileBuildPart) >= bu) exe = File.ReadAllBytes(AjanAyar.KurulumExe); } catch { }
+                        if (exe != null)
+                        {
+                            int ok = 0;
+                            foreach (var p in eski) try { if (Baglanti.Gonder(p.Ip, new Mesaj("GUNCELLE") { Veri = exe }, 60000).Tamam) ok++; } catch { }
+                            exe = null;
+                            Kaydet("Akşam bakımı: " + ok + "/" + eski.Count + " bilgisayarda Sem güncellemesi başladı", ok == eski.Count ? 1 : 2);
+                            Thread.Sleep(TimeSpan.FromSeconds(90));
+                            try { BeginInvoke((Action)Yenile); } catch { }
+                            Thread.Sleep(10000);
+                        }
+                    }
+                    // 3) Bakım işi (tek istek; sonucu iş takibiyle Etkinlik'e düşer)
+                    var hedef = tum.Where(p => p.Acik).ToList();
+                    int gonderilen = 0, eskiSem = 0; var hatalar = new List<string>();
+                    var grup = new IsGrubu { Islem = "Akşam bakımı" };
+                    Parallel.ForEach(hedef, new ParallelOptions { MaxDegreeOfParallelism = 4 }, p =>
+                    {
+                        try
+                        {
+                            var m = new Mesaj("BAKIM"); m["wu"] = a.BakimWu ? "1" : "0"; m["kapat"] = a.BakimKapat ? "1" : "0";
+                            var c = Baglanti.Gonder(p.Ip, m, 15000);
+                            if (c.Tamam && c["is"] != "") { Interlocked.Increment(ref gonderilen); IsTakibeAl(grup, p, c["is"]); Kaydet(p.Baslik + ": " + c["aciklama"], 0); }
+                            else if (!c.Tamam && c["aciklama"].StartsWith("Bilinmeyen")) { Interlocked.Increment(ref eskiSem); Kaydet(p.Baslik + ": akşam bakımı yapılamadı, Sem güncellenmeli", 2); }
+                            else { lock (hatalar) hatalar.Add(p.Baslik); Kaydet(p.Baslik + ": akşam bakımı: " + c["aciklama"], 2); }
+                        }
+                        catch (Exception ex) { lock (hatalar) hatalar.Add(p.Baslik); Kaydet(p.Baslik + ": akşam bakımı: " + ex.Message, 2); }
+                    });
+                    IsGrubuHazir(grup, gonderilen);
+                    var ozet = gonderilen + " bilgisayarda başladı" + (acilmayan.Count > 0 ? ", " + acilmayan.Count + " açılmadı" : "") + (eskiSem > 0 ? ", " + eskiSem + " eski Sem" : "") + (hatalar.Count > 0 ? ", " + hatalar.Count + " hata" : "");
+                    BakimBitir(a, acilmayan.Count + eskiSem + hatalar.Count > 0 ? "h" : "t", ozet);
+                }
+                catch (Exception ex) { BakimBitir(a, "h", "hata: " + ex.Message); }
+            });
+        }
+
+        void BakimBitir(YonetimAyar a, string tur, string ozet)
+        {
+            try { BeginInvoke((Action)(() => { ayarlar.BakimSon = DateTime.Now.ToString("s") + "|" + tur + "|" + ozet; ayarlar.Yaz(); })); } catch { }
+            Kaydet("Akşam bakımı: " + ozet + (tur == "t" ? "; bilgisayarlar işi bitirince kapanacak" : ""), tur == "h" ? 2 : 1);
+            Tost("Akşam bakımı: " + ozet);
+            Interlocked.Exchange(ref bakimSuruyor, 0);
+        }
+
+        // ------------------------------------------------------------------ Gece yedeği
+        // Her açık gün ayarlanan saatte: her bilgisayarın "Sem Dosyalar" klasörü (ve istenirse ek bir klasör) Müdür bilgisayarına.
+        // Yalnız değişen dosyalar çekilir, bilgisayar bilgisayar ve dosya dosya (bellekte tek dosya). Düzen:
+        //   <yedek>\<PC>\Güncel\...          son hâl
+        //   <yedek>\<PC>\Eski\<yyyy-MM-dd>\... o gün değişen/silinen dosyanın önceki hâli (30 gün tutulur)
+        int yedekSuruyor;
+        const string YedekListeAdi = ".sem-yedek.txt";
+
+        void YedekZamani(DateTime simdi)
+        {
+            if (!ayarlar.YedekAcik || ayarlar.Kapanma[(int)simdi.DayOfWeek] == "") return;
+            TimeSpan ts;
+            if (!TimeSpan.TryParse(ayarlar.YedekSaat, out ts) || simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(3)) return;
+            if (ayarlar.YedekSon.StartsWith(simdi.ToString("yyyy-MM-dd"))) return;
+            YedekAl(false);
+        }
+
+        static string PcKlasorAdi(string ad) => string.Concat((ad ?? "").Split(Path.GetInvalidFileNameChars())).Trim().TrimEnd('.');
+
+        void YedekAl(bool elle)
+        {
+            if (Interlocked.Exchange(ref yedekSuruyor, 1) == 1) { if (elle) Tost("Gece yedeği zaten sürüyor."); return; }
+            var a = ayarlar;
+            a.YedekSon = DateTime.Now.ToString("s") + "|s|başladı"; a.Yaz();
+            string kok = a.YedekYol, ek = a.YedekEk; int sinirMb = a.YedekSinirMb, gun = a.YedekGun;
+            List<Pc> tum; lock (pcKilit) tum = pcler.ToList();
+            Kaydet("Gece yedeği başladı → " + kok, 0);
+            if (elle) Tost("Gece yedeği başladı. İlerleme Etkinlik sayfasında.");
+            Task.Run(() =>
+            {
+                int pcOk = 0, toplamDosya = 0, hataDosya = 0; long toplamBayt = 0;
+                var atlanan = new List<string>(); var eskiSem = new List<string>(); var hataPc = new List<string>();
+                try
+                {
+                    try { Directory.CreateDirectory(kok); }
+                    catch (Exception ex) { YedekBitir("h", "yedek klasörü açılamadı (" + kok + "): " + ex.Message + ". USB disk takılı mı?"); return; }
+                    var acik = tum.Where(p => p.Acik).ToList();
+                    atlanan.AddRange(tum.Where(p => !p.Acik).Select(p => p.Baslik));
+                    int sira = 0;
+                    foreach (var p in acik)
+                    {
+                        sira++;
+                        if (elle) Tost("Gece yedeği: " + p.Baslik + " (" + sira + "/" + acik.Count + ")");
+                        Mesaj c;
+                        try { var m = new Mesaj("YEDEK_LISTE"); m["ek"] = ek; m["sinir_mb"] = sinirMb.ToString(); c = Baglanti.Gonder(p.Ip, m, 60000); }
+                        catch (Exception ex) { hataPc.Add(p.Baslik); Kaydet(p.Baslik + ": yedek listesi alınamadı: " + ex.Message, 2); continue; }
+                        if (!c.Tamam) { if (c["aciklama"].StartsWith("Bilinmeyen")) eskiSem.Add(p.Baslik); else hataPc.Add(p.Baslik); Kaydet(p.Baslik + ": yedek alınamadı: " + (c["aciklama"].StartsWith("Bilinmeyen") ? "Sem güncellenmeli" : c["aciklama"]), 2); continue; }
+                        var r = YedekPc(p, c, Path.Combine(kok, PcKlasorAdi(p.Ad)), gun);
+                        pcOk++; toplamDosya += r.Dosya; hataDosya += r.Hata; toplamBayt += r.Bayt;
+                        Kaydet(p.Baslik + ": yedek " + (r.Dosya == 0 ? "güncel, değişen dosya yok" : r.Dosya + " dosya (" + (r.Bayt / 1048576.0).ToString("0.#") + " MB)") + (r.Hata > 0 ? ", " + r.Hata + " dosya alınamadı" : "") + (c["buyuk"] != "0" && c["buyuk"] != "" ? ", " + c["buyuk"] + " büyük dosya atlandı (" + sinirMb + " MB üstü)" : ""), r.Hata > 0 ? 2 : 1);
+                    }
+                    var ozet = pcOk + " bilgisayar, " + toplamDosya + " değişen dosya (" + (toplamBayt / 1048576.0).ToString("0.#") + " MB)" +
+                        (hataDosya > 0 ? ", " + hataDosya + " dosya alınamadı" : "") + (atlanan.Count > 0 ? " · " + atlanan.Count + " kapalı, atlandı" : "") +
+                        (eskiSem.Count > 0 ? " · " + eskiSem.Count + " eski Sem" : "") + (hataPc.Count > 0 ? " · " + hataPc.Count + " bilgisayarda hata" : "");
+                    YedekBitir(hataDosya + hataPc.Count + eskiSem.Count > 0 ? "h" : "t", ozet);
+                }
+                catch (Exception ex) { YedekBitir("h", "hata: " + ex.Message); }
+            });
+        }
+
+        void YedekBitir(string tur, string ozet)
+        {
+            try { BeginInvoke((Action)(() => { ayarlar.YedekSon = DateTime.Now.ToString("s") + "|" + tur + "|" + ozet; ayarlar.Yaz(); })); } catch { }
+            Kaydet("Gece yedeği: " + ozet, tur == "h" ? 2 : 1);
+            Tost("Gece yedeği bitti: " + ozet);
+            Interlocked.Exchange(ref yedekSuruyor, 0);
+        }
+
+        (int Dosya, int Hata, long Bayt) YedekPc(Pc p, Mesaj liste, string pcKok, int gun)
+        {
+            var guncel = Path.Combine(pcKok, "Güncel");
+            var eskiKok = Path.Combine(pcKok, "Eski", DateTime.Today.ToString("yyyy-MM-dd"));
+            Directory.CreateDirectory(guncel);
+            var kayitYol = Path.Combine(pcKok, YedekListeAdi);
+            // Önceki yedek: göreli yol → boyut|zaman
+            var onceki = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try { if (File.Exists(kayitYol)) foreach (var x in File.ReadAllLines(kayitYol)) { var q = x.Split('\t'); if (q.Length == 3) onceki[q[0]] = q[1] + "|" + q[2]; } } catch { }
+            var simdiki = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            int dosya = 0, hata = 0; long bayt = 0;
+            string Guvenli(string rel) => string.Join("\\", rel.Split('\\').Where(x => x != "" && x != "." && x != "..").Select(x => string.Concat(x.Split(Path.GetInvalidFileNameChars()))));
+            void EskiyeTasi(string rel)
+            {
+                var g = Path.Combine(guncel, rel);
+                if (!File.Exists(g)) return;
+                var e = Path.Combine(eskiKok, rel);
+                Directory.CreateDirectory(Path.GetDirectoryName(e));
+                if (File.Exists(e)) File.Delete(e); // aynı gün ikinci değişiklik: günün ilk hâli kalır yerine son önceki hâl
+                File.Move(g, e);
+            }
+            foreach (var satir in System.Text.Encoding.UTF8.GetString(liste.Veri ?? new byte[0]).Split('\n'))
+            {
+                var q = satir.Split('\t');
+                if (q.Length < 4) continue;
+                var rel = Guvenli(q[1]); if (rel == "") continue;
+                var imza = q[2] + "|" + q[3];
+                string eski;
+                if (onceki.TryGetValue(rel, out eski) && eski == imza && File.Exists(Path.Combine(guncel, rel))) { simdiki[rel] = imza; continue; }
+                try
+                {
+                    var c = Baglanti.Gonder(p.Ip, new Mesaj("DOSYA_AL") { ["yol"] = q[0] }, 120000);
+                    if (!c.Tamam) { hata++; if (onceki.TryGetValue(rel, out eski)) simdiki[rel] = eski; continue; }
+                    EskiyeTasi(rel);
+                    var hedef = Path.Combine(guncel, rel);
+                    Directory.CreateDirectory(Path.GetDirectoryName(hedef));
+                    File.WriteAllBytes(hedef, c.Veri);
+                    long ticks; if (long.TryParse(q[3], out ticks)) try { File.SetLastWriteTimeUtc(hedef, new DateTime(ticks, DateTimeKind.Utc)); } catch { }
+                    simdiki[rel] = imza; dosya++; bayt += c.Veri.Length;
+                }
+                catch { hata++; if (onceki.TryGetValue(rel, out eski)) simdiki[rel] = eski; }
+            }
+            // Bilgisayardan silinen dosyalar: Güncel'den Eski'ye (30 gün geri alınabilir)
+            if (liste.Veri != null && liste.Veri.Length > 0 || onceki.Count < 50)
+                foreach (var rel in onceki.Keys.Where(k => !simdiki.ContainsKey(k)).ToList()) try { EskiyeTasi(rel); } catch { }
+            try { File.WriteAllLines(kayitYol, simdiki.Select(x => x.Key + "\t" + x.Value.Replace('|', '\t'))); } catch { }
+            // Eski sürümler: gün sınırını aşanlar silinir
+            try
+            {
+                var sinir = DateTime.Today.AddDays(-gun).ToString("yyyy-MM-dd");
+                var ek = Path.Combine(pcKok, "Eski");
+                if (Directory.Exists(ek)) foreach (var d in Directory.GetDirectories(ek)) if (string.CompareOrdinal(Path.GetFileName(d), sinir) < 0) try { Directory.Delete(d, true); } catch { }
+            }
+            catch { }
+            return (dosya, hata, bayt);
+        }
+
+        /// <summary>Yedekten geri yükleme: bilgisayar seçilir, dosyalar tarihe göre (Güncel ve eski sürümler) listelenir.</summary>
+        void YedekGozat()
+        {
+            var kok = ayarlar.YedekYol;
+            if (!Directory.Exists(kok)) { MK.Bilgi(this, "Yedek yok", "Yedek klasörü bulunamadı: " + kok + (ayarlar.YedekAcik ? "" : "\nGece yedeği kapalı."), true); return; }
+            var pcKlasor = Directory.GetDirectories(kok).Where(d => Directory.Exists(Path.Combine(d, "Güncel"))).OrderBy(d => d).ToList();
+            if (pcKlasor.Count == 0) { MK.Bilgi(this, "Yedek yok", "Henüz yedek alınmadı.", true); return; }
+            int sec = pcKlasor.Count == 1 ? 0 : MK.Secim(this, "Yedekten geri yükle", "Hangi bilgisayarın yedeği?", pcKlasor.Take(8).Select(d => (Path.GetFileName(d), "", Ik.Masaustu)).ToArray());
+            if (sec < 0) return;
+            var pcKok = pcKlasor[sec]; var pcAd = Path.GetFileName(pcKok);
+            using (var f = new ModernForm("Yedek · " + pcAd, 720, 600))
+            {
+                var liste = new SatirListesi();
+                liste.Kutu.SetBounds(0, 0, f.Icerik.Width, f.Icerik.Height - Tema.S(52));
+                liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+                f.Icerik.Controls.Add(liste.Kutu);
+                f.Shown += (s, e) =>
+                {
+                    liste.Temizle();
+                    liste.Metin("Bir dosyaya tıklayın: açın, klasörde gösterin ya da bilgisayarın Sem Dosyalar klasörüne geri gönderin.", Renk.Yazi2, 9f);
+                    void Bolum(string baslik, string klasor)
+                    {
+                        if (!Directory.Exists(klasor)) return;
+                        var dosyalar = Directory.EnumerateFiles(klasor, "*", SearchOption.AllDirectories).Select(x => new FileInfo(x)).OrderByDescending(x => x.LastWriteTime).Take(300).ToList();
+                        if (dosyalar.Count == 0) return;
+                        liste.Baslik(baslik);
+                        foreach (var fi in dosyalar)
+                        {
+                            var rel = fi.FullName.Substring(klasor.Length).TrimStart('\\');
+                            liste.Ikili(rel, fi.LastWriteTime.ToString("d MMM yyyy HH:mm", Tr) + " · " + (fi.Length < 1048576 ? (fi.Length / 1024 + 1) + " KB" : (fi.Length / 1048576.0).ToString("0.#") + " MB"), null, () => Guvenli(() => YedekDosyasi(f, pcAd, fi.FullName, rel)));
+                        }
+                    }
+                    Bolum("Güncel hâl", Path.Combine(pcKok, "Güncel"));
+                    var eski = Path.Combine(pcKok, "Eski");
+                    if (Directory.Exists(eski))
+                        foreach (var d in Directory.GetDirectories(eski).OrderByDescending(x => x))
+                        {
+                            DateTime t; var ad = Path.GetFileName(d);
+                            Bolum("Eski sürümler · " + (DateTime.TryParseExact(ad, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out t) ? t.ToString("d MMMM yyyy dddd", Tr) + " öncesi" : ad), d);
+                        }
+                    liste.Bitir();
+                };
+                var ok = Diyalog.AltDugmeler(f, "Yedek klasörünü aç", ButonTuru.Ikincil, Ik.Klasor);
+                ok.Click += (s, e) => { try { System.Diagnostics.Process.Start("explorer.exe", "\"" + pcKok + "\""); } catch { } };
+                f.ShowDialog(this);
+            }
+        }
+
+        void YedekDosyasi(IWin32Window sahip, string pcAd, string yol, string rel)
+        {
+            int s = MK.Secim(sahip, Path.GetFileName(yol), rel,
+                ("Aç", "Bu bilgisayarda açılır", Ik.Ac),
+                ("Klasörde göster", "", Ik.Klasor),
+                ("Bilgisayarına geri gönder", pcAd + " · Sem Dosyalar\\Geri yüklenen", Ik.Gonder));
+            if (s == 0) { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(yol) { UseShellExecute = true }); } catch (Exception ex) { MK.Bilgi(sahip, "Açılamadı", ex.Message, true); } }
+            else if (s == 1) { try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + yol + "\""); } catch { } }
+            else if (s == 2)
+            {
+                Pc p; lock (pcKilit) p = pcler.FirstOrDefault(x => PcKlasorAdi(x.Ad).Equals(pcAd, StringComparison.OrdinalIgnoreCase));
+                if (p == null || !p.Acik) { MK.Bilgi(sahip, "Bilgisayar kapalı", pcAd + " şu an kapalı. Açıkken tekrar deneyin.", true); return; }
+                var fi = new FileInfo(yol);
+                if (fi.Length > 300L * 1048576) { MK.Bilgi(sahip, "Dosya çok büyük", "300 MB üstü dosyalar geri gönderilemez; klasörde gösterip elle kopyalayın.", true); return; }
+                // Göreli yolun ilk parçası kaynak klasördür ("Sem Dosyalar" ya da ek klasör): alt klasörler korunur
+                var ic = rel.Contains("\\") ? rel.Substring(rel.IndexOf('\\') + 1) : rel;
+                var alt = "Geri yüklenen" + (Path.GetDirectoryName(ic) is string d && d != "" ? "\\" + d : "");
+                Uygula("Yedekten geri gönder: " + fi.Name, new List<Pc> { p }, x => { var m = new Mesaj("DOSYA_GONDER") { Veri = File.ReadAllBytes(yol) }; m["ad"] = fi.Name; m["alt"] = alt; return m; }, 120000);
+            }
+        }
+
+        // ------------------------------------------------------------------ Ayarlar > Otomatik işler
+        void OtomatikIsler()
+        {
+            using (var f = new OtomatikForm(ayarlar))
+            {
+                f.SimdiBakim = () => { if (MK.Sor(f, "Akşam bakımı", "Bakım şimdi başlasın mı? Kapalı bilgisayarlar açılır; bakım bitince oturum açık olmayan bilgisayarlar " + (ayarlar.BakimKapat ? "kapanır." : "açık kalır."), "Başlat") == true) BakimBaslat(true); };
+                f.SimdiYedek = () => YedekAl(true);
+                f.GeriYukle = () => Guvenli(YedekGozat);
+                f.SabahGoster = () => SabahKarti(true);
+                if (f.ShowDialog(this) != DialogResult.OK) return;
+                var a = ayarlar;
+                a.SabahKart = f.SabahKart; a.SabahKartSaat = f.SabahSaat;
+                a.BakimAcik = f.BakimAcik; a.BakimGun = f.BakimGun; a.BakimSaat = f.BakimSaat; a.BakimWu = f.BakimWu; a.BakimKapat = f.BakimKapat;
+                a.YedekAcik = f.YedekAcik; a.YedekSaat = f.YedekSaat; a.YedekYol = f.YedekYol; a.YedekEk = f.YedekEk; a.YedekGun = f.YedekGun;
+                a.DuyuruGecerlilikSaat = f.DuyuruSaat;
+                a.Yaz();
+                Kaydet("Otomatik işler kaydedildi: sabah kartı " + (a.SabahKart ? a.SabahKartSaat : "kapalı") +
+                    " · akşam bakımı " + (a.BakimAcik ? AjanAyar.GunAd[a.BakimGun] + " " + a.BakimSaat : "kapalı") +
+                    " · gece yedeği " + (a.YedekAcik ? a.YedekSaat + " → " + a.YedekYol : "kapalı"), 1);
+            }
+        }
+    }
+
+    /// <summary>Sabah durum kartı, akşam bakımı, gece yedeği ve bekleyen duyuru süresi ayarları.</summary>
+    class OtomatikForm : ModernForm
+    {
+        public Action SimdiBakim, SimdiYedek, GeriYukle, SabahGoster;
+        public bool SabahKart, BakimAcik, BakimWu, BakimKapat, YedekAcik;
+        public string SabahSaat, BakimSaat, YedekSaat, YedekYol, YedekEk;
+        public int BakimGun, YedekGun, DuyuruSaat;
+
+        public OtomatikForm(YonetimAyar a) : base("Otomatik işler", 560, 700)
+        {
+            SabitBoyut = true;
+            var govde = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
+            var kutu = InceKaydirma.Sar(govde);
+            kutu.SetBounds(0, 0, Icerik.Width, Icerik.Height - Tema.S(56));
+            kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            Icerik.Controls.Add(kutu);
+            int g = Icerik.Width - Tema.S(22), y = 0;
+            void Ekle(Control c, int yuk) { c.Location = new System.Drawing.Point(0, y); govde.Controls.Add(c); y += yuk; }
+            Label Not(string m) { var l = Yazi.Etiket(m, 9f, false, Renk.Yazi2, false); l.Size = new System.Drawing.Size(g, Tema.S(36)); return l; }
+            Giris Saat(string etiket, string deger)
+            {
+                var e = Yazi.Etiket(etiket, 9.5f, false, Renk.Yazi, false); e.SetBounds(0, y + Tema.S(8), Tema.S(220), Tema.S(24)); govde.Controls.Add(e);
+                var gi = new Giris { Text = deger, Width = Tema.S(110) }; gi.Location = new System.Drawing.Point(Tema.S(230), y); govde.Controls.Add(gi);
+                y += gi.Height + Tema.S(8); return gi;
+            }
+            Buton Dugme(string m, string ik, int x) { var b = new Buton(m, ik, ButonTuru.Ikincil) { Height = Tema.S(34) }; b.Location = new System.Drawing.Point(x, y); govde.Controls.Add(b); return b; }
+
+            // Sabah kartı
+            Ekle(Yazi.UstBaslik("Sabah durum kartı", Renk.Yazi3), Tema.S(24));
+            var sabah = new Anahtar("Her açık gün sabah özet göster", "Açılmayan bilgisayarlar, yazıcı, internet, bekleyen sorunlar, bakım ve yedek sonucu") { Width = g, Acik = a.SabahKart };
+            Ekle(sabah, Tema.S(48));
+            var sabahSaat = Saat("Saat", a.SabahKartSaat);
+            var sg = Dugme("Şimdi göster", Ik.Gunes, 0); y += Tema.S(46);
+            sg.Click += (s, e) => SabahGoster?.Invoke();
+
+            // Akşam bakımı
+            Ekle(Yazi.UstBaslik("Akşam bakımı", Renk.Yazi3), Tema.S(24));
+            var bakim = new Anahtar("Haftada bir akşam bakımı yap", "Kapalı bilgisayarlar ağdan açılır, eski Sem güncellenir; temizlik, hızlı virüs taraması ve Windows güncellemeleri yapılır") { Width = g, Acik = a.BakimAcik };
+            Ekle(bakim, Tema.S(56));
+            var gunler = new[] { 1, 2, 3, 4, 5, 6, 0 };
+            var gunSec = new HapSecici(gunler.Select(i => (AjanAyar.GunAd[i].Substring(0, 3), System.Drawing.Color.Empty)).ToArray()) { Width = g, Secili = Array.IndexOf(gunler, a.BakimGun) };
+            Ekle(gunSec, Tema.S(44));
+            var bakimSaat = Saat("Başlama saati", a.BakimSaat);
+            var wu = new Anahtar("Windows güncellemelerini kur", "") { Width = g, Acik = a.BakimWu };
+            Ekle(wu, Tema.S(36));
+            var kapat = new Anahtar("Bitince bilgisayarları kapat", "Oturum açık olan bilgisayar kapatılmaz; normal kapanma saatine bırakılır") { Width = g, Acik = a.BakimKapat };
+            Ekle(kapat, Tema.S(52));
+            Ekle(Not("Müdür bilgisayarı ve Sem Ajan (saatin yanında) açık olmalı. Bakım sürerken bilgisayarlar otomatik kapanmaz." + (a.BakimSon != "" ? "\nSon: " + BakimMetni(a.BakimSon) : "")), Tema.S(44));
+            var bs = Dugme("Şimdi başlat", Ik.Yenile, 0); y += Tema.S(46);
+            bs.Click += (s, e) => SimdiBakim?.Invoke();
+
+            // Gece yedeği
+            Ekle(Yazi.UstBaslik("Gece yedeği", Renk.Yazi3), Tema.S(24));
+            var yedek = new Anahtar("Her açık gün Sem Dosyalar'ı yedekle", "Yalnız değişen dosyalar Müdür bilgisayarına kopyalanır; eski sürümler gün sınırı kadar saklanır") { Width = g, Acik = a.YedekAcik };
+            Ekle(yedek, Tema.S(56));
+            var yedekSaat = Saat("Saat (kapanmadan önce)", a.YedekSaat);
+            var e1 = Yazi.Etiket("Yedek klasörü (D:\\ ya da USB disk)", 9.5f, false, Renk.Yazi, false); Ekle(e1, Tema.S(24));
+            var yol = new Giris { Text = a.YedekYol, Width = g - Tema.S(90) }; yol.Location = new System.Drawing.Point(0, y); govde.Controls.Add(yol);
+            var gozat = new Buton("Seç…", "", ButonTuru.Ikincil) { Height = yol.Height }; gozat.Location = new System.Drawing.Point(g - gozat.Width, y); govde.Controls.Add(gozat);
+            gozat.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = yol.Text }) if (d.ShowDialog(this) == DialogResult.OK) yol.Text = d.SelectedPath; };
+            y += yol.Height + Tema.S(8);
+            var e2 = Yazi.Etiket("Ek klasör (her bilgisayarda aynı yol; boş bırakılabilir)", 9.5f, false, Renk.Yazi, false); Ekle(e2, Tema.S(24));
+            var ek = new Giris { Text = a.YedekEk, Width = g, Ipucu = "ör. C:\\Users\\Public\\Documents" }; Ekle(ek, ek.Height + Tema.S(8));
+            var yedekGun = Saat("Eski sürümleri sakla (gün)", a.YedekGun.ToString());
+            Ekle(Not("Dosya başına en çok " + a.YedekSinirMb + " MB; büyükler atlanır." + (a.YedekSon != "" ? "\nSon: " + BakimMetni(a.YedekSon) : "")), Tema.S(44));
+            var ys = Dugme("Şimdi yedekle", Ik.BulutYukle, 0);
+            var gy = Dugme("Yedekten geri yükle…", Ik.Gecmis, ys.Right + Tema.S(8)); y += Tema.S(46);
+            ys.Click += (s, e) => SimdiYedek?.Invoke();
+            gy.Click += (s, e) => GeriYukle?.Invoke();
+
+            // Duyurular
+            Ekle(Yazi.UstBaslik("Duyurular", Renk.Yazi3), Tema.S(24));
+            var duyuru = Saat("Kapalı bilgisayara gönderme süresi (saat)", a.DuyuruGecerlilikSaat.ToString());
+            Ekle(Not("Gönderirken kapalı olan bilgisayar bu süre içinde açılırsa duyuru ona da gider."), Tema.S(40));
+
+            var ok = Diyalog.AltDugmeler(this, "Kaydet", ButonTuru.Birincil, Ik.Tik);
+            ok.Click += (s, e) =>
+            {
+                TimeSpan t; int n;
+                string SaatOku(Giris gi, string ad) { var x = gi.Text.Trim().Replace('.', ':'); if (!TimeSpan.TryParse(x, out t) || t.TotalHours >= 24) { MK.Bilgi(this, "Geçersiz saat", ad + " saatini 18:00 biçiminde yazın.", true); gi.Focus(); return null; } return t.ToString(@"hh\:mm"); }
+                SabahSaat = SaatOku(sabahSaat, "Sabah kartı"); if (SabahSaat == null) return;
+                BakimSaat = SaatOku(bakimSaat, "Akşam bakımı"); if (BakimSaat == null) return;
+                YedekSaat = SaatOku(yedekSaat, "Gece yedeği"); if (YedekSaat == null) return;
+                if (!int.TryParse(yedekGun.Text.Trim(), out n) || n < 1 || n > 365) { MK.Bilgi(this, "Geçersiz gün", "Saklama süresi 1 ile 365 gün arasında olmalı.", true); return; }
+                YedekGun = n;
+                if (!int.TryParse(duyuru.Text.Trim(), out n) || n < 1 || n > 336) { MK.Bilgi(this, "Geçersiz süre", "Duyuru süresi 1 ile 336 saat arasında olmalı.", true); return; }
+                DuyuruSaat = n;
+                YedekYol = yol.Text.Trim(); YedekEk = ek.Text.Trim();
+                if (yedek.Acik && (YedekYol == "" || !Path.IsPathRooted(YedekYol))) { MK.Bilgi(this, "Yedek klasörü", "Yedek klasörünü tam yol olarak yazın (ör. D:\\Sem Yedek).", true); return; }
+                if (YedekEk != "" && !Path.IsPathRooted(YedekEk)) { MK.Bilgi(this, "Ek klasör", "Ek klasörü tam yol olarak yazın ya da boş bırakın.", true); return; }
+                SabahKart = sabah.Acik; BakimAcik = bakim.Acik; BakimWu = wu.Acik; BakimKapat = kapat.Acik; YedekAcik = yedek.Acik;
+                BakimGun = gunler[Math.Max(0, gunSec.Secili)];
+                DialogResult = DialogResult.OK; Close();
+            };
+        }
+
+        static string BakimMetni(string kayit)
+        {
+            var x = kayit.Split(new[] { '|' }, 3); DateTime z;
+            if (x.Length < 3 || !DateTime.TryParse(x[0], out z)) return kayit;
+            return z.ToString("d MMM HH:mm", new CultureInfo("tr-TR")) + " · " + x[2];
         }
     }
 }
