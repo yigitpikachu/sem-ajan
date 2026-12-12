@@ -807,7 +807,13 @@ namespace Sem.Yonetici
             }
             try { if (gonder != null) Baglanti.Gonder(p.Ip, gonder, 5000); } catch { }
             try { if (yedek != null) Baglanti.Gonder(p.Ip, yedek, 5000); } catch { }
-            try { if (kisayol) Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 5000); } catch { }
+            if (kisayol)
+            {
+                string h;
+                try { var c = Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 8000); h = c.Tamam ? "" : c["aciklama"]; }
+                catch (Exception e) { h = e.Message; }
+                if (h != "") Ajan.Gunluk.Yaz("Raporlar kısayolu (" + p.Ad + "): " + h);
+            }
         }
 
         void SorunRozeti()

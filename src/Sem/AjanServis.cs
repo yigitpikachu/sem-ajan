@@ -1284,7 +1284,9 @@ namespace Sem.Ajan
             r["saglik"] = Saglik.Ozet();
             r["paylasim"] = ayar.Paylasim ? "1" : "0"; r["telefon"] = ayar.Telefon ? "1" : "0"; r["yonetici"] = ayar.Yonetici ? "1" : "0";
             r["sorun"] = SorunBildir.Bekleyenler();
-            try { r["rapor"] = Rapor.RaporArsivi.KisaOzet(); r["rapor_kisayol"] = Rapor.RaporArsivi.KisayolHedef(); r["rapor_izin"] = Rapor.RaporArsivi.IzinMetni(); r["rapor_yedek"] = Rapor.RaporArsivi.YedekMetni(); } catch { }
+            // Her alan ayrı: biri hata verirse (arşivi olmayan bilgisayarda) kısayol bilgisi yine gider, panel eşitleyebilir
+            try { r["rapor"] = Rapor.RaporArsivi.KisaOzet(); } catch { r["rapor"] = ""; }
+            r["rapor_kisayol"] = Rapor.RaporArsivi.KisayolHedef(); r["rapor_izin"] = Rapor.RaporArsivi.IzinMetni(); r["rapor_yedek"] = Rapor.RaporArsivi.YedekMetni();
             r["perf_uyari"] = Performans.Uyari;
             r["islem_son"] = Performans.SonBiten();
             if (ayar.Yonetici)

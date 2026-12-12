@@ -1241,6 +1241,8 @@ namespace Sem.Yonetici
         void Yazdir(RKayit k)
         {
             var kn = kanal; if (kn == null) return;
+            string yazici; try { yazici = Ajan.Yazdirici.YaziciBul(); } catch { yazici = "varsayılan yazıcı"; }
+            if (MK.Sor(TopLevelControl ?? FindForm(), "Yazdırılsın mı?", k.Ad + " · " + k.TurTam + " raporu " + yazici + " yazıcısına gönderilir (sayfaya sığdırılarak).", "Yazdır") != true) return;
             Bilgi("Yazıcıya gönderiliyor: " + k.Ad + "…");
             Task.Run(() =>
             {
@@ -2128,7 +2130,14 @@ namespace Sem.Yonetici
                     foreach (var (p, sc) in secimler.Where(x => x.p.Acik))
                     {
                         var hedef = sc.Secim > 0 ? host.Ip + "|" + host.Ad + "|" + (sc.Secim == 2 ? "yonet" : "gor") : "";
-                        Task.Run(() => { try { Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 8000); } catch { } });
+                        var k_ = kaydet;
+                        Task.Run(() =>
+                        {
+                            string h;
+                            try { var c2 = Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 8000); h = c2.Tamam ? "" : c2["aciklama"]; }
+                            catch (Exception e) { h = e.Message; }
+                            if (h != "") try { k_?.Invoke("Raporlar kısayolu " + p.Baslik + " bilgisayarına konamadı: " + h + " (panel birkaç dakikada yeniden dener)", 2); } catch { }
+                        });
                     }
                     int n = secimler.Count(x => x.s.Secim > 0);
                     kaydet?.Invoke("Raporlar: " + n + " bilgisayara \"Raporlar\" erişimi verildi", 1);

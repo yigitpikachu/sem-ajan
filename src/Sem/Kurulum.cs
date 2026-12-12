@@ -220,7 +220,19 @@ namespace Sem
                 k.TargetPath = hedef; k.Arguments = arg; k.IconLocation = hedef + ",0"; k.Description = aciklama;
                 k.Save();
             }
-            catch { }
+            catch (Exception e) { try { Ajan.Gunluk.Yaz("Kısayol (COM): " + e.Message); } catch { } }
+            if (File.Exists(lnk)) return;
+            // Yedek yol: PowerShell üzerinden (hizmette COM bağlanamazsa)
+            try
+            {
+                string Q(string x) => "'" + (x ?? "").Replace("'", "''") + "'";
+                var ps = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut(" + Q(lnk) + ");$s.TargetPath=" + Q(hedef) + ";$s.Arguments=" + Q(arg)
+                         + ";$s.IconLocation=" + Q(hedef + ",0") + ";$s.Description=" + Q(aciklama) + ";$s.Save()";
+                var enc = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(ps));
+                using (var p = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -EncodedCommand " + enc) { CreateNoWindow = true, UseShellExecute = false }))
+                    p?.WaitForExit(20000);
+            }
+            catch (Exception e) { try { Ajan.Gunluk.Yaz("Kısayol (PowerShell): " + e.Message); } catch { } }
         }
 
         /// <summary>Yeni sürüm: hizmet tarafından ProgramData\Sem\guncelle\Sem.exe /guncelle olarak başlatılır.</summary>

@@ -25,6 +25,16 @@ namespace Sem
             Application.SetCompatibleTextRenderingDefault(false);
 
             // Geliştirici önizlemesi (Linux'ta ekran görüntüsü): yalnız SEM_ONIZLEME=1 ortam değişkeniyle
+            if (mod == "/raporoku" && Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1")
+            {
+                // Geliştirme: PDF'i okuyucudan geçirip alanları yazar
+                var s = args[1].EndsWith(".txt") ? new Rapor.RaporMetin.PdfSonuc { Metin = System.IO.File.ReadAllText(args[1]) }
+                        : Rapor.RaporMetin.PdfOku(System.IO.File.ReadAllBytes(args[1])).GetAwaiter().GetResult();
+                if (args.Length > 2) Console.WriteLine(s.Metin);
+                var b = Rapor.RaporOkuyucu.Coz(s.Metin, s.Ocr);
+                Console.WriteLine("tur=" + b.Tur + " ad=" + b.Ad + " tc=" + b.Tc + " no=" + b.RaporNo + " tarih=" + b.RaporTarihi + " bitis=" + b.Bitis + " surekli=" + b.Surekli + " sure=" + b.SureMetni);
+                return 0;
+            }
             if (mod == "/onizleme" && Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1") return Arayuz.Onizleme.Calistir(args.Skip(1).ToArray());
 
             if (mod == "/ekran")

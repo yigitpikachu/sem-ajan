@@ -383,11 +383,23 @@ namespace Sem.Rapor
         {
             foreach (var etiket in new[] { "RAPORUN SÜRESİ", "RAPOR SÜRESİ", "RAPOR GEÇERLİLİK SÜRESİ", "GEÇERLİLİK SÜRESİ", "GEÇERLİK SÜRESİ" })
             {
-                var m = Regex.Match(b, D(etiket) + @"\s*:?\s*([^\n]{2,40})", Ro);
+                // "Raporun Geçerlilik Süresi %\n-RakamlaSüresiz -Yazıyla- Süresiz": etiketten sonraki işaretler / satır sonu atlanır
+                var m = Regex.Match(b, D(etiket) + @"[\s:%\-–]*([^\n]{2,40})", Ro);
                 if (!m.Success) continue;
                 var s = m.Groups[1].Value.Trim();
+                // "Rakamla 2 - Yazıyla İki Yıl": rakamla kısmı yeterli
+                s = Regex.Replace(s, @"^\s*RAKAMLA[\s:\-–]*", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                var yz = Regex.Match(s, @"\s*[-–]?\s*YAZ[İIıi]YLA", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                if (yz.Success && yz.Index > 0)
+                {
+                    var rak = s.Substring(0, yz.Index).Trim();
+                    var yazi = s.Substring(yz.Index + yz.Length).Trim(' ', '-', '–', ':', '.');
+                    // Rakamla kısmında birim yoksa ("2") yazıyla kısmı ("İki Yıl") esas alınır
+                    s = Regex.IsMatch(Katla(rak.ToUpper(Tr)), "YIL|AY|SENE|SURESIZ|SUREKLI") || yazi.Length < 2 ? rak : yazi;
+                }
                 r.SureMetni = Baslik(s);
                 r.Surekli = SuresizMi(s);
+                if (r.Surekli) r.SureMetni = "Süresiz";
                 return;
             }
             // Etiketsiz: metinde "SÜRESİZ" / "SÜREKLİ" raporu
@@ -399,7 +411,9 @@ namespace Sem.Rapor
         public static bool SuresizMi(string s)
         {
             var k = Katla((s ?? "").ToUpper(Tr));
-            return k.StartsWith("SURESIZ") || k.StartsWith("SUREKLI") || k.StartsWith("DAIMI") || k.StartsWith("OMURBOYU") || k.StartsWith("KALICI");
+            // "Rakamla Süresiz - Yazıyla Süresiz" (e-Rapor ÇÖZGER biçimi): önekler atılır
+            foreach (var on in new[] { "RAKAMLA", "YAZIYLA", "SAYIYLA" }) if (k.StartsWith(on)) { k = k.Substring(on.Length); break; }
+            return k.Contains("SURESIZ") || k.StartsWith("SUREKLI") || k.StartsWith("DAIMI") || k.StartsWith("OMURBOYU") || k.StartsWith("KALICI");
         }
 
         static readonly Dictionary<string, double> Sayilar = new Dictionary<string, double>

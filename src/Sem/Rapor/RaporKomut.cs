@@ -62,7 +62,10 @@ namespace Sem.Rapor
                 case "RAPOR_GRUPLAR": return !panel ? Mesaj.Hata(PanelYok) : Gruplar();
                 case "RAPOR_GRUP": if (!panel) return Mesaj.Hata(PanelYok); ayar.PanelAd = pc; return GrupSec(m);
                 case "RAPOR_KAPAT": return !panel ? Mesaj.Hata(PanelYok) : Kapat(m["cikis"] == "1");
-                case "RAPOR_KISAYOL": if (!panel) return Mesaj.Hata(PanelYok); Kisayol(m["hedef"]); return Mesaj.Basari();
+                case "RAPOR_KISAYOL":
+                    if (!panel) { Gunluk("Kısayol isteği reddedildi: gönderen " + kim + ", kayıtlı panel " + (ayar.PanelAd ?? "")); return Mesaj.Hata(PanelYok); }
+                    try { Kisayol(m["hedef"]); } catch (Exception e) { return Mesaj.Hata(e.Message); }
+                    return Mesaj.Basari();
                 case "RAPOR_YEDEK":
                     {
                         if (!panel) return Mesaj.Hata(PanelYok);

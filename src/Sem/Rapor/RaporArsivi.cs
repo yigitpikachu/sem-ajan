@@ -58,6 +58,7 @@ namespace Sem.Rapor
         public string SonDenetim = "";           // haftalık bütünlük denetimi (yyyy-MM-dd HH:mm)
         public List<string> DenetimSorun = new List<string>(); // "id|sorun"
         public string SonTemizlik = "";
+        public int SureTarama;                   // 1.9.4: süresi bilinmeyen raporlar yeni okuyucuyla bir kez yeniden okundu
         public string EskiRaporPc = "";          // yedekten kurulunca: eski rapor bilgisayarı (açılınca durması söylenir)
         public int YedekSahiplik;                // (yedek bilgisayarında) yedeğini tuttuğu rapor bilgisayarının sahiplik numarası
     }
@@ -253,6 +254,7 @@ namespace Sem.Rapor
                     try { Temizle(); } catch (Exception e) { Gunluk("Temizlik: " + e.Message); }
                     try { HaftalikDenetim(); } catch (Exception e) { Gunluk("Bütünlük denetimi: " + e.Message); }
                     try { SahiplikBildir(); } catch (Exception e) { Gunluk("Sahiplik: " + e.Message); }
+                    try { SureleriYenidenOku(); } catch (Exception e) { Gunluk("Süre yeniden okuma: " + e.Message); }
                 }
                 if (yedekIste || (DateTime.Now - sonYedekDeneme).TotalMinutes >= 10)
                 {
@@ -265,6 +267,42 @@ namespace Sem.Rapor
         }
 
         class GirisGerekli : Exception { }
+
+        /// <summary>
+        /// 1.9.4: "Rakamla Süresiz - Yazıyla Süresiz" yazan raporlar önceki sürümde "süre bilinmiyor" kalıyordu.
+        /// Süresi bilinmeyen arşiv kayıtlarının PDF'i bir kez yeniden okunur; süresiz / bitiş bulunursa kayıt düzeltilir.
+        /// </summary>
+        static void SureleriYenidenOku()
+        {
+            if (ayar.SureTarama >= 1) return;
+            List<RaporKayit> l;
+            lock (kilit) l = dizin.Where(k => (k.Durum == "guncel" || k.Durum == "eski") && !k.Surekli && k.Bitis == "" && k.Dosya != "").ToList();
+            int duzelen = 0;
+            foreach (var k in l)
+            {
+                if (!calisiyor) return; // yarıda kaldıysa sonraki açılışta yeniden
+                try
+                {
+                    var yol = Path.Combine(Kok(), k.Dosya);
+                    if (!File.Exists(yol)) continue;
+                    var s = Calistir(() => RaporMetin.PdfOku(File.ReadAllBytes(yol)));
+                    var b = RaporOkuyucu.Coz(s.Metin, s.Ocr);
+                    if (!b.Surekli && b.Bitis == null) continue;
+                    lock (kilit)
+                    {
+                        if (b.Surekli) k.Surekli = true;
+                        else k.Bitis = b.Bitis.Value.ToString("yyyy-MM-dd");
+                        if (k.Isaret != "") k.Isaret = string.Join("; ", k.Isaret.Split(new[] { "; " }, StringSplitOptions.RemoveEmptyEntries).Where(x => x != "süre bilinmiyor"));
+                    }
+                    duzelen++;
+                    Olay("Süre düzeltildi: " + Etiket(k), 1);
+                }
+                catch (Exception e) { Gunluk("Süre yeniden okuma (" + k.Dosya + "): " + e.Message); }
+                Thread.Sleep(300); // zayıf bilgisayar yorulmasın
+            }
+            ayar.SureTarama = 1; AyarKaydet();
+            if (duzelen > 0) DizinKaydet();
+        }
 
         static void Calistir(Func<Task> f) => Task.Run(f).GetAwaiter().GetResult();
         static T Calistir<T>(Func<Task<T>> f) => Task.Run(f).GetAwaiter().GetResult();
@@ -897,14 +935,16 @@ namespace Sem.Rapor
         /// <summary>Panelin eşitlemesi için: "yedek adı|ip" (rapor bilgisayarı değilse boş).</summary>
         public static string YedekMetni() { try { Yukle(); return ayar.Acik && !string.IsNullOrEmpty(ayar.YedekAd) ? ayar.YedekAd + "|" + ayar.YedekIp : ""; } catch { return ""; } }
 
-        public static string KisayolHedef() { try { return File.Exists(KisayolDosya) ? File.ReadAllText(KisayolDosya).Trim() : ""; } catch { return ""; } }
+        /// <summary>Kayıtlı hedef; masaüstündeki kısayol silinmişse boş döner (panel yeniden gönderir).</summary>
+        public static string KisayolHedef() { try { return File.Exists(KisayolDosya) && File.Exists(KisayolLnk) ? File.ReadAllText(KisayolDosya).Trim() : ""; } catch { return ""; } }
+        static string KisayolLnk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Raporlar.lnk");
 
         /// <summary>
         /// Ortak masaüstüne "Raporlar" kısayolu koyar (Sem.exe /raporlar). hedef: "rapor bilgisayarının ip|adı|seviye"; boşsa kaldırır.
         /// </summary>
         public static void Kisayol(string hedef)
         {
-            var lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Raporlar.lnk");
+            var lnk = KisayolLnk;
             if (string.IsNullOrWhiteSpace(hedef)) { try { File.Delete(lnk); } catch { } try { File.Delete(KisayolDosya); } catch { } return; }
             bool vardi = File.Exists(lnk) && KisayolHedef() != "";
             File.WriteAllText(KisayolDosya, hedef);
@@ -912,6 +952,13 @@ namespace Sem.Rapor
             {
                 try { File.Delete(lnk); } catch { }
                 Kurulum.KisayolOlustur(lnk, AjanAyar.KurulumExe, "/raporlar", "ÇÖZGER ve RAM raporları");
+                if (!File.Exists(lnk))
+                {
+                    try { File.Delete(KisayolDosya); } catch { }
+                    Gunluk("Raporlar kısayolu oluşturulamadı: " + lnk);
+                    throw new Exception("Masaüstüne \"Raporlar\" kısayolu konamadı.");
+                }
+                Gunluk("Raporlar kısayolu kondu: " + hedef);
             }
         }
 

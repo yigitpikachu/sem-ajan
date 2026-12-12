@@ -360,15 +360,22 @@ namespace Sem.Ajan
                     pd.PrinterSettings.PrinterName = YaziciBul();
                     pd.DocumentName = "Sem - " + Path.GetFileName(yol);
                     pd.PrintController = new StandardPrintController(); // "yazdırılıyor" penceresi çıkmasın
+                    pd.OriginAtMargins = false;
+                    pd.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
                     pd.QueryPageSettings += (s, e) => { var im = sayfalar[i]; e.PageSettings.Landscape = im.Width > im.Height * 1.05; };
                     pd.PrintPage += (s, e) =>
                     {
                         var im = sayfalar[i];
-                        var m = e.MarginBounds;
-                        float o = Math.Min(m.Width / (float)im.Width, m.Height / (float)im.Height);
+                        // Kenar boşluğu (MarginBounds = 2,5 cm) yerine yazıcının basabildiği alanın tamamı: sayfa tam dolar
+                        // (PDF'in kendi kenar boşluğu zaten var). Çizim başlangıcı yazıcının basılabilir alanının köşesidir.
+                        var pa = e.PageSettings.PrintableArea;
+                        float aw = e.PageSettings.Landscape ? pa.Height : pa.Width, ah = e.PageSettings.Landscape ? pa.Width : pa.Height;
+                        if (aw < 100 || ah < 100) { aw = e.PageBounds.Width - 30; ah = e.PageBounds.Height - 30; }
+                        float pay = 6; aw -= pay * 2; ah -= pay * 2; // ~1,5 mm: yazıcı kenarı kesmesin
+                        float o = Math.Min(aw / im.Width, ah / im.Height);
                         float w = im.Width * o, h = im.Height * o;
                         e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        e.Graphics.DrawImage(im, m.X + (m.Width - w) / 2, m.Y + (m.Height - h) / 2, w, h);
+                        e.Graphics.DrawImage(im, pay + (aw - w) / 2, pay + (ah - h) / 2, w, h);
                         i++;
                         e.HasMorePages = i < sayfalar.Count;
                     };
