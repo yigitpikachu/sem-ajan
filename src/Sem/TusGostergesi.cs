@@ -248,73 +248,91 @@ namespace Sem.Ajan
                 catch { return new Font(FontFamily.GenericSansSerif, px, kalin ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
             }
 
-            /// <summary>macOS tarzı kare HUD: çizgi simge (açıkken dolu), altında ad ve durum.</summary>
+            /// <summary>
+            /// Tasarım B: açık renkli, ince çizgili yatay kart (panelin köşe kartlarıyla aynı dil). Solda renkli simge karesi
+            /// (açıkken mavi dolu, kapalıyken gri çizgi), ortada ad ve durum, sağda AÇIK / KAPALI hapı.
+            /// </summary>
             internal static Bitmap Ciz(string simge, string metin, bool acik)
             {
-                int w = Tema.S(176), h = Tema.S(176), r = Tema.S(22), golge = Tema.S(18);
+                int w = Tema.S(280), h = Tema.S(68), r = Tema.S(14), golge = Tema.S(16);
                 var bmp = new Bitmap(w + 2 * golge, h + 2 * golge, PixelFormat.Format32bppArgb);
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; // ızgaraya oturan yumuşatma: küçük yazıda net harf
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                     g.Clear(Color.Transparent);
-                    // Yumuşak, geniş gölge
+                    // Yumuşak gölge
                     for (int i = golge; i > 0; i -= 2)
-                        using (var p = Yuvarlak(new RectangleF(golge - i / 2f, golge - i / 2f + Tema.S(6), w + i, h + i), r + i / 2f))
-                        using (var b = new SolidBrush(Color.FromArgb(5, 0, 0, 0))) g.FillPath(b, p);
+                        using (var p = Yuvarlak(new RectangleF(golge - i / 2f, golge - i / 2f + Tema.S(4), w + i, h + i), r + i / 2f))
+                        using (var b = new SolidBrush(Color.FromArgb(4, 0, 0, 0))) g.FillPath(b, p);
                     var kutu = new RectangleF(golge, golge, w, h);
                     using (var p = Yuvarlak(kutu, r))
                     {
-                        using (var b = new SolidBrush(Color.FromArgb(235, Renk.Yazi))) g.FillPath(b, p);
-                        using (var pen = new Pen(Color.FromArgb(34, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+                        using (var b = new SolidBrush(Color.FromArgb(250, 255, 255, 255))) g.FillPath(b, p);
+                        using (var pen = new Pen(Color.FromArgb(40, 0, 0, 0), 1f)) g.DrawPath(pen, p);
                     }
-                    var beyaz = Color.FromArgb(245, 255, 255, 255);
-                    float cx = kutu.X + w / 2f, ust = kutu.Y + Tema.S(30);
-                    float kal = Tema.S(4.5f);
-                    using (var pen = new Pen(beyaz, kal) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-                    using (var dolgu = new SolidBrush(beyaz))
+                    var vurgu = Renk.Mavi;
+                    // Simge karesi
+                    float k = Tema.S(40);
+                    var kare = new RectangleF(kutu.X + Tema.S(14), kutu.Y + (h - k) / 2f, k, k);
+                    using (var kp = Yuvarlak(kare, Tema.S(10)))
+                    using (var b = new SolidBrush(acik ? vurgu : Color.FromArgb(242, 242, 245))) g.FillPath(b, kp);
+                    var cizgi = acik ? Color.White : Color.FromArgb(120, 122, 130);
+                    float kal = Tema.S(2f), cx = kare.X + k / 2f;
+                    using (var pen = new Pen(cizgi, kal) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                    using (var dolgu = new SolidBrush(cizgi))
                     {
                         if (simge == "123")
                         {
-                            // Tuş başlığı: yuvarlak kare, içinde "1"; açıkken dolu (yazı oyuk)
-                            float k = Tema.S(64);
-                            var tus = new RectangleF(cx - k / 2, ust, k, k);
-                            using (var tp = Yuvarlak(tus, Tema.S(16)))
-                            {
-                                if (acik) g.FillPath(dolgu, tp); else g.DrawPath(pen, tp);
-                            }
-                            using (var f = Yazi(Tema.S(34), true))
-                            using (var b = new SolidBrush(acik ? Color.FromArgb(255, 36, 37, 42) : beyaz))
+                            float t = Tema.S(20);
+                            var tus = new RectangleF(cx - t / 2, kare.Y + (k - t) / 2, t, t);
+                            using (var tp = Yuvarlak(tus, Tema.S(5))) g.DrawPath(pen, tp);
+                            using (var f = Yazi(Tema.S(12), true))
                             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                                g.DrawString("1", f, b, new RectangleF(tus.X, tus.Y + Tema.S(1), tus.Width, tus.Height), sf);
+                                g.DrawString("1", f, dolgu, new RectangleF(tus.X, tus.Y + Tema.S(0.5f), tus.Width, tus.Height), sf);
                         }
                         else
                         {
-                            // Caps Lock oku: üçgen baş + gövde, altında çubuk; açıkken dolu
-                            float bas = Tema.S(56), govde = Tema.S(24), basH = Tema.S(28), govdeH = Tema.S(18);
-                            var ok = new GraphicsPath();
-                            ok.AddLines(new[]
+                            float bas = Tema.S(18), govde = Tema.S(8), basH = Tema.S(9), govdeH = Tema.S(6), ust = kare.Y + Tema.S(9);
+                            using (var ok = new GraphicsPath())
                             {
-                                new PointF(cx, ust), new PointF(cx + bas / 2, ust + basH), new PointF(cx + govde / 2, ust + basH),
-                                new PointF(cx + govde / 2, ust + basH + govdeH), new PointF(cx - govde / 2, ust + basH + govdeH),
-                                new PointF(cx - govde / 2, ust + basH), new PointF(cx - bas / 2, ust + basH),
-                            });
-                            ok.CloseFigure();
-                            if (acik) { g.FillPath(dolgu, ok); g.DrawPath(new Pen(beyaz, kal) { LineJoin = LineJoin.Round }, ok); }
-                            else g.DrawPath(pen, ok);
-                            ok.Dispose();
-                            var cubuk = new RectangleF(cx - govde / 2, ust + basH + govdeH + Tema.S(9), govde, Tema.S(9));
-                            using (var cp = Yuvarlak(cubuk, Tema.S(2.5f))) { if (acik) g.FillPath(dolgu, cp); else g.DrawPath(pen, cp); }
+                                ok.AddLines(new[]
+                                {
+                                    new PointF(cx, ust), new PointF(cx + bas / 2, ust + basH), new PointF(cx + govde / 2, ust + basH),
+                                    new PointF(cx + govde / 2, ust + basH + govdeH), new PointF(cx - govde / 2, ust + basH + govdeH),
+                                    new PointF(cx - govde / 2, ust + basH), new PointF(cx - bas / 2, ust + basH),
+                                });
+                                ok.CloseFigure();
+                                if (acik) g.FillPath(dolgu, ok);
+                                g.DrawPath(pen, ok);
+                            }
+                            var cubuk = new RectangleF(cx - govde / 2, ust + basH + govdeH + Tema.S(3.5f), govde, Tema.S(3));
+                            using (var cp = Yuvarlak(cubuk, Tema.S(1))) { if (acik) g.FillPath(dolgu, cp); g.DrawPath(pen, cp); }
                         }
+                    }
+                    // Sağda durum hapı
+                    string hap = acik ? "AÇIK" : "KAPALI";
+                    float hx; 
+                    using (var f = Yazi(Tema.S(11), true))
+                    {
+                        float hw = g.MeasureString(hap, f, PointF.Empty, StringFormat.GenericTypographic).Width + Tema.S(18), hh = Tema.S(22);
+                        var hr = new RectangleF(kutu.Right - Tema.S(14) - hw, kutu.Y + (h - hh) / 2f, hw, hh);
+                        hx = hr.X;
+                        using (var hp = Yuvarlak(hr, hh / 2))
+                        using (var b = new SolidBrush(acik ? Color.FromArgb(28, vurgu) : Color.FromArgb(240, 240, 243))) g.FillPath(b, hp);
+                        using (var b = new SolidBrush(acik ? Renk.Karistir(vurgu, Color.Black, 0.15) : Color.FromArgb(120, 122, 130)))
+                        using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                            g.DrawString(hap, f, b, new RectangleF(hr.X, hr.Y + Tema.S(0.5f), hr.Width, hr.Height), sf);
                     }
                     // Ad ve durum
                     var parca = metin.Split('|');
-                    using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Near })
+                    float tx = kare.Right + Tema.S(12), tw = hx - tx - Tema.S(8);
+                    using (var sf = new StringFormat(StringFormat.GenericTypographic) { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                     {
-                        using (var f = Yazi(Tema.S(15), true)) using (var b = new SolidBrush(beyaz))
-                            g.DrawString(parca[0], f, b, new RectangleF(kutu.X, kutu.Y + Tema.S(112), w, Tema.S(22)), sf);
-                        using (var f = Yazi(Tema.S(13), false)) using (var b = new SolidBrush(acik ? Renk.Karistir(Renk.Yesil, Color.White, 0.35) : Color.FromArgb(150, 255, 255, 255)))
-                            g.DrawString(parca.Length > 1 ? parca[1] : "", f, b, new RectangleF(kutu.X, kutu.Y + Tema.S(134), w, Tema.S(20)), sf);
+                        using (var f = Yazi(Tema.S(14), true)) using (var b = new SolidBrush(Renk.Yazi))
+                            g.DrawString(parca[0], f, b, new RectangleF(tx, kutu.Y + Tema.S(15), tw, Tema.S(20)), sf);
+                        using (var f = Yazi(Tema.S(12.5f), false)) using (var b = new SolidBrush(Renk.Yazi2))
+                            g.DrawString(parca.Length > 1 ? parca[1] : "", f, b, new RectangleF(tx, kutu.Y + Tema.S(36), tw, Tema.S(18)), sf);
                     }
                 }
                 return bmp;

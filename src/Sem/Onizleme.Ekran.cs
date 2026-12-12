@@ -36,12 +36,12 @@ namespace Sem.Arayuz
             l.Add(("93-duyuru-ekrani", () => DuyuruResmi("Cuma günü yapılacak veli toplantısı gelecek haftaya alındı. Yeni tarih için idareyle görüşebilirsiniz.", "Veli toplantısı ertelendi")));
             l.Add(("94-duyuru-ekrani-uzun", () => DuyuruResmi(string.Join("\n\n", Enumerable.Range(1, 9).Select(i => i + ". madde: Servis saatleri, veli görüşmeleri ve rapor teslimleriyle ilgili bu haftaki düzenlemeler aşağıdadır. Lütfen okuyup ekibinize de iletin.")), "Bu haftanın düzenlemeleri")));
             l.Add(("95-uzaktan-kontrol-ve-izleme", HapResmi));
-            l.Add(("96-tus-gostergesi", () => Cizim(4 * 230, 230, g =>
+            l.Add(("96-tus-gostergesi", () => Cizim(2 * 360, 2 * 120, g =>
             {
-                MasaustuCiz(g, 4 * 230, 230);
-                int x = 0;
+                MasaustuCiz(g, 2 * 360, 2 * 120);
+                int i = 0;
                 foreach (var (caps, acik) in new[] { (true, true), (true, false), (false, true), (false, false) })
-                    using (var b = TusGostergesi.OnizlemeResmi(caps, acik)) { g.DrawImage(b, x + (230 - b.Width) / 2, (230 - b.Height) / 2); x += 230; }
+                    using (var b = TusGostergesi.OnizlemeResmi(caps, acik)) { g.DrawImage(b, (i % 2) * 360 + (360 - b.Width) / 2, (i / 2) * 120 + (120 - b.Height) / 2); i++; }
             })));
         }
 
