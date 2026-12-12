@@ -144,17 +144,26 @@ namespace Sem.Yonetici
         // ------------------------------------------------------------------ Bekleyen duyurular (kapalı bilgisayarlara açılınca)
         string DuyuruGecerlilikMetni => ayarlar.DuyuruGecerlilikSaat % 24 == 0 ? (ayarlar.DuyuruGecerlilikSaat / 24) + " gün" : ayarlar.DuyuruGecerlilikSaat + " saat";
         readonly HashSet<string> duyuruYolda = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, DateTime> duyuruDeneme = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Gönderilirken kapalı olan bilgisayar açıldı: süresi geçmemiş, ona ulaşmamış duyurular gönderilir (Yenile iş parçacığında).</summary>
         void BekleyenDuyurulariGonder(Pc p, Mesaj d)
         {
             if (!ayarlar.Duyurular) return;
             var sinir = DateTime.Now.AddHours(-ayarlar.DuyuruGecerlilikSaat);
-            var bekleyen = DuyuruGecmisi.Liste.Where(k => k.Zaman >= sinir && k.Hedef.Contains(p.Ad, StringComparer.OrdinalIgnoreCase) && !k.Ulasan.Contains(p.Ad, StringComparer.OrdinalIgnoreCase)).OrderBy(k => k.Zaman).ToList();
+            // Az önce gönderilenler (cevabı beklenen) karışmasın: en az 2 dakikalık duyurular
+            var yeni = DateTime.Now.AddMinutes(-2);
+            var bekleyen = DuyuruGecmisi.Liste.Where(k => k.Zaman >= sinir && k.Zaman <= yeni && k.Hedef.Contains(p.Ad, StringComparer.OrdinalIgnoreCase) && !k.Ulasan.Contains(p.Ad, StringComparer.OrdinalIgnoreCase)).OrderBy(k => k.Zaman).ToList();
             foreach (var k in bekleyen)
             {
                 var anahtar = p.Ad + "|" + k.Id;
-                lock (duyuruYolda) if (!duyuruYolda.Add(anahtar)) continue;
+                lock (duyuruYolda)
+                {
+                    // Gönderilemeyen bilgisayar her taramada değil, 5 dakikada bir yeniden denenir
+                    if (duyuruDeneme.TryGetValue(anahtar, out var son) && (DateTime.Now - son).TotalMinutes < 5) continue;
+                    if (!duyuruYolda.Add(anahtar)) continue;
+                    duyuruDeneme[anahtar] = DateTime.Now;
+                }
                 try
                 {
                     var x = new Mesaj("DUYURU"); x["baslik"] = k.Baslik; x["metin"] = k.Metin; x["id"] = k.Id;
