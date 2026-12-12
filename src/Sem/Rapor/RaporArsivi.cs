@@ -193,6 +193,7 @@ namespace Sem.Rapor
             DateTime sonDenetim = DateTime.MinValue;
             while (calisiyor && bu == nesil)
             {
+                bool girisYok = false;
                 try
                 {
                     Calistir(async () =>
@@ -231,7 +232,7 @@ namespace Sem.Rapor
                     bagli = false;
                     hata = File.Exists(Oturum) ? "Telegram oturumu kapanmış. Panelde Raporlar > Ayarlar'dan yeniden giriş yapın."
                                                : "Telegram'a giriş yapılmamış (yedekten kurulduysa giriş yeniden yapılır). Panelde Raporlar > Ayarlar'dan giriş yapın.";
-                    uyandir.WaitOne(TimeSpan.FromMinutes(10)); continue;
+                    girisYok = true; // bakım işleri (denetim, temizlik, yedek) giriş olmasa da sürer
                 }
                 catch (Exception e) when (Ic(e) is OperationCanceledException && !calisiyor) { break; }
                 catch (Exception e)
@@ -258,7 +259,7 @@ namespace Sem.Rapor
                     yedekIste = false; sonYedekDeneme = DateTime.Now;
                     try { Yedekle(); } catch (Exception e) { yedekHata = Kisa(e); Gunluk("Yedek: " + e.Message); }
                 }
-                uyandir.WaitOne(TimeSpan.FromSeconds(hata == "" ? 60 : 120)); // dakikada bir (Müdür/Mücahit PC yorulmasın)
+                uyandir.WaitOne(girisYok ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(hata == "" ? 60 : 120)); // dakikada bir (Müdür/Mücahit PC yorulmasın)
             }
             if (bu == nesil) { try { tg?.Dispose(); } catch { } tg = null; bagli = false; }
         }
