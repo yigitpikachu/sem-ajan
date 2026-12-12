@@ -411,18 +411,14 @@ namespace Sem.Yonetici
         }
 
         /// <summary>Bilgisayar satırları (40 px): ikon, durum noktası, ad · durum · son işlem. Seçili satır vurgu rengiyle dolar.</summary>
-        class SaglikListesi : ListBox
+        class SaglikListesi : CizimListesi
         {
-            readonly SaglikForm f; int uzerinde = -1;
+            readonly SaglikForm f; int uzerinde => Uzerinde;
             public SaglikListesi(SaglikForm f)
             {
                 this.f = f;
-                DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = Tema.S(Olcu.ListeSatiri + 2); BorderStyle = BorderStyle.None;
-                BackColor = Renk.Zemin; IntegralHeight = false; SelectionMode = SelectionMode.MultiExtended;
-                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                ItemHeight = Tema.S(Olcu.ListeSatiri + 2); SelectionMode = SelectionMode.MultiExtended;
             }
-            protected override void OnMouseMove(MouseEventArgs e) { int i = IndexFromPoint(e.Location); if (i != uzerinde) { uzerinde = i; Invalidate(); } base.OnMouseMove(e); }
-            protected override void OnMouseLeave(EventArgs e) { uzerinde = -1; Invalidate(); base.OnMouseLeave(e); }
             protected override void OnDrawItem(DrawItemEventArgs e)
             {
                 if (e.Index < 0 || e.Index >= Items.Count) return;

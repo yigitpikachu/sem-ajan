@@ -338,6 +338,47 @@ namespace Sem.Yonetici
         }
     }
 
+    /// <summary>
+    /// Sahip çizimli satır listesi tabanı. Windows ListBox'ta çift tampon (OptimizedDoubleBuffer) satırları siliyor,
+    /// fareyle gezerken bütün listeyi yeniden çizmek yanıp sönme yapıyordu: burada arka plan silinmez,
+    /// fare değişince yalnız eski ve yeni satır yeniden çizilir.
+    /// </summary>
+    class CizimListesi : ListBox
+    {
+        protected int Uzerinde = -1;
+        public CizimListesi()
+        {
+            DrawMode = DrawMode.OwnerDrawFixed; BorderStyle = BorderStyle.None; IntegralHeight = false; BackColor = Renk.Zemin;
+            SetStyle(ControlStyles.ResizeRedraw, true);
+        }
+        /// <summary>Yalnız bu satırı yeniden çizer.</summary>
+        public void SatirYenile(int i) { if (i >= 0 && i < Items.Count && IsHandleCreated) Invalidate(GetItemRectangle(i)); }
+        protected void UzerindeAyarla(int i)
+        {
+            if (i == Uzerinde) return;
+            int eski = Uzerinde; Uzerinde = i; SatirYenile(eski); SatirYenile(i);
+        }
+        protected override void OnMouseMove(MouseEventArgs e) { UzerindeAyarla(IndexFromPoint(e.Location)); base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { UzerindeAyarla(-1); base.OnMouseLeave(e); }
+        /// <summary>Liste boşken ortadaki yazı.</summary>
+        protected virtual void BosCiz(Graphics g) { }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0014) // WM_ERASEBKGND: satırlar kendi zeminini boyar; yalnız satırların altındaki boşluk boyanır
+            {
+                using (var g = Graphics.FromHdc(m.WParam))
+                {
+                    int alt = Items.Count == 0 ? 0 : Math.Max(0, (Items.Count - TopIndex) * ItemHeight);
+                    if (alt < ClientSize.Height) using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, 0, alt, ClientSize.Width, ClientSize.Height - alt);
+                    if (Items.Count == 0) BosCiz(g);
+                }
+                m.Result = (IntPtr)1; return;
+            }
+            base.WndProc(ref m);
+        }
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
+    }
+
     class DuyuruListesi : ListBox
     {
         public string BosBaslik = "", BosAlt = "", BosIkon = Ik.Megafon;

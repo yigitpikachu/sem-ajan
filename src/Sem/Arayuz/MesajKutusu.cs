@@ -103,7 +103,7 @@ namespace Sem.Arayuz
         static void Goster(Form f, IWin32Window sahip)
         {
             if (sahip == null) { f.StartPosition = FormStartPosition.CenterScreen; f.TopMost = true; f.ShowInTaskbar = true; f.ShowDialog(); }
-            else f.ShowDialog(sahip);
+            else f.ShowDialog(ModernForm.UstPencere(sahip));
         }
     }
 

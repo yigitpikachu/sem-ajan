@@ -534,6 +534,15 @@ namespace Sem.Arayuz
             OnShown(EventArgs.Empty);
         }
 
+        /// <summary>Diyalog sahibi her zaman en üstteki pencere olmalı: sayfa olarak gömülü bir form sahip verilirse
+        /// Windows'ta diyalog arkada kalıp ana pencere kilitleniyordu (Raporlar "Kontrol et", Atlanan dosyalar).</summary>
+        public static IWin32Window UstPencere(IWin32Window o)
+        {
+            if (o is Control c && !c.IsDisposed) { var t = c.TopLevelControl; if (t != null) return t; }
+            return o;
+        }
+        public new DialogResult ShowDialog(IWin32Window sahip) => base.ShowDialog(UstPencere(sahip));
+
         /// <summary>Bu pencereden açılacak diyaloglar için sahip (sayfa olarak gömülüyse ana pencere).</summary>
         public IWin32Window Sahip => TopLevel ? this : (IWin32Window)(TopLevelControl ?? this);
 
@@ -587,6 +596,7 @@ namespace Sem.Arayuz
             try
             {
                 var sahip = Owner;
+                if (sahip != null && !sahip.TopLevel) sahip = sahip.TopLevelControl as Form;
                 if (sahip == null || !sahip.Visible || sahip.WindowState == FormWindowState.Minimized) return;
                 karartma = new Form
                 {
@@ -728,7 +738,7 @@ namespace Sem.Arayuz
             int y = yukari ? p.Y - Height - Tema.S(6) : p.Y + yanina.Height + Tema.S(6);
             Location = new Point(Math.Max(ekran.Left, x), Math.Max(ekran.Top, Math.Min(y, ekran.Bottom - Height)));
             Tema.Belir(this, 90);
-            Show(yanina.FindForm());
+            Show((Form)(yanina.TopLevelControl ?? yanina.FindForm()));
         }
 
         /// <summary>Menüyü fare imlecinin olduğu yerde gösterir.</summary>
@@ -738,7 +748,7 @@ namespace Sem.Arayuz
             var p = Cursor.Position; var ekran = Screen.FromPoint(p).WorkingArea;
             Location = new Point(Math.Min(p.X, ekran.Right - Width), Math.Min(p.Y, ekran.Bottom - Height));
             Tema.Belir(this, 90);
-            Show(sahip.FindForm());
+            Show((Form)(sahip.TopLevelControl ?? sahip.FindForm()));
         }
 
         void AltAc(int i)

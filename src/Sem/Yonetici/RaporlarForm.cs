@@ -359,9 +359,10 @@ namespace Sem.Yonetici
     }
 
     /// <summary>Raporlar: bir satır bir rapor (44 px, iki satır). Seçili satır vurgu rengiyle dolar. Çift tık açar, sağ tık menü.</summary>
-    class RaporTablosu : ListBox
+    class RaporTablosu : CizimListesi
     {
-        int uzerinde = -1, uzerindeSutun = -1;
+        int uzerindeSutun = -1;
+        int uzerinde => Uzerinde;
         public string BosBaslik = "Rapor yok", BosAlt = "";
         /// <summary>Rapor no hücresine tıklanınca: (kayıt, "no"). Tek tıkla kopyalanır.</summary>
         public event Action<RKayit, string> Kopya;
@@ -385,10 +386,8 @@ namespace Sem.Yonetici
         }
         public RaporTablosu()
         {
-            DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = Tema.S(44); BorderStyle = BorderStyle.None;
-            BackColor = Renk.Zemin; IntegralHeight = false;
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            kopyaZaman.Tick += (s, e) => { kopyaZaman.Stop(); kopyalandi = ""; Invalidate(); };
+            ItemHeight = Tema.S(44);
+            kopyaZaman.Tick += (s, e) => { kopyaZaman.Stop(); kopyalandi = ""; SatirYenile(kopyaSatir); };
         }
         protected override void Dispose(bool d) { if (d) kopyaZaman.Dispose(); base.Dispose(d); }
         public RKayit Secili => SelectedIndex >= 0 ? (RKayit)Items[SelectedIndex] : null;
@@ -397,11 +396,12 @@ namespace Sem.Yonetici
         {
             int i = IndexFromPoint(e.Location);
             int c = KopyaSutunu(i, e.Location);
-            if (i != uzerinde || c != uzerindeSutun) { uzerinde = i; uzerindeSutun = c; Invalidate(); }
-            Cursor = i >= 0 ? Cursors.Hand : Cursors.Default;
+            if (c != uzerindeSutun && i == Uzerinde) { uzerindeSutun = c; SatirYenile(i); } else uzerindeSutun = c;
+            var imlec = i >= 0 ? Cursors.Hand : Cursors.Default; if (Cursor != imlec) Cursor = imlec;
             base.OnMouseMove(e);
         }
-        protected override void OnMouseLeave(EventArgs e) { uzerinde = -1; uzerindeSutun = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { uzerindeSutun = -1; base.OnMouseLeave(e); }
+        int kopyaSatir = -1;
         /// <summary>Kopyalanabilir hücreye çift tıklanınca rapor açılmasın.</summary>
         public bool SonTikKopya;
         protected override void OnMouseDown(MouseEventArgs e)
@@ -415,18 +415,14 @@ namespace Sem.Yonetici
                 if (c > 0)
                 {
                     var k = (RKayit)Items[i];
-                    SonTikKopya = true; kopyalandi = k.Id + "|no"; kopyaZaman.Stop(); kopyaZaman.Start(); Invalidate();
+                    SonTikKopya = true; kopyalandi = k.Id + "|no"; kopyaSatir = i; kopyaZaman.Stop(); kopyaZaman.Start(); SatirYenile(i);
                     Kopya?.Invoke(k, "no");
                 }
             }
             base.OnMouseDown(e);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            if (Items.Count == 0) Tema.BosCiz(e.Graphics, ClientRectangle, Ik.Belge, BosBaslik, BosAlt);
-        }
+        protected override void BosCiz(Graphics g) { Tema.Kaliteli(g); Tema.BosCiz(g, ClientRectangle, Ik.Belge, BosBaslik, BosAlt); }
 
         /// <summary>Bitiş hücresi: tarih, rengi ve altındaki kısa not ("9 gün kaldı").</summary>
         public static (string tarih, string not, Color renk) BitisBilgisi(RKayit k)
@@ -578,7 +574,7 @@ namespace Sem.Yonetici
         public event Action<RKayit, string> Kopya;     // (kayıt, "tc" / "no")
         public event Action<RKayit> Sec, Ac, Yazdir, Kontrol;
         readonly List<(RectangleF alan, Action tik)> tiklar = new List<(RectangleF, Action)>();
-        int uzerinde = -1; string kopyalandi = "";
+        int uzerinde = -1, dugmeH; string kopyalandi = "";
         readonly Timer kopyaZaman = new Timer { Interval = 1400 };
 
         public RaporDenetci()
@@ -734,11 +730,9 @@ namespace Sem.Yonetici
 
                 // Düğmeler
                 bool dugme = !k.ListeSatiri;
-                AcBtn.Visible = YazdirBtn.Visible = dugme;
-                if (dugme)
-                {
-                    y += SaglikDenetci.IkiDugme(AcBtn, YazdirBtn, x, y, w) + Tema.S(22);
-                }
+                // Düğmeler çizim sırasında yerleştirilmez (taşımak yeniden çizim tetikleyip takılmaya yol açıyordu)
+                if (!ciz) { AcBtn.Visible = YazdirBtn.Visible = dugme; if (dugme) dugmeH = SaglikDenetci.IkiDugme(AcBtn, YazdirBtn, x, y, w); }
+                if (dugme) y += dugmeH + Tema.S(22);
 
                 // Öğrencinin raporları
                 if (gecmis.Count > 0 && !kontrol)
@@ -962,9 +956,11 @@ namespace Sem.Yonetici
 
             int x = lx;
             bool ogr = ogrenciTc != "";
+            // Sığmayan sekmeler alt satıra iner (sağdaki ayrıntı panelinin altında kalmasın)
             foreach (var h in haplar)
             {
                 if (ogr || gizli.Contains(h)) { h.Location = new Point(-Tema.S(2000), y); continue; }
+                if (x > lx && x + h.Width > lx + lw) { x = lx; y += Tema.S(36); }
                 h.Location = new Point(x, y); x += h.Width + Tema.S(4);
             }
             if (ogr) ogrBar.SetBounds(lx, y, lw, Tema.S(Olcu.Buton)); else ogrBar.SetBounds(-Tema.S(3000), y, lw, Tema.S(Olcu.Buton));
@@ -1270,7 +1266,7 @@ namespace Sem.Yonetici
             if (kanal == null || d == null || !d.Yonetir) return;
             var adlar = d.Kayitlar.Where(x => x.Durum == "guncel" || x.Durum == "eski").Select(x => (x.Ad, x.Tc)).Distinct().ToList();
             using (var f = new RaporKontrolForm(kanal, k, adlar))
-                if (f.ShowDialog(FindForm()) == DialogResult.OK)
+                if (f.ShowDialog(TopLevelControl ?? FindForm()) == DialogResult.OK)
                 {
                     kaydet?.Invoke(f.Sonuc, 1); Bilgi(f.Sonuc.Replace("Raporlar: ", ""));
                     // "Rapor değil" denildiyse kısa süre "Geri al" (dosya atlananlarda durur, kontrole geri alınır)
@@ -1281,7 +1277,7 @@ namespace Sem.Yonetici
 
         void Kaldir(RKayit k)
         {
-            if (MK.Sor(FindForm(), "Arşivden kaldırılsın mı?", k.Ad + " · " + k.TurTam + " arşivden çıkarılır. (Dosya Sem'in silinenler klasöründe saklanır.)", "Kaldır", true) != true) return;
+            if (MK.Sor(TopLevelControl ?? FindForm(), "Arşivden kaldırılsın mı?", k.Ad + " · " + k.TurTam + " arşivden çıkarılır. (Dosya Sem'in silinenler klasöründe saklanır.)", "Kaldır", true) != true) return;
             var kn = kanal;
             Task.Run(() =>
             {
@@ -1337,7 +1333,7 @@ namespace Sem.Yonetici
         void AtlananlariAc()
         {
             if (kanal == null || d == null || !d.Yonetir) return;
-            using (var f = new RaporAtlananForm(kanal, d, kaydet)) f.ShowDialog(FindForm());
+            using (var f = new RaporAtlananForm(kanal, d, kaydet)) f.ShowDialog(TopLevelControl ?? FindForm());
             Yenile();
         }
 
@@ -1387,7 +1383,7 @@ namespace Sem.Yonetici
             if (!(kanal is PanelKanali pk) || d == null) return;
             var yol = d.Klasor;
             try { Process.Start("explorer.exe", "\"" + yol + "\""); }
-            catch (Exception ex) { MK.Bilgi(FindForm(), "Klasör açılamadı", yol + "\n" + ex.Message, true); }
+            catch (Exception ex) { MK.Bilgi(TopLevelControl ?? FindForm(), "Klasör açılamadı", yol + "\n" + ex.Message, true); }
         }
 
         public RDurum Durum => d;
