@@ -21,6 +21,8 @@ namespace Sem.Arayuz
             l.Add(("05-bilgisayar-sag-tik-menusu", SagTikMenusu));
             l.Add(("06-tepsi-paneli", () => Pencere(new TepsiPanel(6, 7, "17:00", 1, () => { }, () => { }, () => { }, () => { }, () => { }))));
             l.Add(("07-ana-pencere-dar-izgara", () => AnaPencere(false, new[] { "IDARE-ELA", "MUCAHIT", "MUDUR" }, null, 900, 640)));
+            RaporSahneleri(l);
+            SaglikSahneleri(l);
         }
 
         /// <summary>Sahte bilgisayarlar (B00'daki gibi).</summary>
@@ -70,9 +72,10 @@ namespace Sem.Arayuz
             return b;
         }
 
-        static Bitmap AnaPencere(bool liste, string[] secili, string tost = null, int w = 1240, int h = 780)
+        static Bitmap AnaPencere(bool liste, string[] secili, string tost = null, int w = 1240, int h = 780, int sayfa = -1, Action<AnaForm> hazirla = null)
         {
             var f = AnaForm.OnizlemeKur(SahtePcler(), liste, secili, w, h, tost);
+            if (sayfa >= 0) { f.OnizlemeSayfa(sayfa); hazirla?.Invoke(f); }
             return Pencere(f);
         }
 
@@ -127,5 +130,6 @@ namespace Sem.Yonetici
         }
 
         internal Sem.Arayuz.AcilirMenu OnizlemeMenu() => DigerMenu();
+        internal void OnizlemeSayfa(int i) { SayfaGoster(i); PerformLayout(); Yerlestir(); }
     }
 }
