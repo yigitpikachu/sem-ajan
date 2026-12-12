@@ -117,12 +117,12 @@ namespace Sem.Arayuz
                 if (c is ListBox lb && lb.DrawMode != DrawMode.Normal)
                 {
                     using (var b = new SolidBrush(lb.BackColor)) g.FillRectangle(b, 0, 0, c.Width, c.Height);
-                    int y = 0;
+                    int y = 0; // Windows'ta satır genişliği istemci alanı kadardır (çubuk hariç)
                     for (int i = lb.TopIndex; i < lb.Items.Count && y < c.Height; i++)
                     {
                         int h = lb.ItemHeight;
                         var st = lb.SelectedIndices.Contains(i) ? DrawItemState.Selected : DrawItemState.None;
-                        ogeCiz.Invoke(lb, new object[] { new DrawItemEventArgs(g, lb.Font, new Rectangle(0, y, c.Width, h), i, st) });
+                        ogeCiz.Invoke(lb, new object[] { new DrawItemEventArgs(g, lb.Font, new Rectangle(0, y, c.Width - (lb.ScrollAlwaysVisible ? SystemInformation.VerticalScrollBarWidth : 0), h), i, st) });
                         y += h;
                     }
                 }

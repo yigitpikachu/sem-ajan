@@ -43,22 +43,22 @@ namespace Sem.Arayuz
             l.Add(("59-kapanma-saatleri", () => Pencere(new KapanmaForm(pc().SonDurum, 2))));
             l.Add(("60-acilis-ve-kapanis", () => Pencere(new AcKapForm(ayar(), SahtePcler(), p => p.Ad == "MUDUR"))));
             l.Add(("61-yazici-kur", () => Pencere(new YaziciForm())));
-            l.Add(("62-program-kur", () => Pencere(new ProgramForm(SahtePcler().Take(2).ToList()))));
-            l.Add(("63-masaustu-duzeni", () => Pencere(new MasaustuForm(SahtePcler().Take(3).ToList()))));
-            l.Add(("64-bilgiler", () => Pencere(new BilgiForm(pc()))));
-            l.Add(("65-teshis", () => Pencere(new TeshisForm(pc(), SahtePcler(), (a, b) => { }))));
+            l.Add(("62-program-kur", () => Canli(new ProgramForm(SahtePcler().Take(2).ToList()))));
+            l.Add(("63-masaustu-duzeni", () => Canli(new MasaustuForm(SahtePcler().Take(3).ToList()))));
+            l.Add(("64-bilgiler", () => Canli(new BilgiForm(pc()))));
+            l.Add(("65-teshis", () => Canli(new TeshisForm(pc(), SahtePcler(), (a, b) => { }), 2500)));
             l.Add(("66-islem-detayi", () => Pencere(new IslemDetayForm(pc(), new IslemKaydi { Id = "1", Islem = "checkup", Ad = "", Durum = "s", Asama = "Disk taraması", Sonuc = "", Ek = "", Ilerleme = 40, Bas = DateTime.Now.AddMinutes(-12) }, "Tam check-up"))));
-            l.Add(("67-ekrani-gor", () => Pencere(new EkranGorForm(pc()))));
+            l.Add(("67-ekrani-gor", () => Canli(new EkranGorForm(pc()))));
             l.Add(("68-sifre-degistir", () => Pencere(new SifreDegistirForm(new byte[32]))));
             l.Add(("69-giris", () => Pencere(new GirisFormu(s => true))));
             l.Add(("70-kurulum-sihirbazi", () => Pencere(new KurulumForm())));
             l.Add(("71-gruplar-ve-bilgisayar-ekle", () => YanYana(Pencere(new GruplarForm()), Pencere(Diyalog.MetinFormu("Bilgisayar ekle", "Liste kendiliğinden dolar. Bir bilgisayar görünmüyorsa IP adresini yazın (ör. 192.168.1.25).", "", "Ekle")))));
             l.Add(("72-bilgisayari-duzenle", () => Pencere(new PcDuzenleForm(pc(), false))));
-            l.Add(("73-dosya-tarayici", () => Pencere(new DosyaTarayici(pc()))));
+            l.Add(("73-dosya-tarayici", () => Canli(new DosyaTarayici(pc()))));
             l.Add(("74-duyurular-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 1, f => f.OnizlemeDuyurular())));
             l.Add(("75-etkinlik-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 2, f => f.OnizlemeKayitlar())));
-            l.Add(("76-yazici-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 3)));
-            l.Add(("77-internet-ve-ag-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 4)));
+            l.Add(("76-yazici-sayfa", () => CanliSayfa(3)));
+            l.Add(("77-internet-ve-ag-sayfa", () => CanliSayfa(4)));
             l.Add(("78-sorunlar-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 5)));
             l.Add(("97-sabah-durumu-ve-toplanti-modu", () =>
             {
@@ -84,7 +84,7 @@ namespace Sem.Arayuz
                 var x = new Izleme.Sorun { Dosya = "", Pc = "Öğretmen", PcAd = "OGRETMEN", Zaman = DateTime.Now.AddMinutes(-25).ToString("yyyy-MM-dd HH:mm"), Kullanici = "ogretmen", Not = "Yazıcı kâğıt sıkıştı diyor, çıktı alamıyorum.", Yazici = "Canon LBP6030: kâğıt sıkışması", Saglik = "Disk %71 dolu", Resim = resim, Durum = "" };
                 return YanYana(Pencere(new DuyuruDetayForm(k, a => a == "OGRETMEN" ? "Öğretmen" : a == "IDARE-ELA" ? "İdare (Ela)" : a == "IDARE-SUMEYYE" ? "İdare (Sümeyye)" : a == "KURUCU" ? "Kurucu" : "Mücahit")), Pencere(new SorunDetayForm(x)));
             }));
-            l.Add(("79-lisanslar-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 6)));
+            l.Add(("79-lisanslar-sayfa", () => CanliSayfa(6)));
         }
     }
 }

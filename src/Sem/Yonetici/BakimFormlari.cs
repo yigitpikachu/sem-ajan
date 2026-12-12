@@ -753,7 +753,7 @@ namespace Sem.Yonetici
             foreach (var p in pcler.OrderBy(x => x.Baslik))
             {
                 var ad = Yazi.Etiket(p.Baslik, 10f, true, Renk.Yazi, false); ad.SetBounds(0, y, Tema.S(186), Tema.S(24)); ad.AutoEllipsis = true;
-                var wl = Yazi.Etiket("…", 9.5f, false, Renk.Yazi3, false); wl.SetBounds(Tema.S(190), y + Tema.S(2), Tema.S(136), Tema.S(22));
+                var wl = Yazi.Etiket("…", 9.5f, false, Renk.Yazi3, false); wl.SetBounds(Tema.S(190), y + Tema.S(2), Tema.S(136), Tema.S(22)); wl.AutoEllipsis = true;
                 var ol = Yazi.Etiket("…", 9.5f, false, Renk.Yazi3, false); ol.SetBounds(Tema.S(330), y + Tema.S(2), w - Tema.S(330), Tema.S(22)); ol.AutoEllipsis = true;
                 govde.Controls.AddRange(new Control[] { ad, wl, ol });
                 satirlar[p] = (wl, ol);

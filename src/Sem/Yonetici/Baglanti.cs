@@ -418,8 +418,12 @@ namespace Sem.Yonetici
         public static byte[] Anahtar;
 
         /// <summary>Komut gönderir. Bilgisayar eski bir şifrede kaldıysa (şifre değişirken kapalıydı) önce şifresini günceller.</summary>
+        /// <summary>Yalnız önizleme (Onizleme.Sahte.cs) atar: ağa çıkmadan sahte cevap.</summary>
+        internal static Func<string, Mesaj, Mesaj> OnizlemeCevap;
+
         public static Mesaj Gonder(string ip, Mesaj m, int zamanAsimiMs = 5000)
         {
+            if (OnizlemeCevap != null) return OnizlemeCevap(ip, m);
             try { return Ag.Gonder(ip, Anahtar, m, zamanAsimiMs); }
             catch (CryptographicException)
             {

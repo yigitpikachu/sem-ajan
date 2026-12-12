@@ -309,9 +309,11 @@ namespace Sem.Yonetici
             degisti.Onaylandi += (s, e) => TonerDegisti();
             kart.Controls.AddRange(new Control[] { tonerBas, toner1, toner2, degisti });
             kart.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; tonerBas.Anchor = toner1.Anchor = toner2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; degisti.Anchor = AnchorStyles.Top | AnchorStyles.Right; degisti.BringToFront();
+            // Sayfa olarak gömülünce kart genişler: düğme sağda, yazılar tam genişlikte kalsın
+            kart.Resize += (s, e) => { degisti.Left = kart.Width - degisti.Width - Tema.S(14); tonerBas.Width = kart.Width - Tema.S(200); toner1.Width = toner2.Width = kart.Width - Tema.S(32); };
             liste.Kutu.SetBounds(0, Tema.S(138), g, Icerik.Height - Tema.S(138) - Tema.S(40));
-            kuyruk = new Buton("Kuyruğu temizle (tüm bilgisayarlar)", Ik.Sil, ButonTuru.Ikincil) { Height = Tema.S(34), Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
-            kuyruk.Location = new Point(g - kuyruk.Width, Icerik.Height - Tema.S(36));
+            kuyruk = new Buton("Kuyruğu temizle (tüm bilgisayarlar)", Ik.Sil, ButonTuru.Ikincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            kuyruk.Location = new Point(g - kuyruk.Width, Icerik.Height - kuyruk.Height - Tema.S(2));
             kuyruk.Click += (s, e) => KuyrukTemizle?.Invoke();
             durum = Yazi.Etiket("Baskı kayıtları alınıyor…", 9f, false, Renk.Yazi3, false); durum.SetBounds(0, Icerik.Height - Tema.S(34), g - kuyruk.Width - Tema.S(12), Tema.S(30));
             liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; durum.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
