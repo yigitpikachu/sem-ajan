@@ -7,6 +7,7 @@ using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using Interlocked = System.Threading.Interlocked;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Sem.Arayuz;
@@ -80,6 +81,7 @@ namespace Sem.Yonetici
                 case "tamvirus": return "Tam virüs taraması";
                 case "kurulum": return ad == "" ? "Program kurulumu" : "Program kurulumu: " + ad;
                 case "sicaklik": return "Sıcaklık ölçümünü aç";
+                case "yazici": return "Yazıcı kuyruğunu temizle";
                 case "geri": return "Geri al";
                 default: return islem;
             }
@@ -87,11 +89,18 @@ namespace Sem.Yonetici
         public static string Sure(TimeSpan t) => t.TotalMinutes < 1 ? (int)t.TotalSeconds + " sn" : t.TotalHours < 1 ? (int)t.TotalMinutes + " dk" : (int)t.TotalHours + " sa " + t.Minutes + " dk";
     }
 
+    /// <summary>Bir kuralın bulgusu. Olasilik: 2 Sorun, 1 Dikkat, 0 Bilgi (rozeti etkilemez), -1 bakım önerisi.</summary>
     class Bulgu
     {
+        /// <summary>Kararlı kural kimliği (bildirim tekrarını ve iki taramada doğrulamayı bu belirler).</summary>
+        public string Id = "";
+        /// <summary>Baslik kısa başlık, Kanit tek satırlık ayrıntı, Oneri somut öneri, Coz tek tıkla çözüm işlemi (yoksa boş).</summary>
         public string Baslik, Kanit, Oneri, Coz = "", CozAd = "", CozMetin = "Çöz";
-        public int Olasilik; // 2 yüksek, 1 orta, 0 düşük
+        public int Olasilik;
         public bool Donanim;
+        /// <summary>Panelde: önceki taramada görülmemiş (henüz doğrulanmadı; rozeti değiştirmez).</summary>
+        public bool Yeni;
+        public static string SeviyeAdi(int o) => o >= 2 ? "Sorun" : o == 1 ? "Dikkat" : o == 0 ? "Bilgi" : "Bakım";
     }
 
     static class Teshis
@@ -99,9 +108,16 @@ namespace Sem.Yonetici
         static readonly CultureInfo Tr = new CultureInfo("tr-TR");
         static double Ciftle(Mesaj m, string k) => Izleme.Ciftle(m[k]);
         internal static int Tam(Mesaj m, string k) { int n; return int.TryParse(m[k], out n) ? n : 0; }
+        static int Tam2(string s) { int n; return int.TryParse(s, out n) ? n : 0; }
+        static bool Var(Mesaj m, string k) => m.Alan.ContainsKey(k) && m[k] != "";
         static string Ghz(int mhz) => (mhz / 1000.0).ToString("0.0", Tr) + " GHz";
         static int Medyan(IEnumerable<int> l) { var a = l.OrderBy(x => x).ToList(); return a.Count == 0 ? -1 : a[a.Count / 2]; }
         static readonly string[] Windows = { "msmpeng", "tiworker", "trustedinstaller", "wuauserv", "searchindexer", "system", "svchost", "compattelrunner", "mrt", "msiexec" };
+        static List<string[]> Parca(string s) => s.Split(';').Where(x => x.Trim() != "").Select(x => x.Split(':')).ToList();
+        static string Tarih(DateTime d) => d.ToString("d MMMM yyyy", Tr);
+
+        static void Ekle(List<Bulgu> b, string id, int seviye, string baslik, string detay, string oneri, string coz = "", string cozMetin = "Çöz", bool donanim = false, string cozAd = "")
+            => b.Add(new Bulgu { Id = id, Olasilik = seviye, Baslik = baslik, Kanit = detay, Oneri = oneri, Coz = coz ?? "", CozMetin = cozMetin, Donanim = donanim, CozAd = cozAd });
 
         static string OlayAdi(string kod)
         {
@@ -116,164 +132,312 @@ namespace Sem.Yonetici
             }
         }
 
-        static void DiskKurallari(Mesaj m, List<Bulgu> b)
+        // ================================================================ Disk
+        static void DiskKurallari(Mesaj m, List<PerfOlcum> l, List<Bulgu> b)
         {
-            int hata = Tam(m, "olay_disk"), sifir = Tam(m, "olay_disk_sifir"), saat = Tam(m, "disk_saat"), duz = Tam(m, "disk_duzeltilemeyen");
-            bool smart = m["smart_uyari"] == "1", saglikKotu = m["disk_tur"].Contains("Uyarı") || m["disk_tur"].Contains("Arızal");
-            var tr = new CultureInfo("tr-TR");
+            int hata = Tam(m, "olay_disk"), hataGun = Tam(m, "olay_disk_gun"), y153 = Tam(m, "olay_disk153"), sifir = Tam(m, "olay_disk_sifir"), saat = Tam(m, "disk_saat");
             var olaylar = m["olay_disk_detay"].Split(';').Where(x => x.Contains(",")).Select(x =>
             {
-                var p = x.Split(','); DateTime z; var zs = DateTime.TryParseExact(p[0], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out z) ? z.ToString("d MMM HH:mm", tr) : p[0];
+                var p = x.Split(','); DateTime z; var zs = DateTime.TryParseExact(p[0], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out z) ? z.ToString("d MMM HH:mm", Tr) : p[0];
                 return zs + " " + OlayAdi(p[1]);
             }).ToList();
             var sayac = new List<string>();
-            if (saat > 0) sayac.Add(saat.ToString("N0", tr) + " saat çalışmış (~" + Math.Round(saat / 2500.0, 1).ToString(tr) + " yıl mesai)");
+            if (saat > 0) sayac.Add(saat.ToString("N0", Tr) + " saat çalışmış");
             if (Tam(m, "disk_isi") > 0) sayac.Add("sıcaklık " + m["disk_isi"] + "°");
-            if (m["disk_duzeltilemeyen"] != "") sayac.Add("düzeltilemeyen hata " + duz);
             if (Tam(m, "disk_asinma") > 0) sayac.Add("aşınma %" + m["disk_asinma"]);
-            string sayacMetin = sayac.Count > 0 ? " Disk bilgisi: " + string.Join(", ", sayac) + "." : "";
+            if (Tam(m, "disk_yeniden_atanan") > 0) sayac.Add("yeniden atanan kesim " + m["disk_yeniden_atanan"]);
+            string sayacMetin = sayac.Count > 0 ? " Disk: " + string.Join(", ", sayac) + "." : "";
             string olayMetin = olaylar.Count > 0 ? " Son kayıtlar: " + string.Join(" · ", olaylar) + "." : "";
+            string sistemSaglik = m["sistem_disk_saglik"];
 
-            // Kesin arıza belirtisi: SMART, Windows sağlık durumu, düzeltilemeyen hata ya da çok sayıda gerçek disk hatası
-            if (smart || saglikKotu || duz > 0 || hata >= 3)
-            {
-                var neden = new List<string>();
-                if (smart) neden.Add("disk kendi arıza uyarısını (SMART) veriyor");
-                if (saglikKotu) neden.Add("Windows disk sağlığını \"" + (m["disk_tur"].Contains("Arızal") ? "arızalı" : "uyarı") + "\" gösteriyor");
-                if (duz > 0) neden.Add(duz + " düzeltilemeyen okuma/yazma hatası var");
-                if (hata >= 3) neden.Add("son 7 günde sistem diskinde " + hata + " hata kaydı var");
-                b.Add(new Bulgu { Baslik = "Disk arızalanıyor olabilir", Olasilik = 2, Donanim = true, Kanit = char.ToUpper(neden[0][0]) + string.Join("; ", neden).Substring(1) + "." + olayMetin + sayacMetin,
-                    Oneri = "Önemli dosyaların yedeğini hemen alın; disk değişmeli. Tarama sorunlu kesimleri gösterir.", Coz = "disk", CozMetin = "Diski tara" });
-            }
-            else if (hata > 0)
-                b.Add(new Bulgu { Baslik = "Disk " + hata + " kez hata kaydetti", Olasilik = 0, Kanit = "Son 7 günde sistem diskinde " + hata + " hata kaydı var; disk sağlığı ve SMART normal." + olayMetin + sayacMetin,
-                    Oneri = "Tek tük kayıt çoğunlukla elektrik kesintisi ya da ani kapanmadan olur. Tekrarlarsa tarama yapın.", Coz = "disk", CozMetin = "Diski tara" });
+            // Sorun: sistem diski kendi arızasını bildiriyor ya da hata sayaçları önceki taramaya göre arttı
+            var neden = new List<string>();
+            if (m["smart_uyari"] == "1") neden.Add("disk kendi arıza uyarısını (SMART) veriyor");
+            if (sistemSaglik == "Arızalı" || sistemSaglik == "Arızalanıyor") neden.Add("Windows sistem diskini \"arızalı\" gösteriyor");
+            if (m["disk_artis"] != "") neden.Add("hata sayaçları arttı: " + m["disk_artis"]);
+            if (neden.Count > 0)
+                Ekle(b, "disk_ariza", 2, "Sistem diski arızalanıyor", char.ToUpper(neden[0][0]) + string.Join("; ", neden).Substring(1) + "." + olayMetin + sayacMetin,
+                    "Önemli dosyaların yedeğini hemen alın ve diski değiştirin.", donanim: true);
+            else if (sistemSaglik == "Uyarı")
+                Ekle(b, "disk_uyari", 1, "Sistem diski uyarı veriyor", "Windows sistem diskinin sağlığını \"uyarı\" gösteriyor." + sayacMetin + olayMetin,
+                    "Yedek alın; disk birkaç ay içinde değiştirilmeli.", donanim: true);
+
+            // Dikkat: gerçek hata en az 2 ayrı günde, ya da çok sayıda yeniden deneme
+            if (hataGun >= 2 || y153 >= 20)
+                Ekle(b, "disk_olay", 1, "Disk hata kaydediyor",
+                    (hata > 0 ? "Son 7 günde " + hataGun + " ayrı günde " + hata + " disk hatası" : "") + (hata > 0 && y153 >= 20 ? "; " : "") + (y153 >= 20 ? y153 + " kez okuma/yazma yeniden denendi" : "") + "." + olayMetin + sayacMetin,
+                    "Yedek alın; Bakım araçlarından disk taraması yapın. Sürerse disk değişmeli.", donanim: true);
+            else if (hata > 0 || y153 > 0)
+                Ekle(b, "disk_olay", 0, "Diskte tek tük hata kaydı", "Son 7 günde " + (hata > 0 ? hata + " hata" : "") + (hata > 0 && y153 > 0 ? ", " : "") + (y153 > 0 ? y153 + " yeniden deneme" : "") + "; sağlık durumu normal." + olayMetin,
+                    "Tek tük kayıt genelde elektrik kesintisinden olur; tekrarlarsa disk taraması yapın.");
             if (sifir >= 5)
-                b.Add(new Bulgu { Baslik = "Disk zaman zaman yanıt vermiyor", Olasilik = 1, Donanim = true, Kanit = "Son 7 günde disk denetleyicisi " + sifir + " kez yanıt alamayıp diski sıfırladı; bu anlarda bilgisayar birkaç saniye donar." + sayacMetin,
-                    Oneri = "SATA kablosunu ve güç kablosunu kontrol edin, mümkünse değiştirin. Disk eskiyse yenilemek gerekir." });
+                Ekle(b, "disk_sifirlama", 1, "Disk zaman zaman yanıt vermiyor", "Son 7 günde disk denetleyicisi " + sifir + " kez diski sıfırladı; bu anlarda bilgisayar birkaç saniye donar." + sayacMetin,
+                    "SATA veri ve güç kablosunu değiştirin; sürerse disk değişmeli.", donanim: true);
+            else if (sifir > 0)
+                Ekle(b, "disk_sifirlama", 0, "Disk " + sifir + " kez yanıt vermedi", "Son 7 günde denetleyici diski " + sifir + " kez sıfırladı.", "Tekrarlarsa SATA kablosunu kontrol edin.");
+
+            // Boş alan (eşikler ajanın bildirimiyle aynı)
+            if (Var(m, "disk_bos_gb"))
+            {
+                double bos = Ciftle(m, "disk_bos_gb"); int bosY = Tam(m, "disk_yuzde"), dolma = Var(m, "disk_dolma_gun") ? Tam(m, "disk_dolma_gun") : -1;
+                if (bos < Sem.Ajan.Saglik.KritikBosGb)
+                    Ekle(b, "disk_bos", 2, "C: diskinde yer kalmadı", "Yalnızca " + bos.ToString("0.#", Tr) + " GB boş; Windows güncellenemez, programlar hata verir.",
+                        "Geçici dosyaları temizleyin; masaüstündeki büyük dosyaları ve kullanılmayan programları kaldırın.", "temp", "Geçici dosyaları temizle");
+                else if (bosY < Sem.Ajan.Saglik.DikkatBosYuzde || (dolma >= 0 && dolma <= 30))
+                    Ekle(b, "disk_bos", 1, "C: diskinde yer azalıyor", bos.ToString("0.#", Tr) + " GB (%" + bosY + ") boş" + (dolma >= 0 && dolma <= 30 ? "; bu hızla yaklaşık " + dolma + " günde dolacak" : "") + ".",
+                        "Geçici dosyaları temizleyin; büyük dosyaları başka diske ya da ortak klasöre taşıyın.", "temp", "Geçici dosyaları temizle");
+            }
+
+            // Disk meşguliyeti (5 dakikalık ölçümler)
+            var mesgul = l.Where(x => x.Disk >= 80).ToList();
+            if (l.Count >= 12 && mesgul.Count >= l.Count * 0.25)
+            {
+                bool hdd = m["sistem_disk_tur"] == "HDD";
+                Ekle(b, "disk_mesgul", 0, "Disk sürekli meşgul", l.Count + " ölçümün " + mesgul.Count + "'inde disk %80'in üstünde çalışıyor" + (hdd ? " (klasik disk, HDD)." : "."),
+                    hdd ? "Klasik disk en büyük yavaşlık nedenidir; SSD'ye geçmek en büyük farkı yapar." : "Hangi programın diski kullandığına bakın; geçici dosyalar temizlenebilir.", hdd ? "" : "temp", "Geçici dosyaları temizle", hdd);
+            }
+            if (m["sistem_disk_tur"] == "HDD" && (m["sysmain"] == "2" || m["sysmain"] == "3"))
+                Ekle(b, "sysmain_hdd", 0, "SysMain klasik diski meşgul ediyor", "Windows klasik diskte (HDD); SysMain açılıştan sonra diski uzun süre meşgul eder.",
+                    "SysMain kapatılabilir (Geri al ile açılır); kalıcı çözüm SSD.", "sysmain", "SysMain'i kapat");
         }
 
-        static List<string[]> Parca(string s) => s.Split(';').Where(x => x.Trim() != "").Select(x => x.Split(':')).ToList();
-
-        /// <summary>Çökme, Windows, güvenlik, ağ, açılış, servis ve bellek kontrolleri.</summary>
-        static void Kontroller(Mesaj m, List<Bulgu> b)
+        // ================================================================ Windows sürüm desteği
+        /// <summary>Kurulu Windows sürümünün destek bitiş tarihi (Enterprise/Education bir yıl daha uzun). Bilinmiyorsa null.</summary>
+        internal static (DateTime? bitis, string ad) WindowsDestek(int build, string edition)
         {
-            // ---- Çökmeler
-            int mavi = Tam(m, "mavi_ekran");
+            var e = (edition ?? "").ToLowerInvariant();
+            if (build < 10240 || e.Contains("server") || e.EndsWith("s") || e.EndsWith("sn") || e.Contains("ltsc")) return (null, ""); // LTSC ve sunucu ayrı takvimde
+            bool kurumsal = e.StartsWith("enterprise") || e.StartsWith("education") || e.StartsWith("iotenterprise");
+            DateTime T(int y, int a, int g) => new DateTime(y, a, g);
+            DateTime? Sec(DateTime ev, DateTime kurum) => kurumsal ? kurum : ev;
+            if (build < 19045) return (Sec(T(2023, 6, 13), T(2024, 6, 11)), "Windows 10 (eski sürüm)");
+            if (build < 22000) return (Sec(T(2026, 10, 13), T(2027, 10, 12)), "Windows 10 22H2");
+            if (build < 22621) return (Sec(T(2023, 10, 10), T(2024, 10, 8)), "Windows 11 21H2");
+            if (build == 22621) return (Sec(T(2024, 10, 8), T(2025, 10, 14)), "Windows 11 22H2");
+            if (build < 26100) return (Sec(T(2025, 11, 11), T(2026, 11, 10)), "Windows 11 23H2");
+            if (build == 26100) return (Sec(T(2026, 10, 13), T(2027, 10, 12)), "Windows 11 24H2");
+            if (build == 26200) return (Sec(T(2027, 10, 12), T(2028, 10, 10)), "Windows 11 25H2");
+            return (null, "");
+        }
+
+        static void WindowsKurallari(Mesaj m, List<Bulgu> b)
+        {
+            int build = Tam(m, "isletim_build");
+            var destek = WindowsDestek(build, m["isletim_edition"]);
+            bool win10 = build >= 10240 && build < 22000;
+            string yukselt = win10 ? "Donanım uygunsa Windows 11 25H2'ye yükseltin; uygun değilse bilgisayar yenilenmeli." : "Windows Update'ten Windows 11 25H2'ye yükseltin (ücretsiz).";
+            if (destek.bitis.HasValue)
+            {
+                int kalan = (int)(destek.bitis.Value - DateTime.Today).TotalDays;
+                if (kalan < 0)
+                    Ekle(b, "windows_destek", 2, "Windows sürümünün desteği bitti", destek.ad + " (" + m["isletim_edition"] + ") " + Tarih(destek.bitis.Value) + " itibarıyla güvenlik güncellemesi almıyor" + (build >= 19045 && build < 22000 && !m["isletim_edition"].StartsWith("Enterprise") && !m["isletim_edition"].StartsWith("Education") ? " (ek güvenlik güncellemeleri, ESU, dahil)" : "") + ".", yukselt);
+                else if (kalan <= 60)
+                    Ekle(b, "windows_destek", 1, "Windows desteği yakında bitiyor", destek.ad + " desteği " + Tarih(destek.bitis.Value) + "'de bitiyor (" + kalan + " gün).", yukselt);
+            }
+            if (win10 && (m["secureboot"] != "" || m["tpm"] != ""))
+            {
+                bool tpm2 = m["tpm"].StartsWith("2"), sb = m["secureboot"] == "1";
+                Ekle(b, "win11_uygunluk", 0, tpm2 && sb ? "Windows 11'e uygun görünüyor" : "Windows 11 için eksik var",
+                    "TPM: " + (m["tpm"] == "yok" || m["tpm"] == "" ? "yok" : m["tpm"]) + " · Secure Boot: " + (sb ? "açık" : m["secureboot"] == "0" ? "kapalı" : "bilinmiyor") + ".",
+                    tpm2 && sb ? "İşlemci listede ise Windows Update'ten yükseltilebilir." : (!tpm2 ? "BIOS'ta fTPM/PTT açılabilir; " : "") + (!sb ? "BIOS'ta Secure Boot açılabilir." : ""));
+            }
+            if (m["etkinlestirme"] != "" && m["etkinlestirme"] != "1")
+                Ekle(b, "windows_etkin", 1, "Windows etkinleştirilmemiş", "Lisans durumu " + LisansDurumu(m["etkinlestirme"]) + ". Etkin olmayan Windows bazı ayarları kısıtlar ve uyarı gösterir.",
+                    "Ayarlar > Sistem > Etkinleştirme'den ürün anahtarını girin ya da lisansı kontrol edin.");
+            // Pending reboot: 3 günü geçince
+            if (m["yeniden_bekliyor"] == "1")
+            {
+                int gun = Tam(m, "yeniden_gun");
+                Ekle(b, "yeniden_bekliyor", Var(m, "yeniden_gun") && gun >= 3 ? 1 : 0, "Yeniden başlatma bekliyor", "Bir Windows güncellemesi yeniden başlatılmayı bekliyor" + (gun >= 1 ? " (" + gun + " gündür)" : "") + ".",
+                    "Bilgisayarı Başlat > Yeniden başlat ile yeniden başlatın (kapatıp açmak hızlı başlatma açıkken yetmez).");
+            }
+            // Güncelleme yalnızca gerçekten kurulamıyorsa
+            int wu = Tam(m, "wu_hata");
+            if (wu >= 3)
+                Ekle(b, "windows_guncelleme", 1, "Windows güncellemeleri kurulamıyor", "Son 14 günde " + wu + " güncelleme kurulamadı" + (m["son_guncelleme"] != "" && DateTime.TryParseExact(m["son_guncelleme"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sg) ? "; son başarılı kurulum " + Tarih(sg) : "") + ".",
+                    "Windows Update onarılır (önbellek yenilenir, önce geri yükleme noktası alınır).", "wuonar", "Windows Update'i onar");
+            if (m["sayfa_dosyasi"] == "0")
+                Ekle(b, "sanal_bellek", 1, "Sanal bellek kapalı", "Sayfa dosyası yok; RAM dolunca programlar uyarısız kapanır.", "Sistem > Gelişmiş > Performans > Sanal bellek: \"Otomatik yönet\" seçilmeli.");
+            // Sürücü sorunları: kod 28 olan Bluetooth/yazılım aygıtları/Wi-Fi Direct/SMBus zararsız
+            var aygit = Parca(m["aygit_sorun"]);
+            bool Zararsiz(string[] x)
+            {
+                if (x.Length < 2 || x[1] != "28") return false;
+                var ad = x[0].ToLowerInvariant(); var sinif = x.Length > 2 ? x[2].ToLowerInvariant() : "";
+                return sinif == "bluetooth" || sinif == "softwaredevice" || ad.Contains("wi-fi direct") || ad.Contains("wifi direct") || ad.Contains("smbus") || ad.Contains("bluetooth");
+            }
+            var gercek = aygit.Where(x => !Zararsiz(x)).ToList(); var zararsiz = aygit.Where(Zararsiz).ToList();
+            if (gercek.Count > 0)
+                Ekle(b, "aygit", 1, "Sürücüsü sorunlu aygıt var", string.Join(", ", gercek.Select(x => x[0] + (x.Length > 1 ? " (" + AygitKod(x[1]) + ")" : ""))) + ".",
+                    "Aygıtlar yeniden taranır; düzelmezse sürücüsü üreticinin sitesinden kurulmalı.", "aygit", "Aygıtları yeniden tara");
+            if (zararsiz.Count > 0)
+                Ekle(b, "aygit_zararsiz", 0, "Sürücüsüz yardımcı aygıt", string.Join(", ", zararsiz.Select(x => x[0])) + " için sürücü kurulu değil; çoğunlukla kullanılmayan aygıtlardır.", "Kullanılmıyorsa bir şey yapmaya gerek yok.");
+            // Saat: tüm bilgisayarların ortancasına göre (panel hesaplar, ağ gecikmesi düşülür)
+            if (Var(m, "_saat_fark_sn"))
+            {
+                double fark = Math.Abs(Ciftle(m, "_saat_fark_sn"));
+                if (fark > 300)
+                    Ekle(b, "saat", 1, "Saat kaymış", "Bu bilgisayarın saati diğerlerinden " + (fark >= 3600 ? (int)(fark / 3600) + " saat " + (int)(fark % 3600 / 60) + " dakika" : (int)(fark / 60) + " dakika") + " farklı. Yanlış saat güvenli sitelerde ve e-devlette hata verir.",
+                        "Saat internetten eşitlenir.", "saat", "Saati eşitle");
+            }
+            var gv = Ciftle(m, "guvenilirlik");
+            if (Var(m, "guvenilirlik") && gv < 5)
+                Ekle(b, "guvenilirlik", 0, "Güvenilirlik endeksi düşük (" + gv.ToString("0.0", Tr) + "/10)", "Windows son günlerde sık hata ve çökme kaydetmiş.", "Güvenilirlik Geçmişi'nden (perfmon /rel) ayrıntıya bakılabilir.");
+        }
+
+        static string LisansDurumu(string k)
+        {
+            switch (k) { case "0": return "lisanssız"; case "2": case "3": return "ek süre içinde"; case "4": return "orijinal değil"; case "5": return "bildirim modunda"; case "6": return "uzatılmış ek süre"; default: return "kod " + k; }
+        }
+
+        // ================================================================ Çökmeler ve donanım olayları
+        static void CokmeKurallari(Mesaj m, List<Bulgu> b)
+        {
+            int mavi = Tam(m, "mavi_ekran"), mavi14 = Var(m, "mavi_ekran14") ? Tam(m, "mavi_ekran14") : mavi;
             if (mavi > 0)
             {
                 var kod = m["mavi_ekran_kod"]; var anlam = MaviEkran(kod);
-                b.Add(new Bulgu { Baslik = "Mavi ekran (" + mavi + " kez, son 30 gün)", Olasilik = 2, Donanim = anlam.donanim,
-                    Kanit = "Windows çöküp yeniden başlamış. Son hata kodu " + (kod == "" ? "okunamadı" : kod) + (anlam.metin != "" ? ": " + anlam.metin : "") + ".",
-                    Oneri = anlam.donanim ? "Kod donanımı gösteriyor; bellek testi yapın, sürerse servise gösterin." : "Önce sistem dosyası onarımı yapın; sürerse son kurulan program ya da sürücü kaldırılmalı.",
-                    Coz = anlam.donanim ? "bellek" : "sfc", CozMetin = anlam.donanim ? "Bellek testini ayarla" : "Sistem dosyalarını onar" });
+                Ekle(b, "mavi_ekran", mavi14 >= 2 ? 2 : 0, "Mavi ekran", "Son 14 günde " + mavi14 + ", 30 günde " + mavi + " kez çöktü. Son kod " + (kod == "" ? "okunamadı" : kod) + (anlam.metin != "" ? ": " + anlam.metin : "") + ".",
+                    anlam.donanim ? "Kod donanımı gösteriyor: bellek testi yapın; sürerse servise gösterin." : "Sistem dosyası onarımı yapın; sürerse son kurulan program ya da sürücü kaldırılmalı.",
+                    anlam.donanim ? "bellek" : "sfc", anlam.donanim ? "Bellek testini ayarla" : "Sistem dosyalarını onar", anlam.donanim);
             }
-            int bek = Tam(m, "beklenmedik");
-            if (bek >= 2 && Tam(m, "olay_guc41") == 0)
-                b.Add(new Bulgu { Baslik = "Düzgün kapanmadı (" + bek + " kez)", Olasilik = 0, Kanit = "Son 7 günde Windows " + bek + " kez kapatılmadan kapanmış.", Oneri = "Fişten çekme ya da elektrik kesintisi ise sorun değil; kendiliğinden oluyorsa güç kaynağına bakılmalı." });
-            var cokme = Parca(m["program_cokme"]).Where(x => x.Length >= 3).ToList();
-            int topC = cokme.Sum(x => Tam2(x[1]) + Tam2(x[2]));
-            if (topC >= 3)
-                b.Add(new Bulgu { Baslik = "Programlar çöküyor ya da donuyor", Olasilik = topC >= 8 ? 2 : 1,
-                    Kanit = "Son 7 günde: " + string.Join(", ", cokme.Select(x => ProgramAdi(x[0]) + " " + (Tam2(x[1]) > 0 ? Tam2(x[1]) + " kez çöktü" : "") + (Tam2(x[1]) > 0 && Tam2(x[2]) > 0 ? ", " : "") + (Tam2(x[2]) > 0 ? Tam2(x[2]) + " kez yanıt vermedi" : ""))) + ".",
-                    Oneri = "Tek program ise onarın ya da yeniden kurun (Program ekle/kaldır). Birçok program birden çöküyorsa sistem dosyası onarımı ve bellek testi yapın.", Coz = "sfc", CozMetin = "Sistem dosyalarını onar" });
+            int g41 = Tam(m, "olay_guc41"), bek = Tam(m, "beklenmedik"), kapanma = Math.Max(g41, bek);
+            if (kapanma > 0)
+                Ekle(b, "beklenmedik_kapanma", 0, "Beklenmedik kapanma", "Son 7 günde " + kapanma + " kez düzgün kapanmadan kapanmış.",
+                    "Elektrik kesintisi ya da fişten çekme ise sorun değil; kendiliğinden kapanıyorsa güç kaynağı kontrol edilmeli.", donanim: g41 >= 3);
+            // Program çökmesi: aynı program ve sürüm 7 günde en az 5 kez (Sem ve Windows yardımcıları ajanda elenir)
+            var cokme = Parca(m["program_cokme"]).Where(x => x.Length >= 3).Select(x => x.Length >= 4 ? (ad: x[0], surum: x[1], c: Tam2(x[2]), h: Tam2(x[3])) : (ad: x[0], surum: "", c: Tam2(x[1]), h: Tam2(x[2])))
+                .Where(x => !x.ad.Equals("Sem.exe", StringComparison.OrdinalIgnoreCase)).ToList();
+            string Metin((string ad, string surum, int c, int h) x) => ProgramAdi(x.ad) + (x.surum != "" ? " " + x.surum : "") + " " + (x.c > 0 ? x.c + " kez çöktü" : "") + (x.c > 0 && x.h > 0 ? ", " : "") + (x.h > 0 ? x.h + " kez yanıt vermedi" : "");
+            var sik = cokme.Where(x => x.c >= 5).ToList();
+            foreach (var x in sik)
+                Ekle(b, "program_cokme:" + x.ad.ToLowerInvariant(), 1, ProgramAdi(x.ad) + " sık çöküyor", "Son 7 günde " + Metin(x) + ".",
+                    sik.Count >= 3 ? "Birçok program çöküyor: sistem dosyası onarımı ve bellek testi yapın." : ProgramAdi(x.ad) + " onarılmalı ya da güncellenmeli (Program ekle/kaldır > Değiştir/Onar).",
+                    sik.Count >= 3 ? "sfc" : "", "Sistem dosyalarını onar");
+            if (sik.Count == 0 && cokme.Sum(x => x.c + x.h) >= 3)
+                Ekle(b, "program_cokme", 0, "Programlar ara sıra çöküyor", "Son 7 günde: " + string.Join(", ", cokme.Select(Metin)) + ".", "Tekrarlarsa ilgili program güncellenmeli ya da onarılmalı.");
             int ekran = Tam(m, "ekran_surucu");
             if (ekran > 0)
-                b.Add(new Bulgu { Baslik = "Ekran kartı sürücüsü " + ekran + " kez çöktü", Olasilik = ekran >= 3 ? 2 : 1,
-                    Kanit = "Son 7 günde ekran sürücüsü yanıt vermeyip yeniden başlatıldı; bu anlarda ekran kararır ya da donar.",
-                    Oneri = "Ekran kartı (işlemcideki) sürücüsünü üreticinin sitesinden güncelleyin; RAM tek kanalsa ve ısı yüksekse bu da tetikler." });
-
-            // ---- Windows
-            if (m["yeniden_bekliyor"] == "1")
-                b.Add(new Bulgu { Baslik = "Yeniden başlatma bekliyor", Olasilik = 1, Kanit = "Bir Windows güncellemesi yarım kalmış, yeniden başlatılmayı bekliyor. Bu sırada sistem yavaşlayabilir.", Oneri = "Bilgisayarı yeniden başlatın (kapatıp açmak hızlı başlatma açıksa yetmez)." });
-            DateTime sg;
-            if (DateTime.TryParseExact(m["son_guncelleme"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out sg) && (DateTime.Now - sg).TotalDays > 45 || Tam(m, "wu_hata") >= 3)
-                b.Add(new Bulgu { Baslik = "Windows güncellenemiyor", Olasilik = 1,
-                    Kanit = (m["son_guncelleme"] != "" ? "Son güncelleme " + sg.ToString("d MMMM yyyy", Tr) + ". " : "") + (Tam(m, "wu_hata") > 0 ? "Son 14 günde " + m["wu_hata"] + " güncelleme kurulamadı." : ""),
-                    Oneri = "Windows Update sıfırlanır (önbellek yenilenir, önce geri yükleme noktası alınır).", Coz = "wuonar", CozMetin = "Windows Update'i onar" });
-            var aygit = Parca(m["aygit_sorun"]);
-            if (aygit.Count > 0)
-                b.Add(new Bulgu { Baslik = aygit.Count + " aygıtta sürücü sorunu", Olasilik = 1, Kanit = string.Join(", ", aygit.Select(x => x[0] + (x.Length > 1 ? " (" + AygitKod(x[1]) + ")" : ""))) + ".",
-                    Oneri = "Aygıtlar yeniden taranır; düzelmezse sürücüsü üreticinin sitesinden kurulmalı.", Coz = "aygit", CozMetin = "Aygıtları yeniden tara" });
-            DateTime su;
-            if (DateTime.TryParseExact(m["saat_utc"], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out su))
-            {
-                var fark = Math.Abs((DateTime.UtcNow - su).TotalSeconds);
-                if (fark > 120) b.Add(new Bulgu { Baslik = "Saat " + (fark >= 3600 ? (int)(fark / 3600) + " saat" : (int)(fark / 60) + " dakika") + " kaymış", Olasilik = 1, Kanit = "Bu bilgisayarın saati bu bilgisayarla (" + Environment.MachineName + ") uyuşmuyor. Yanlış saat güvenli sitelerde ve e-devlette hata verir.", Oneri = "Saat internetten eşitlenir.", Coz = "saat", CozMetin = "Saati eşitle" });
-            }
-            if (m["sayfa_dosyasi"] == "0")
-                b.Add(new Bulgu { Baslik = "Sanal bellek kapalı", Olasilik = 1, Kanit = "Sayfa dosyası yok; RAM dolunca programlar çöker.", Oneri = "Sistem > Gelişmiş > Performans > Sanal bellek: \"Otomatik yönet\" seçilmeli." });
-            if (m["isletim"].Contains("Windows 10"))
-                b.Add(new Bulgu { Baslik = "Windows 10 desteği bitti", Olasilik = -1, Kanit = m["isletim"] + ". Microsoft Ekim 2025'ten beri güvenlik güncellemesi vermiyor.", Oneri = "Donanım uygunsa Windows 11'e geçilmeli; değilse antivirüsün güncel kalması daha önemli." });
-
-            // ---- Güvenlik
-            var av = Parca(m["antivirus"]).Where(x => x.Length >= 2).ToList();
-            var baskaAv = av.Where(x => x[1] == "1" && x[0].IndexOf("Defender", StringComparison.OrdinalIgnoreCase) < 0).ToList();
-            if (baskaAv.Count >= 2)
-                b.Add(new Bulgu { Baslik = "İki antivirüs birlikte çalışıyor", Olasilik = 2, Kanit = string.Join(" ve ", baskaAv.Select(x => x[0])) + " aynı anda açık; birbirini tarayıp bilgisayarı ciddi yavaşlatır.", Oneri = "Birini Program ekle/kaldır'dan kaldırın." });
-            if (m.Alan.ContainsKey("def_etkin") && baskaAv.Count == 0)
-            {
-                int imza = Tam(m, "def_imza_gun"), tarama = Tam(m, "def_tarama_gun");
-                if (m["def_etkin"] != "1" || m["def_anlik"] != "1")
-                    b.Add(new Bulgu { Baslik = "Virüs koruması kapalı", Olasilik = 2, Kanit = "Windows Defender " + (m["def_etkin"] != "1" ? "kapalı" : "anlık koruması kapalı") + " ve başka antivirüs yok.", Oneri = "Windows Güvenliği'nden gerçek zamanlı korumayı açın; ardından tarama yapılır.", Coz = "defender", CozMetin = "Güncelle ve tara" });
-                else if (imza > 7 || tarama > 30)
-                    b.Add(new Bulgu { Baslik = "Virüs koruması güncel değil", Olasilik = 0, Kanit = (imza > 7 ? "Tanımlar " + imza + " günlük. " : "") + (tarama > 30 && tarama < 10000 ? "Son tarama " + tarama + " gün önce." : tarama >= 10000 ? "Hiç tarama yapılmamış." : ""), Oneri = "Tanımlar güncellenir ve hızlı tarama yapılır.", Coz = "defender", CozMetin = "Güncelle ve tara" });
-            }
-            int tehdit = Tam(m, "tehdit");
-            if (tehdit > 0)
-                b.Add(new Bulgu { Baslik = "Virüs bulundu (" + tehdit + " kez)", Olasilik = 2, Kanit = "Son 7 günde Defender tehdit yakaladı" + (m["tehdit_ad"] != "" ? ": " + m["tehdit_ad"] : "") + ".", Oneri = "Defender genelde karantinaya alır. Tam tarama bütün diskleri gezer (1-3 saat); hızlı tarama için Bakım araçlarındaki Virüs taraması. USB belleklere dikkat.", Coz = "tamvirus", CozMetin = "Tam tara" });
-
-            // ---- Ağ
-            if (m["ag_ad"] != "")
-            {
-                int hiz = Tam(m, "ag_hiz"), kayip = Tam(m, "ag_kayip"), ms = Tam(m, "ag_ms"), dns = Tam(m, "dns_ms"), sinyal = Tam(m, "wifi_sinyal");
-                bool kablosuz = m["ag_kablosuz"] == "1";
-                if (!kablosuz && hiz > 0 && hiz < 1000)
-                    b.Add(new Bulgu { Baslik = "Ağ kablosu " + hiz + " Mbps'de çalışıyor", Olasilik = hiz <= 10 ? 2 : 1, Donanim = true, Kanit = "Kart ve switch 1000 Mbps destekliyorsa bu, kablonun ya da fişin bozuk olduğunu gösterir (8 telden 4'ü çalışıyor). Dosya paylaşımı ve ekran izleme yavaşlar.", Oneri = "Ağ kablosunu değiştirin ya da duvardaki prizi kontrol edin." });
-                if (kayip >= 10 || ms >= 50)
-                    b.Add(new Bulgu { Baslik = "Modeme bağlantı sorunlu", Olasilik = kayip >= 30 ? 2 : 1, Donanim = !kablosuz, Kanit = "Modeme (" + m["ag_gecit"] + ") 10 ping: kayıp %" + kayip + (ms >= 0 ? ", ortalama " + ms + " ms" : "") + ". Normalde %0 ve 1-2 ms olmalı." + (kablosuz && sinyal > 0 ? " Wi-Fi sinyali %" + sinyal + "." : ""),
-                        Oneri = kablosuz ? "Erişim noktasına yakın olun ya da kablo kullanın." : "Kablo ve switch bağlantısını kontrol edin. Hafif ağ onarımı denenebilir.", Coz = "aghafif", CozMetin = "Ağı onar (hafif)" });
-                else if (kablosuz && sinyal > 0 && sinyal < 50)
-                    b.Add(new Bulgu { Baslik = "Wi-Fi sinyali zayıf (%" + sinyal + ")", Olasilik = 1, Donanim = true, Kanit = "Zayıf sinyal internetin kesilip yavaşlamasına yol açar.", Oneri = "Erişim noktasına yakın olun ya da kablo kullanın." });
-                if (dns < 0 || dns > 1500)
-                    b.Add(new Bulgu { Baslik = dns < 0 ? "İsim çözümleme (DNS) çalışmıyor" : "İsim çözümleme (DNS) yavaş", Olasilik = dns < 0 ? 2 : 1, Kanit = dns < 0 ? "Siteler açılmaz ama ağ bağlı görünür." : "Bir site adı " + dns + " ms'de çözüldü; siteler geç açılır.", Oneri = "DNS önbelleği temizlenir ve IP yenilenir; düzelmezse tam ağ sıfırlama.", Coz = "aghafif", CozMetin = "Ağı onar (hafif)" });
-                int cakisma = Tam(m, "ip_cakisma");
-                if (cakisma > 0)
-                    b.Add(new Bulgu { Baslik = "IP adresi çakışması", Olasilik = 2, Kanit = "Son 7 günde başka bir cihaz bu bilgisayarla aynı IP'yi kullandı (" + cakisma + " kez); bağlantı kopar.", Oneri = "IP yenilenir. Elle IP verilmiş bir cihaz varsa modemin dağıttığı aralığın (100-200) dışına alınmalı.", Coz = "aghafif", CozMetin = "IP'yi yenile" });
-            }
-
-            // ---- Açılış
-            int acilisAdet = Tam(m, "acilis_adet"), acilisSn = Tam(m, "acilis_sn");
-            if (acilisAdet >= 8 || acilisSn >= 120)
-                b.Add(new Bulgu { Baslik = "Açılış kalabalık" + (acilisSn > 0 ? " (" + acilisSn + " sn)" : ""), Olasilik = acilisSn >= 180 || acilisAdet >= 12 ? 1 : 0,
-                    Kanit = acilisAdet + " program Windows'la birlikte başlıyor" + (acilisSn > 0 ? ", açılış ortalama " + acilisSn + " saniye sürüyor" : "") + ". Aşağıdaki Açılış programları bölümünden kapatılabilir.",
-                    Oneri = "Gereksizleri açılıştan çıkarın; program kaldırılmaz, istenirse geri alınır." });
-
-            // ---- Klasik disk ve arka plan servisleri
-            if (m["disk_tur"].Contains("HDD") && (m["sysmain"] == "2" || m["sysmain"] == "3"))
-                b.Add(new Bulgu { Baslik = "SysMain klasik diski meşgul ediyor", Olasilik = 1, Kanit = "SysMain (Superfetch) programları önceden belleğe yüklemek için diski sürekli okur; HDD'de açılıştan sonra uzun süre %100 disk ve donmaya yol açar.", Oneri = "SysMain kapatılır; istenirse geri alınır.", Coz = "sysmain", CozMetin = "SysMain'i kapat" });
-
-            // ---- Sıcaklık ve fanlar (LibreHardwareMonitor)
-            if (m["sicaklik_surucu"] == "0")
-                b.Add(new Bulgu { Baslik = "İşlemci sıcaklığı ölçülmüyor", Olasilik = -1, Kanit = "Windows bu bilgisayarın işlemci sıcaklığını ve fan devrini vermiyor; ısınma ancak dolaylı anlaşılıyor.", Oneri = "Açık kaynaklı LibreHardwareMonitor'un imzalı sürücüsü (PawnIO) kurulur; sonra sıcaklık 5 dakikada bir kaydedilir. Geri al ile kaldırılır.", Coz = "sicaklik", CozMetin = "Sıcaklık ölçümünü aç" });
-            int cpuT = Tam(m, "sn_cpu_sicaklik");
-            var fanlar = Parca(m["sn_fanlar"]).Where(x => x.Length >= 2).Select(x => (ad: x[0], rpm: Tam2(x[1]))).ToList();
-            if (m["sn_hata"] != "" && m["sicaklik_surucu"] == "1")
-                b.Add(new Bulgu { Baslik = "Sıcaklık okunamadı", Olasilik = -1, Kanit = "Sürücü kurulu ama okuma hata verdi: " + m["sn_hata"], Oneri = "Bilgisayarı yeniden başlatıp tekrar bakın; düzelmezse Geri al ile kaldırın." });
-            if (fanlar.Count > 0 && fanlar.All(f => f.rpm == 0))
-                b.Add(new Bulgu { Baslik = "Fan dönmüyor görünüyor", Olasilik = cpuT >= 75 ? 2 : 1, Donanim = true, Kanit = "Anakart " + fanlar.Count + " fan başlığı bildiriyor, hepsi 0 devir" + (cpuT > 0 ? "; işlemci " + cpuT + "°" : "") + ". (Bazı anakartlar fan devrini hiç bildirmez.)", Oneri = "Kasayı açıp işlemci fanının döndüğüne bakın; tozluysa temizleyin, dönmüyorsa değiştirin." });
-            else if (cpuT >= 80)
-                b.Add(new Bulgu { Baslik = "İşlemci şu an " + cpuT + "°", Olasilik = cpuT >= 90 ? 2 : 1, Donanim = true, Kanit = "Ryzen işlemciler 95°'de kendini yavaşlatır; boşta 40-55°, yük altında 60-80° normaldir." + (fanlar.Count > 0 ? " Fanlar: " + string.Join(", ", fanlar.Select(f => f.ad + " " + f.rpm + " rpm")) + "." : ""), Oneri = "Fan ve soğutucunun tozunu alın, termal macunu yenileyin." });
-
-            // ---- Bellek testi
+                Ekle(b, "ekran_surucu", ekran >= 3 ? 1 : 0, "Ekran sürücüsü yanıt vermedi", "Son 7 günde ekran sürücüsü " + ekran + " kez yeniden başlatıldı; bu anlarda ekran kararır ya da donar.",
+                    "Ekran kartı sürücüsünü üreticinin sitesinden güncelleyin.");
+            // WHEA: düzeltilemeyen hata ya da günde 50'den çok düzeltilmiş hata
+            int whea = Tam(m, "olay_whea"), wheaDuz = Tam(m, "olay_whea_duz"), wheaGun = Tam(m, "olay_whea_duz_gun");
+            if (whea > 0 || wheaGun >= 50)
+                Ekle(b, "whea", 1, "Donanım hata bildiriyor", (whea > 0 ? "Son 7 günde " + whea + " düzeltilemeyen donanım hatası (WHEA)" : "Bir günde " + wheaGun + " düzeltilmiş donanım hatası (WHEA)") + ". Genelde RAM, işlemci, PCIe ya da anakarttan gelir.",
+                    "RAM'leri çıkarıp yeniden takın, bellek testi yapın; sürerse servise gösterin.", "bellek", "Bellek testini ayarla", true);
+            else if (wheaDuz > 0)
+                Ekle(b, "whea", 0, "Düzeltilmiş donanım hataları", "Son 7 günde " + wheaDuz + " kez donanım hatası oluşup otomatik düzeltildi.", "Artarsa bellek testi yapın.");
+            // Bellek testi: hata son 90 gündeyse
             var bt = m["bellek_test"].Split(',');
-            if (bt.Length == 2 && bt[1] == "hata")
-                b.Add(new Bulgu { Baslik = "Bellek testi hata buldu", Olasilik = 2, Donanim = true, Kanit = bt[0] + " tarihli Windows bellek testi RAM'de hata buldu.", Oneri = "RAM tarağı değişmeli. Birden fazla tarak varsa tek tek takıp test ederek bozuğu bulun." });
+            DateTime btz;
+            if (bt.Length == 2 && bt[1] == "hata" && DateTime.TryParseExact(bt[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out btz))
+                Ekle(b, "bellek_test", (DateTime.Today - btz).TotalDays <= 90 ? 2 : 0, "Bellek testi hata buldu", Tarih(btz) + " tarihli Windows bellek testi RAM'de hata buldu.",
+                    "RAM tarağı değişmeli; birden fazla tarak varsa tek tek takıp test ederek bozuğu bulun.", donanim: true);
             else if (m["bellek_bekliyor"] == "1")
-                b.Add(new Bulgu { Baslik = "Bellek testi sonraki açılışta", Olasilik = -1, Kanit = "Bilgisayar yeniden başlatılınca 15-20 dakikalık bellek testi yapılacak.", Oneri = "Sonuç burada görünür." });
+                Ekle(b, "bellek_bekliyor", -1, "Bellek testi sonraki açılışta", "Bilgisayar yeniden başlatılınca 15-20 dakikalık bellek testi yapılacak.", "Sonuç burada görünür.");
         }
 
-        static int Tam2(string s) { int n; return int.TryParse(s, out n) ? n : 0; }
+        // ================================================================ Güvenlik
+        static void GuvenlikKurallari(Mesaj m, List<Bulgu> b)
+        {
+            var av = Parca(m["antivirus"]).Where(x => x.Length >= 2).ToList();
+            var baskaAv = av.Where(x => x[1] == "1" && x[0].IndexOf("Defender", StringComparison.OrdinalIgnoreCase) < 0).ToList();
+            bool defVar = m.Alan.ContainsKey("def_etkin");
+            bool defAcik = m["def_etkin"] == "1" && m["def_anlik"] == "1";
+            if (baskaAv.Count >= 2)
+                Ekle(b, "iki_antivirus", 1, "İki antivirüs birlikte çalışıyor", string.Join(" ve ", baskaAv.Select(x => x[0])) + " aynı anda açık; birbirini tarayıp bilgisayarı yavaşlatır.", "Birini Program ekle/kaldır'dan kaldırın.");
+            if (baskaAv.Count == 0 && (defVar || av.Count > 0) && !defAcik)
+                Ekle(b, "antivirus_kapali", 2, "Virüs koruması kapalı", (m["def_etkin"] == "1" ? "Windows Defender'ın anlık koruması kapalı" : "Windows Defender kapalı") + " ve başka etkin antivirüs yok.",
+                    "Windows Güvenliği > Virüs ve tehdit koruması'ndan gerçek zamanlı korumayı açın.");
+            else if (baskaAv.Count == 0 && defAcik && Tam(m, "def_imza_gun") > 14)
+                Ekle(b, "antivirus_imza", 1, "Virüs tanımları eski", "Defender tanımları " + Tam(m, "def_imza_gun") + " günlük; yeni virüsleri tanımaz.", "Tanımlar güncellenir ve hızlı tarama yapılır.", "defender", "Güncelle ve tara");
+            else if (baskaAv.Count > 0 && baskaAv.All(x => x.Length >= 3 && x[2] == "0"))
+                Ekle(b, "antivirus_imza", 1, "Virüs tanımları eski", baskaAv[0][0] + " tanımlarının güncel olmadığını bildiriyor.", baskaAv[0][0] + " programını açıp güncelleyin; lisans süresi dolmuş olabilir.");
+            int aktif = Tam(m, "tehdit_aktif"), tehdit = Tam(m, "tehdit");
+            if (aktif > 0)
+                Ekle(b, "tehdit_aktif", 2, "Temizlenmemiş virüs var", "Defender " + aktif + " tehdidi temizleyemedi ya da hâlâ etkin" + (m["tehdit_aktif_ad"] != "" ? ": " + m["tehdit_aktif_ad"] : "") + ".",
+                    "Tarama yapılır ve Defender'ın önerdiği işlem uygulanır; sonra tam tarama önerilir. USB belleklere dikkat.", "defender", "Güncelle ve tara");
+            else if (tehdit > 0)
+                Ekle(b, "tehdit_bulundu", 0, "Virüs yakalandı ve temizlendi", "Son 7 günde Defender " + tehdit + " kez tehdit yakaladı" + (m["tehdit_ad"] != "" ? " (" + m["tehdit_ad"] + ")" : "") + "; etkin tehdit kalmadı.", "Kaynağı genelde USB bellek ya da indirilen dosyadır; kullanıcıyı uyarın.");
+        }
+
+        // ================================================================ Ağ
+        static void AgKurallari(Mesaj m, List<Bulgu> b)
+        {
+            if (m["ag_ad"] == "") return;
+            int hiz = Tam(m, "ag_hiz"), once = Tam(m, "ag_hiz_once"), kayip = Tam(m, "ag_kayip"), ms = Tam(m, "ag_ms"), sinyal = Tam(m, "wifi_sinyal");
+            bool kablosuz = m["ag_kablosuz"] == "1";
+            if (!kablosuz && hiz > 0 && hiz <= 10)
+                Ekle(b, "ag_hiz", 1, "Ağ kablosu " + hiz + " Mbps'de", "Kablolu bağlantı 10 Mbps'de çalışıyor; dosya paylaşımı ve ekran izleme çok yavaşlar.", "Ağ kablosunu ve duvardaki prizi değiştirin.", donanim: true);
+            else if (!kablosuz && hiz == 100 && once >= 1000)
+                Ekle(b, "ag_hiz", 1, "Ağ kablosu 100 Mbps'e düştü", "Bu kart daha önce " + once + " Mbps'de çalışıyordu; kablo ya da fişteki 8 telden 4'ü çalışmıyor olabilir.", "Ağ kablosunu ve duvardaki prizi değiştirin.", donanim: true);
+            else if (!kablosuz && hiz > 10 && hiz < 1000)
+                Ekle(b, "ag_hiz", 0, "Ağ kablosu " + hiz + " Mbps'de", "Switch ya da kart 1000 Mbps desteklemiyor olabilir.", "Switch gigabit ise kablo değişimi hızlandırır.");
+            // Modem: 20 pingte %30 kayıp; yalnızca bu modem daha önce ping'e yanıt verdiyse (bazı modemler hiç vermez)
+            if (Var(m, "ag_ping_adet") && m["ag_icmp_hic"] == "1" && kayip >= 30)
+                Ekle(b, "ag_kayip", 1, "Modeme bağlantı kopuk kopuk", "Modeme (" + m["ag_gecit"] + ") 20 ping: kayıp %" + kayip + (ms >= 0 ? ", ortalama " + ms + " ms" : "") + "." + (kablosuz && sinyal > 0 ? " Wi-Fi sinyali %" + sinyal + "." : ""),
+                    kablosuz ? "Erişim noktasına yakın olun ya da kablo kullanın; hafif ağ onarımı denenebilir." : "Kablo ve switch bağlantısını kontrol edin; hafif ağ onarımı denenebilir.", "aghafif", "Ağı onar (hafif)", !kablosuz);
+            if (kablosuz && sinyal > 0 && sinyal < 50)
+                Ekle(b, "wifi_sinyal", 0, "Wi-Fi sinyali zayıf (%" + sinyal + ")", "Zayıf sinyal internetin kesilip yavaşlamasına yol açar.", "Erişim noktasına yakın olun ya da kablo kullanın.", donanim: true);
+            if (Var(m, "dns_ms"))
+            {
+                int dns = Tam(m, "dns_ms");
+                if (dns < 0 && kayip < 100)
+                    Ekle(b, "dns", 1, "İsim çözümleme (DNS) çalışmıyor", "3 site adının hiçbiri çözülemedi; siteler açılmaz ama ağ bağlı görünür.", "DNS önbelleği temizlenir ve IP yenilenir; düzelmezse modemin DNS ayarına bakın.", "aghafif", "Ağı onar (hafif)");
+                else if (dns > 1500)
+                    Ekle(b, "dns", 0, "İsim çözümleme (DNS) yavaş", "Site adları ortalama " + dns + " ms'de çözülüyor; siteler geç açılır.", "Modemin DNS ayarı değiştirilebilir (ör. 1.1.1.1).");
+            }
+            int cakisma = Tam(m, "ip_cakisma");
+            if (cakisma > 0)
+                Ekle(b, "ip_cakisma", cakisma >= 2 ? 2 : 0, "IP adresi çakışması", "Son 7 günde başka bir cihaz bu bilgisayarla aynı IP'yi " + cakisma + " kez kullandı; bağlantı kopar.",
+                    "IP yenilenir. Elle IP verilmiş cihaz varsa modemin dağıttığı aralığın dışına alınmalı.", "aghafif", "IP'yi yenile");
+        }
+
+        // ================================================================ Sıcaklık, açılış, yazıcı
+        static void DigerKurallar(Mesaj m, List<PerfOlcum> l, List<Bulgu> b)
+        {
+            int acilisAdet = Tam(m, "acilis_adet"), acilisSn = Tam(m, "acilis_sn");
+            if (acilisAdet >= 8 || acilisSn >= 120)
+                Ekle(b, "acilis", 0, "Açılış kalabalık", acilisAdet + " program Windows'la başlıyor" + (acilisSn > 0 ? "; son 7 günde açılış ortanca " + acilisSn + " saniye" : "") + ".",
+                    "Aşağıdaki Açılış programları bölümünden gereksizleri çıkarın (program kaldırılmaz).");
+            DateTime acilis; bool acilisVar = Izleme.Zaman(m["acilis"], out acilis);
+            double gun = acilisVar ? (DateTime.Now - acilis).TotalDays : 0;
+            if (m["hizli_baslatma"] == "1" && gun >= 7)
+                Ekle(b, "hizli_baslatma", 0, "Hızlı başlatma açık", "Kapatıp açınca Windows tam sıfırlanmıyor; bu bilgisayar " + (int)gun + " gündür gerçekte yeniden başlamadı.",
+                    "Hızlı başlatma kapatılabilir; her kapanışta sistem tam sıfırlanır.", "hizlibaslat", "Hızlı başlatmayı kapat");
+            else if (gun >= 14)
+                Ekle(b, "uzun_acik", 0, (int)gun + " gündür yeniden başlamadı", "Uzun süre açık kalan Windows'ta bellek ve sürücü sorunları birikir.", "Bilgisayarı yeniden başlatın.");
+
+            // Sıcaklık: art arda 3 ölçüm (15 dk) 95° ve üstü
+            int ardisik = 0, enCok = 0; PerfOlcum onceki = null;
+            foreach (var o in l)
+            {
+                ardisik = o.Sicaklik >= 95 && onceki != null && onceki.Sicaklik >= 95 && (o.Zaman - onceki.Zaman).TotalMinutes <= 15 ? ardisik + 1 : o.Sicaklik >= 95 ? 1 : 0;
+                enCok = Math.Max(enCok, ardisik); onceki = o;
+            }
+            var fanlar = Parca(m["sn_fanlar"]).Where(x => x.Length >= 2).Select(x => (ad: x[0], rpm: Tam2(x[1]))).ToList();
+            string fanMetin = fanlar.Count > 0 ? " Fanlar: " + string.Join(", ", fanlar.Select(f => f.ad + " " + f.rpm + " rpm")) + "." : "";
+            int cpuT = Tam(m, "sn_cpu_sicaklik");
+            if (enCok >= 3)
+                Ekle(b, "islemci_sicak", 2, "İşlemci aşırı ısınıyor", "Son 2 günde işlemci art arda " + enCok * 5 + " dakika 95° ve üstünde kaldı (en çok " + l.Max(x => x.Sicaklik) + "°)." + fanMetin,
+                    "Fan ve soğutucunun tozunu alın, termal macunu yenileyin; kasanın hava akışını açın.", donanim: true);
+            else if (cpuT >= 85)
+                Ekle(b, "islemci_sicaklik", 0, "İşlemci şu an " + cpuT + "°", "Tek ölçüm; yük altında kısa süreli yükselme normal olabilir." + fanMetin, "Sürekli yüksekse fan ve soğutucu temizlenmeli.", donanim: true);
+            if (fanlar.Count > 0 && fanlar.All(f => f.rpm == 0))
+                Ekle(b, "fan", cpuT >= 75 ? 1 : 0, "Fan dönmüyor görünüyor", "Anakart " + fanlar.Count + " fan başlığı bildiriyor, hepsi 0 devir" + (cpuT > 0 ? "; işlemci " + cpuT + "°" : "") + ". (Bazı anakartlar fan devrini hiç bildirmez.)",
+                    "Kasayı açıp işlemci fanının döndüğüne bakın; dönmüyorsa değiştirin.", donanim: true);
+            if (m["sicaklik_surucu"] == "0")
+                Ekle(b, "sicaklik_olcum", -1, "İşlemci sıcaklığı ölçülmüyor", "Windows bu bilgisayarın işlemci sıcaklığını ve fan devrini vermiyor.",
+                    "Açık kaynaklı LibreHardwareMonitor'un imzalı sürücüsü (PawnIO) kurulur; Geri al ile kaldırılır.", "sicaklik", "Sıcaklık ölçümünü aç");
+            if (m["sn_hata"] != "" && m["sicaklik_surucu"] == "1")
+                Ekle(b, "sicaklik_hata", -1, "Sıcaklık okunamadı", "Sürücü kurulu ama okuma hata verdi: " + m["sn_hata"], "Bilgisayarı yeniden başlatıp tekrar bakın; düzelmezse Geri al ile kaldırın.");
+
+            // Yazıcı: takılı iş ya da biriktirici çökmesi
+            int takili = Tam(m, "yazici_takili"), spooler = Tam(m, "spooler_cokme");
+            if (takili > 0 || spooler >= 2)
+                Ekle(b, "yazici", 1, "Yazıcı kuyruğu takılı", (takili > 0 ? takili + " iş hata veriyor ya da 1 saatten uzun bekliyor" + (m["yazici_takili_ad"] != "" ? " (" + m["yazici_takili_ad"] + ")" : "") : "") + (takili > 0 && spooler >= 2 ? "; " : "") + (spooler >= 2 ? "yazdırma biriktiricisi 7 günde " + spooler + " kez çöktü" : "") + ".",
+                    "Kuyruk temizlenir ve biriktirici yeniden başlatılır; bekleyen belgeler yeniden yazdırılmalı.", "yazici", "Yazıcı kuyruğunu temizle");
+        }
 
         static string ProgramAdi(string exe)
         {
@@ -315,86 +479,60 @@ namespace Sem.Yonetici
         {
             var b = new List<Bulgu>();
             int maxMhz = Tam(m, "max_mhz");
-            // ---- İşlemci hızı (yük varken)
-            var yuk = l.Where(x => x.Cpu >= 25 && x.Hiz >= 0).ToList();
-            var yavas = yuk.Where(x => x.Hiz < 55).ToList();
-            int kisma = Tam(m, "olay_kisma"), sicOlay = Tam(m, "olay_sicaklik");
+            // ---- İşlemci hızı: yalnızca gerçekten çalışırken (yük ≥ %50) alınan en az 5 ölçümün ortancası.
+            // Boştayken düşük hız normaldir; Kernel-Processor-Power 37 tek başına ısınma kanıtı sayılmaz.
+            var yuk = l.Where(x => x.Cpu >= 50 && x.Hiz >= 0).ToList();
             int maxSic = l.Count > 0 ? l.Max(x => x.Sicaklik) : -1;
-            string ikizMetin = "";
-            if (ikiz != null && ikizL != null)
+            if (yuk.Count >= 5)
             {
-                var iy = ikizL.Where(x => x.Cpu >= 25 && x.Hiz >= 0).ToList();
-                if (iy.Count >= 3) ikizMetin = " Aynı işlemcili " + ikizAd + " yük altında " + (Tam(ikiz, "max_mhz") > 0 ? Ghz(Tam(ikiz, "max_mhz") * Medyan(iy.Select(x => x.Hiz)) / 100) : "%" + Medyan(iy.Select(x => x.Hiz))) + " hızda çalışıyor.";
-            }
-            if (yuk.Count >= 3 && yavas.Count >= Math.Max(2, yuk.Count * 0.3) || kisma > 0)
-            {
-                int med = Medyan(yavas.Count > 0 ? yavas.Select(x => x.Hiz) : yuk.Select(x => x.Hiz));
-                string hizMetin = maxMhz > 0 && med >= 0 ? Ghz(maxMhz * med / 100) + " (olması gereken " + Ghz(maxMhz) + ")" : "%" + med;
-                var ilk = yavas.FirstOrDefault();
-                bool isi = maxSic >= 85 || sicOlay > 0 || kisma > 0;
-                var kanit = new StringBuilder();
-                if (yavas.Count > 0) kanit.Append("İş yaparken " + yuk.Count + " ölçümün " + yavas.Count + "'inde işlemci " + hizMetin + " hızda kalmış.");
-                if (ilk != null) kanit.Append(" İlk kez " + ilk.Zaman.ToString("d MMM HH:mm", Tr) + "'de.");
-                if (maxSic > 0) kanit.Append(" En yüksek sıcaklık " + maxSic + "°.");
-                if (kisma > 0) kanit.Append(" Windows son 7 günde " + kisma + " kez \"işlemci hızı donanım tarafından sınırlandı\" kaydı tuttu.");
-                kanit.Append(ikizMetin);
-                if (isi)
-                    b.Add(new Bulgu
+                int med = Medyan(yuk.Select(x => x.Hiz));
+                if (med < 55)
+                {
+                    string hizMetin = maxMhz > 0 ? Ghz(maxMhz * med / 100) + " (olması gereken " + Ghz(maxMhz) + ")" : "%" + med;
+                    bool isi = maxSic >= 90;
+                    var kanit = new StringBuilder("İş yaparken " + yuk.Count + " ölçümün ortancası " + hizMetin + ".");
+                    if (maxSic > 0) kanit.Append(" En yüksek sıcaklık " + maxSic + "°.");
+                    int kisma = Tam(m, "olay_kisma");
+                    if (isi && kisma > 0) kanit.Append(" Windows " + kisma + " kez \"işlemci hızı donanım tarafından sınırlandı\" kaydetti.");
+                    if (ikiz != null && ikizL != null)
                     {
-                        Baslik = "İşlemci ısınıp kendini yavaşlatıyor", Olasilik = 2, Donanim = true, Kanit = kanit.ToString().Trim(),
-                        Oneri = "İşlemci fanının ve soğutucunun tozunu alın, termal macunu yenileyin, kasanın önü ve arkası açık dursun. Bu bir donanım işi; yazılımla tam çözülmez.",
-                    });
-                else
-                    b.Add(new Bulgu
-                    {
-                        Baslik = "İşlemci düşük hızda takılı kalıyor", Olasilik = 2, Kanit = kanit.ToString().Trim(),
-                        Oneri = "Güç ayarı Yüksek performans yapılır, uyku kapatılır. Sürerse BIOS'taki güç tasarrufu ayarlarına bakmak gerekir.",
-                        Coz = "guc", CozMetin = "Yüksek performans yap",
-                    });
+                        var iy = ikizL.Where(x => x.Cpu >= 50 && x.Hiz >= 0).ToList();
+                        if (iy.Count >= 5) kanit.Append(" Aynı işlemcili " + ikizAd + " yük altında " + (Tam(ikiz, "max_mhz") > 0 ? Ghz(Tam(ikiz, "max_mhz") * Medyan(iy.Select(x => x.Hiz)) / 100) : "%" + Medyan(iy.Select(x => x.Hiz))) + " hızda çalışıyor.");
+                    }
+                    var guc0 = m["guc"];
+                    bool yuksek0 = guc0.Contains("8c5e7fda") || guc0.IndexOf("performans", StringComparison.OrdinalIgnoreCase) >= 0 || guc0.IndexOf("performance", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (isi)
+                        Ekle(b, "islemci_yavas", 1, "İşlemci ısınıp yavaşlıyor", kanit.ToString(), "Fan ve soğutucunun tozunu alın, termal macunu yenileyin; yazılımla çözülmez.", donanim: true);
+                    else
+                        Ekle(b, "islemci_yavas", 1, "İşlemci yük altında yavaş", kanit.ToString(),
+                            yuksek0 ? "BIOS'taki güç tasarrufu ayarlarına ve güç kaynağına bakılmalı." : "Güç ayarı Yüksek performans yapılır; sürerse BIOS güç ayarlarına bakılmalı.", yuksek0 ? "" : "guc", "Yüksek performans yap");
+                }
             }
-            // ---- Güç ayarı
+            // ---- Güç ayarı (yalnızca bilgi; Dengeli Windows'un varsayılanıdır)
             var guc = m["guc"];
             bool yuksek = guc.Contains("8c5e7fda") || guc.IndexOf("performans", StringComparison.OrdinalIgnoreCase) >= 0 || guc.IndexOf("performance", StringComparison.OrdinalIgnoreCase) >= 0;
             if (guc != "" && !yuksek && !b.Any(x => x.Coz == "guc"))
             {
                 var ad = guc.Contains("(") ? guc.Substring(guc.LastIndexOf('(') + 1).TrimEnd(')', ' ') : guc;
-                b.Add(new Bulgu { Baslik = "Güç ayarı \"" + ad + "\"", Olasilik = 1, Kanit = "Bilgisayar prizde olduğu halde işlemci tasarruf için yavaşlayabilir.", Oneri = "Yüksek performans yapılır ve uyku kapatılır.", Coz = "guc", CozMetin = "Yüksek performans yap" });
+                Ekle(b, "guc_plani", 0, "Güç ayarı \"" + ad + "\"", "Windows'un varsayılanı; işlemci boştayken yavaşlar, iş gelince hızlanır.", "Gerekmedikçe değiştirmeyin; ağır işlerde Yüksek performans seçilebilir.", "guc", "Yüksek performans yap");
             }
-            // ---- Hızlı başlatma ve açık kalma
-            DateTime acilis; bool acilisVar = Izleme.Zaman(m["acilis"], out acilis);
-            double gun = acilisVar ? (DateTime.Now - acilis).TotalDays : 0;
-            if (m["hizli_baslatma"] == "1")
-                b.Add(new Bulgu
-                {
-                    Baslik = "Hızlı başlatma açık", Olasilik = gun >= 2 ? 1 : 0,
-                    Kanit = "Kapatıp açınca Windows tam sıfırlanmıyor" + (acilisVar ? "; bu bilgisayar gerçekte " + (gun < 1 ? "bugün" : (int)gun + " gündür") + " yeniden başlamadı." : ".") + " Elektriği çekince düzelmesi bununla da ilgili olabilir.",
-                    Oneri = "Hızlı başlatma kapatılır; her kapanışta sistem tam sıfırlanır (açılış birkaç saniye uzar).", Coz = "hizlibaslat", CozMetin = "Hızlı başlatmayı kapat",
-                });
-            else if (gun >= 7)
-                b.Add(new Bulgu { Baslik = (int)gun + " gündür yeniden başlamadı", Olasilik = 1, Kanit = "Uzun süre açık kalan Windows'ta bellek ve sürücü sorunları birikir.", Oneri = "Bilgisayarı yeniden başlatın." });
             // ---- RAM
             int tarak = Tam(m, "ram_tarak"); double ramGb = Ciftle(m, "ram_gb"), gorunen = Ciftle(m, "ram_gorunen_gb");
             if (tarak == 1)
-                b.Add(new Bulgu
-                {
-                    Baslik = "RAM tek tarak (tek kanal)", Olasilik = 1, Donanim = true,
-                    Kanit = "Takılı: " + m["ram_detay"] + ". " + (m["islemci"].Contains("Radeon") || m["islemci"].Contains("Vega") || m["islemci"].Contains("G ") ? "Bu işlemcide ekran kartı da RAM'i kullandığı için tek kanal hem bilgisayarı hem görüntüyü belirgin yavaşlatır." : "Tek kanal bellek hızını yarıya düşürür."),
-                    Oneri = "Aynı hızda ikinci bir RAM tarağı takın (ör. 2 × 8 GB).",
-                });
+                Ekle(b, "ram_tek_kanal", 0, "RAM tek tarak (tek kanal)", "Takılı: " + m["ram_detay"] + ". Tek kanal bellek hızını yarıya düşürür" + (m["islemci"].Contains("Radeon") || m["islemci"].Contains("Vega") ? "; bu işlemcide ekran kartı da RAM'i kullanır." : "."),
+                    "Yükseltmede aynı hızda ikinci tarak takın (ör. 2 × 8 GB).", donanim: true);
             if (ramGb > 0 && ramGb < 7.5)
-                b.Add(new Bulgu { Baslik = "RAM az: " + ramGb.ToString("0.#", Tr) + " GB", Olasilik = 1, Donanim = true, Kanit = "Windows 10/11 ve tarayıcı için 8 GB altı yetersiz kalır.", Oneri = "RAM'i en az 8 GB, tercihen 16 GB yapın." });
+                Ekle(b, "ram_az", 0, "RAM az: " + ramGb.ToString("0.#", Tr) + " GB", "Windows 10/11 ve tarayıcı için 8 GB altı yetersiz kalır.", "Yükseltmede en az 8, tercihen 16 GB.", donanim: true);
             if (ramGb > 0 && gorunen > 0 && ramGb - gorunen >= 0.9)
-                b.Add(new Bulgu { Baslik = (ramGb - gorunen).ToString("0.#", Tr) + " GB RAM ekran kartına ayrılmış", Olasilik = 0, Kanit = ramGb.ToString("0.#", Tr) + " GB'ın " + gorunen.ToString("0.#", Tr) + " GB'ı Windows'a kalıyor.", Oneri = "BIOS'ta 'UMA Frame Buffer' 512 MB yapılabilir (ofis işinde yeterli)." });
+                Ekle(b, "ram_igpu", 0, (ramGb - gorunen).ToString("0.#", Tr) + " GB RAM ekran kartına ayrılmış", ramGb.ToString("0.#", Tr) + " GB'ın " + gorunen.ToString("0.#", Tr) + " GB'ı Windows'a kalıyor.", "BIOS'ta 'UMA Frame Buffer' 512 MB yapılabilir.");
             var dolu = l.Where(x => x.Ram >= 90).ToList();
-            if (l.Count >= 6 && dolu.Count >= l.Count * 0.2)
+            if (l.Count >= 12 && dolu.Count >= l.Count * 0.2)
             {
                 var ust = dolu.GroupBy(x => x.UstRam).OrderByDescending(g => g.Count()).First();
                 bool win = Windows.Contains(ust.Key.ToLowerInvariant());
-                b.Add(new Bulgu
-                {
-                    Baslik = "RAM sık sık doluyor", Olasilik = 2, Kanit = l.Count + " ölçümün " + dolu.Count + "'inde RAM %90'ın üstünde. En çok kullanan: " + ust.Key + " (" + Izleme.Sayi(ust.Max(x => x.UstRamMb)) + " MB).",
-                    Oneri = win ? "Windows'un kendi işlemi; yeniden başlatmak geçici çözer." : ust.Key + " kapatılır ve açılışta kendiliğinden başlamaz.", Coz = win ? "" : "program", CozAd = ust.Key, CozMetin = ust.Key + "'i kapat",
-                });
+                bool ciddi = dolu.Count >= l.Count * 0.4 && dolu.Select(x => x.Zaman.Date).Distinct().Count() >= 2;
+                Ekle(b, "ram_dolu", ciddi ? 1 : 0, "RAM sık sık doluyor", l.Count + " ölçümün " + dolu.Count + "'inde RAM %90'ın üstünde. En çok kullanan: " + ust.Key + " (" + Izleme.Sayi(ust.Max(x => x.UstRamMb)) + " MB).",
+                    win ? "Windows'un kendi işlemi; yeniden başlatmak geçici çözer. Sürekliyse RAM eklenmeli." : ust.Key + " kapatılır ve açılışta kendiliğinden başlamaz; sürekliyse RAM eklenmeli.", win ? "" : "program", ust.Key + "'i kapat", cozAd: win ? "" : ust.Key);
             }
             // ---- Zamanla şişen program
             foreach (var g in l.Where(x => x.UstRam != "").GroupBy(x => x.UstRam))
@@ -403,39 +541,25 @@ namespace Sem.Yonetici
                 if (s.Count < 4) continue;
                 int ilk = s.Take(2).Min(x => x.UstRamMb), en = s.Max(x => x.UstRamMb);
                 if (en - ilk >= 800 && en >= ilk * 2 && !b.Any(x => x.CozAd == g.Key) && !Windows.Contains(g.Key.ToLowerInvariant()))
-                    b.Add(new Bulgu { Baslik = g.Key + " zamanla şişiyor", Olasilik = 1, Kanit = "Bellek kullanımı " + Izleme.Sayi(ilk) + " MB'tan " + Izleme.Sayi(en) + " MB'a çıkmış (bellek sızıntısı).", Oneri = g.Key + " kapatılır; sık oluyorsa güncellenmeli ya da kaldırılmalı.", Coz = "program", CozAd = g.Key, CozMetin = g.Key + "'i kapat" });
+                    Ekle(b, "program_sisme:" + g.Key.ToLowerInvariant(), 0, g.Key + " zamanla şişiyor", "Bellek kullanımı " + Izleme.Sayi(ilk) + " MB'tan " + Izleme.Sayi(en) + " MB'a çıkmış (bellek sızıntısı).", g.Key + " kapatılır; sık oluyorsa güncellenmeli.", "program", g.Key + "'i kapat", cozAd: g.Key);
             }
             // ---- Sürekli işlemci yiyen program
-            if (l.Count >= 6)
+            if (l.Count >= 12)
                 foreach (var g in l.Where(x => x.UstCpuY >= 40 && x.UstCpu != "").GroupBy(x => x.UstCpu).Where(g => g.Count() >= l.Count * 0.3))
                 {
                     var ad = g.Key; bool win = Windows.Contains(ad.ToLowerInvariant());
-                    b.Add(new Bulgu
-                    {
-                        Baslik = ad + " sürekli işlemci kullanıyor", Olasilik = win ? 1 : 2, Kanit = l.Count + " ölçümün " + g.Count() + "'inde en çok işlemciyi o kullanmış (ortalama %" + (int)g.Average(x => x.UstCpuY) + ").",
-                        Oneri = win ? (ad.ToLowerInvariant() == "msmpeng" ? "Windows Defender taraması; genelde kendiliğinden biter." : "Windows güncellemesi ya da arama dizini; bitmesini bekleyin, sürerse yeniden başlatın.") : ad + " kapatılır ve açılışta kendiliğinden başlamaz.",
-                        Coz = win ? "" : "program", CozAd = ad, CozMetin = ad + "'i kapat",
-                    });
+                    Ekle(b, "program_cpu:" + ad.ToLowerInvariant(), 0, ad + " sürekli işlemci kullanıyor", l.Count + " ölçümün " + g.Count() + "'inde en çok işlemciyi o kullanmış (ortalama %" + (int)g.Average(x => x.UstCpuY) + ").",
+                        win ? (ad.ToLowerInvariant() == "msmpeng" ? "Windows Defender taraması; genelde kendiliğinden biter." : "Windows güncellemesi ya da arama dizini; bitmesini bekleyin, sürerse yeniden başlatın.") : ad + " kapatılır ve açılışta kendiliğinden başlamaz.",
+                        win ? "" : "program", ad + "'i kapat", cozAd: win ? "" : ad);
                 }
-            // ---- Disk
-            DiskKurallari(m, b);
-            var mesgul = l.Where(x => x.Disk >= 80).ToList();
-            if (l.Count >= 6 && mesgul.Count >= l.Count * 0.25)
-            {
-                bool hdd = m["disk_tur"].Contains("HDD");
-                b.Add(new Bulgu { Baslik = "Disk sürekli meşgul", Olasilik = hdd ? 2 : 1, Donanim = hdd, Kanit = l.Count + " ölçümün " + mesgul.Count + "'inde disk %80'in üstünde dolu çalışıyor. Disk: " + m["disk_tur"] + ".", Oneri = hdd ? "Klasik disk (HDD) en büyük yavaşlık nedenidir; SSD'ye geçmek en büyük farkı yapar." : "Geçici dosyalar temizlenir." , Coz = hdd ? "" : "temp", CozMetin = "Geçici dosyaları temizle" });
-            }
-            double bos = Ciftle(m, "disk_bos_gb"); int bosY = Tam(m, "disk_yuzde");
-            if (m["disk_bos_gb"] != "" && (bos < 15 || bosY < 10))
-                b.Add(new Bulgu { Baslik = "C: diskinde yer az (" + bos.ToString("0.#", Tr) + " GB)", Olasilik = 1, Kanit = "Windows'un rahat çalışması için en az 15-20 GB boş yer gerekir.", Oneri = "Geçici dosyalar temizlenir; masaüstü düzeni ve gereksiz programları kaldırmak da yer açar.", Coz = "temp", CozMetin = "Geçici dosyaları temizle" });
-            // ---- Donanım hataları
-            int whea = Tam(m, "olay_whea"), g41 = Tam(m, "olay_guc41");
-            if (whea > 0) b.Add(new Bulgu { Baslik = "Windows donanım hatası kaydetti", Olasilik = 2, Donanim = true, Kanit = "Son 7 günde " + whea + " donanım hatası (WHEA). Genelde RAM, işlemci ya da anakarttan gelir.", Oneri = "RAM'leri çıkarıp takın; sürerse teknik servise gösterin." });
-            if (g41 > 0) b.Add(new Bulgu { Baslik = "Beklenmedik kapanma (" + g41 + " kez)", Olasilik = g41 >= 3 ? 1 : 0, Donanim = true, Kanit = "Son 7 günde bilgisayar " + g41 + " kez düzgün kapanmadan kapanmış (elektrik kesintisi, fişten çekme ya da güç kaynağı).", Oneri = "Elektrik çekmeden kapanıyorsa güç kaynağı kontrol edilmeli." });
-            Kontroller(m, b);
-            // ---- Genel bakım
+            DiskKurallari(m, l, b);
+            CokmeKurallari(m, b);
+            WindowsKurallari(m, b);
+            GuvenlikKurallari(m, b);
+            AgKurallari(m, b);
+            DigerKurallar(m, l, b);
             if (!b.Any(x => x.Coz == "temp"))
-                b.Add(new Bulgu { Baslik = "Genel bakım", Olasilik = -1, Kanit = "Windows'un ve programların biriktirdiği geçici dosyalar.", Oneri = "2 günden eski geçici dosyalar silinir.", Coz = "temp", CozMetin = "Geçici dosyaları temizle" });
+                Ekle(b, "genel_bakim", -1, "Genel bakım", "Windows'un ve programların biriktirdiği geçici dosyalar.", "2 günden eski geçici dosyalar silinir.", "temp", "Geçici dosyaları temizle");
             return b.OrderByDescending(x => x.Olasilik).ToList();
         }
     }
@@ -526,35 +650,67 @@ namespace Sem.Yonetici
 
         void Ui(Action a) { try { if (!IsDisposed) BeginInvoke(a); } catch { } }
 
+        Mesaj ikizM; List<PerfOlcum> ikizL; bool ikizBakildi; int yukleniyor;
+
+        /// <summary>Bilgileri alır ve kuralları işletir. Onarım bitince yeniden çağrılır (aynı işlemcili bilgisayar karşılaştırması bir kez yapılır).</summary>
         void Yukle()
         {
-            Mesaj m;
-            try { m = Baglanti.Gonder(pc.Ip, new Mesaj("PERF_VERI"), 30000); }
-            catch (Exception ex) { Ui(() => ozet.Text = "Bilgisayara ulaşılamadı: " + ex.Message); return; }
-            if (!m.Tamam) { Ui(() => ozet.Text = m["aciklama"].Contains("Bilinmeyen") ? "Bu bilgisayardaki Sem güncellenmeli." : m["aciklama"]); return; }
-            var l = PerfOlcum.Coz(m.Veri);
-            // Aynı işlemcili başka bir açık bilgisayarla karşılaştır
-            string ikizAd = ""; Mesaj ikiz = null; List<PerfOlcum> ikizL = null;
-            var adaylar = digerleri.Where(p => p.Acik && p.Ad != pc.Ad).ToList();
-            var sonuclar = new System.Collections.Concurrent.ConcurrentBag<(Pc p, Mesaj m)>();
-            Parallel.ForEach(adaylar, p => { try { var c = Baglanti.Gonder(p.Ip, new Mesaj("PERF_VERI") { ["hafif"] = "1" }, 30000); if (c.Tamam && c["islemci"] == m["islemci"] && m["islemci"] != "") sonuclar.Add((p, c)); } catch { } });
-            var en = sonuclar.Select(x => (x.p, x.m, l: PerfOlcum.Coz(x.m.Veri))).OrderByDescending(x => x.l.Count).FirstOrDefault();
-            if (en.p != null) { ikizAd = en.p.Baslik; ikiz = en.m; ikizL = en.l; }
-            var bulgular = Teshis.Incele(m, l, ikizAd, ikiz, ikizL);
-            List<IslemKaydi> il = null;
-            try { var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEMLER"), 15000); if (r.Tamam) il = IslemKaydi.Coz(r.Veri); } catch { }
-            Ui(() => { if (il != null) islemler = il; Ciz(m, l, bulgular, ikizAd); });
+            if (Interlocked.Exchange(ref yukleniyor, 1) == 1) return;
+            try
+            {
+                Mesaj m;
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                // Ajan yavaş bilgileri önbellekten verir; servis yeni başladıysa ilk toplama 40 sn'yi bulabilir
+                try { m = Baglanti.Gonder(pc.Ip, new Mesaj("PERF_VERI"), 60000); }
+                catch (Exception ex) { Ui(() => ozet.Text = "Bilgisayara ulaşılamadı: " + ex.Message); return; }
+                sw.Stop();
+                if (!m.Tamam) { Ui(() => ozet.Text = SaglikTarama.HataMetni(m["aciklama"]) == "Sem güncellenmeli" ? "Bu bilgisayardaki Sem güncellenmeli." : m["aciklama"]); return; }
+                SaglikTarama.SaatIsle(pc, m, sw.ElapsedMilliseconds);
+                var l = PerfOlcum.Coz(m.Veri);
+                // Aynı işlemcili başka bir açık bilgisayarla karşılaştır (pencere başına bir kez)
+                if (!ikizBakildi)
+                {
+                    ikizBakildi = true;
+                    var adaylar = digerleri.Where(p => p.Acik && p.Ad != pc.Ad).ToList();
+                    var sonuclar = new System.Collections.Concurrent.ConcurrentBag<(Pc p, Mesaj m)>();
+                    Parallel.ForEach(adaylar, new ParallelOptions { MaxDegreeOfParallelism = 4 }, p => { try { var c = Baglanti.Gonder(p.Ip, new Mesaj("PERF_VERI") { ["hafif"] = "1" }, 30000); if (c.Tamam && c["islemci"] == m["islemci"] && m["islemci"] != "") sonuclar.Add((p, c)); } catch { } });
+                    var en = sonuclar.Select(x => (x.p, x.m, l: PerfOlcum.Coz(x.m.Veri))).OrderByDescending(x => x.l.Count).FirstOrDefault();
+                    if (en.p != null) { sonIkiz = en.p.Baslik; ikizM = en.m; ikizL = en.l; }
+                }
+                var bulgular = Teshis.Incele(m, l, sonIkiz, ikizM, ikizL);
+                SaglikTarama.Isaretle(pc, bulgular);
+                List<IslemKaydi> il = null;
+                try { var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEMLER"), 15000); if (r.Tamam) il = IslemKaydi.Coz(r.Veri); } catch { }
+                Ui(() => { if (il != null) islemler = il; Ciz(m, l, bulgular, sonIkiz); });
+            }
+            finally { yukleniyor = 0; }
         }
 
+        int ulasilamadi;
         void IslemleriAl()
         {
             List<IslemKaydi> il;
-            try { var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEMLER"), 15000); if (!r.Tamam) return; il = IslemKaydi.Coz(r.Veri); } catch { return; }
+            try
+            {
+                var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEMLER"), 15000); if (!r.Tamam) return; il = IslemKaydi.Coz(r.Veri);
+                ulasilamadi = 0;
+            }
+            catch
+            {
+                // Bilgisayar kapandıysa süren iş "sürüyor" diye takılı kalmaz
+                if (++ulasilamadi >= 2)
+                    Ui(() => { foreach (var k in canliKart.Values) { k.durum.Text = "Ulaşılamıyor"; k.durum.ForeColor = Renk.Turuncu; k.detay.Text = "Bilgisayar kapanmış ya da ağdan kopmuş olabilir; açılınca iş \"yarıda kaldı\" olarak görünür."; } });
+                return;
+            }
             Ui(() =>
             {
                 // Durumu değişen (bitti/yeni başladı) varsa liste yeniden çizilir; yoksa yalnızca ilerleme güncellenir
                 bool yapi = il.Count != islemler.Count || il.Any(x => !islemler.Any(y => y.Id == x.Id && y.Durum == x.Durum && y.Sonuc == x.Sonuc));
+                // Yeni biten iş varsa (onarım tamamlandı) bilgiler yeniden okunur: bulgular güncel hali gösterir
+                bool bitti = il.Any(x => !x.Suruyor && !islemler.Any(y => y.Id == x.Id && !y.Suruyor));
                 islemler = il;
+                foreach (var k in canliKart.Values) k.durum.ForeColor = Renk.Mavi;
+                if (bitti && sonM != null) { durum.Text = "İşlem bitti; bilgiler yeniden okunuyor…"; Task.Run(Yukle); }
                 if (yapi || canliKart.Count == 0) { if (sonM != null) Ciz(sonM, sonL, sonB, sonIkiz); return; }
                 foreach (var x in il.Where(k => k.Suruyor && canliKart.ContainsKey(k.Id))) CanliYaz(x, canliKart[x.Id]);
             });
@@ -605,7 +761,7 @@ namespace Sem.Yonetici
             var olas = b.Olasilik == 2 ? "Yüksek ihtimal" : b.Olasilik == 1 ? "Orta" : b.Olasilik == 0 ? "Düşük" : "Bakım";
             var p = new Panel { Width = w, BackColor = Renk.Yuzey, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             var t = Yazi.Etiket(b.Baslik, 10.5f, true, renk, false); t.SetBounds(Tema.S(14), Tema.S(10), w - Tema.S(200), Tema.S(24)); t.AutoEllipsis = true;
-            var o = Yazi.Etiket(olas + (b.Donanim ? " · donanım" : ""), 8.5f, true, renk, false); o.SetBounds(w - Tema.S(180), Tema.S(13), Tema.S(166), Tema.S(20)); o.TextAlign = ContentAlignment.TopRight; o.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            var o = Yazi.Etiket(olas + (b.Donanim ? " · donanım" : "") + (b.Yeni ? " · yeni" : ""), 8.5f, true, renk, false); o.SetBounds(w - Tema.S(180), Tema.S(13), Tema.S(166), Tema.S(20)); o.TextAlign = ContentAlignment.TopRight; o.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             var k = Yazi.Etiket(b.Kanit, 9.25f, false, Renk.Yazi, false);
             var n = Yazi.Etiket("Ne yapmalı: " + b.Oneri, 9.25f, false, Renk.Yazi2, false);
             int metinW = w - Tema.S(28);
@@ -646,7 +802,7 @@ namespace Sem.Yonetici
             Task.Run(() =>
             {
                 string hata = null;
-                try { var r = Baglanti.Gonder(pc.Ip, new Mesaj("PERF_COZ") { ["islem"] = islem, ["ad"] = ad }, 120000); if (r["id"] == "" && !r.Tamam) hata = r["aciklama"]; }
+                try { var r = Baglanti.Gonder(pc.Ip, new Mesaj("PERF_COZ") { ["islem"] = islem, ["ad"] = ad }, 120000); if (r["id"] == "" && !r.Tamam) hata = SaglikTarama.HataMetni(r["aciklama"]); }
                 catch (Exception ex) { hata = ex.Message; }
                 if (hata != null) { Ui(() => { c.Text = "Olmadı: " + hata; c.BoyutAyarla(); c.Enabled = true; }); return; }
                 // Sonuç "Yapılan işlemler"de görünür; bittiğinde Etkinlik'e de düşer
@@ -799,7 +955,7 @@ namespace Sem.Yonetici
         Control AsamaSatirlari(string sonuc, int w, Color tekRenk)
         {
             var kap = new Panel { Width = w, BackColor = Renk.Yuzey, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
-            var parcalar = (sonuc ?? "").Split(new[] { " / " }, StringSplitOptions.RemoveEmptyEntries).Select(z => z.Trim()).Where(z => z != "").ToList();
+            var parcalar = (sonuc ?? "").Split(new[] { " / ", " | " }, StringSplitOptions.RemoveEmptyEntries).Select(z => z.Trim()).Where(z => z != "").ToList();
             int y = 0;
             if (parcalar.Count <= 1)
             {

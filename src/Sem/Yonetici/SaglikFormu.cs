@@ -19,44 +19,150 @@ namespace Sem.Yonetici
     class SaglikDurumu
     {
         public DateTime Zaman; public List<Bulgu> Bulgular = new List<Bulgu>(); public List<IslemKaydi> Islemler = new List<IslemKaydi>(); public string Hata = "";
-        public int Seviye => Hata != "" ? -1 : Bulgular.Where(b => b.Olasilik >= 0).Select(b => b.Olasilik).DefaultIfEmpty(-1).Max();
-        public Bulgu EnOnemli => Bulgular.Where(b => b.Olasilik >= 0).OrderByDescending(b => b.Olasilik).FirstOrDefault();
+        /// <summary>Kural kimliği → bu taramada bulunan seviye (Ham) ve rozete yansıyan, iki taramada doğrulanmış seviye (Etkin).</summary>
+        public Dictionary<string, int> Ham = new Dictionary<string, int>(), Etkin = new Dictionary<string, int>();
+        /// <summary>Panel yeniden açıldığında dosyadan gelen son özet (bulgu listesi yoksa gösterilir).</summary>
+        public string KayitliOzet = "";
+        /// <summary>Rozet seviyesi: yalnızca art arda iki taramada görülen bulgular (Bilgi sayılmaz). -1 bulgu yok.</summary>
+        public int Seviye => Etkin.Values.Where(v => v >= 1).DefaultIfEmpty(-1).Max();
+        int EtkinSeviye(Bulgu b) => Etkin.TryGetValue(b.Id, out var e) ? e : -1;
+        public Bulgu EnOnemli => Bulgular.Where(b => b.Olasilik >= 1).OrderByDescending(EtkinSeviye).ThenByDescending(b => b.Olasilik).FirstOrDefault();
     }
 
     static class SaglikTarama
     {
         public static readonly ConcurrentDictionary<string, SaglikDurumu> Son = new ConcurrentDictionary<string, SaglikDurumu>(StringComparer.OrdinalIgnoreCase);
 
+        static SaglikTarama() { try { Yukle(); } catch { } }
+
+        /// <summary>Ajanın hata yanıtını düz Türkçeye çevirir (eski sürüm komutu tanımıyorsa "Sem güncellenmeli").</summary>
+        public static string HataMetni(string aciklama) => (aciklama ?? "").Contains("Bilinmeyen") ? "Sem güncellenmeli" : aciklama ?? "";
+
         public static SaglikDurumu Tara(Pc p)
         {
             var d = new SaglikDurumu { Zaman = DateTime.Now };
+            Son.TryGetValue(p.Ad, out var once);
             try
             {
-                var m = Baglanti.Gonder(p.Ip, new Mesaj("PERF_VERI"), 45000);
-                if (!m.Tamam) d.Hata = m["aciklama"].Contains("Bilinmeyen") ? "Sem güncellenmeli" : m["aciklama"];
-                else d.Bulgular = Teshis.Incele(m, PerfOlcum.Coz(m.Veri), "", null, null);
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var m = Baglanti.Gonder(p.Ip, new Mesaj("PERF_VERI"), 60000);
+                sw.Stop();
+                if (!m.Tamam) d.Hata = HataMetni(m["aciklama"]);
+                else { SaatIsle(p, m, sw.ElapsedMilliseconds); d.Bulgular = Teshis.Incele(m, PerfOlcum.Coz(m.Veri), "", null, null); }
                 try { var r = Baglanti.Gonder(p.Ip, new Mesaj("ISLEMLER"), 15000); if (r.Tamam) d.Islemler = IslemKaydi.Coz(r.Veri); } catch { }
             }
             catch (Exception e) { d.Hata = "Ulaşılamadı: " + e.Message; }
+            if (d.Hata != "" && once != null)
+            {
+                // Okunamadıysa önceki sonuç korunur (tek başarısız okuma rozeti değiştirmez)
+                d.Bulgular = once.Bulgular; d.Ham = once.Ham; d.Etkin = once.Etkin; d.KayitliOzet = once.KayitliOzet;
+            }
+            else if (d.Hata == "") Dogrula(d, once);
             Son[p.Ad] = d;
+            Kaydet();
             return d;
         }
 
-        // Aynı sorun 7 günde bir bildirilir
+        /// <summary>Rozet ancak art arda iki taramada aynı sonuç çıkınca değişir: her kural için bu taramanın seviyesi
+        /// öncekiyle aynıysa geçerli olur, değilse önceki geçerli seviye korunur.</summary>
+        static void Dogrula(SaglikDurumu d, SaglikDurumu once)
+        {
+            foreach (var b in d.Bulgular.Where(x => x.Olasilik >= 0))
+                d.Ham[b.Id] = Math.Max(b.Olasilik, d.Ham.TryGetValue(b.Id, out var v) ? v : -1);
+            var oncekiHam = once?.Ham ?? new Dictionary<string, int>(); var oncekiEtkin = once?.Etkin ?? new Dictionary<string, int>();
+            foreach (var id in d.Ham.Keys.Concat(oncekiHam.Keys).Concat(oncekiEtkin.Keys).Distinct().ToList())
+            {
+                int h = d.Ham.TryGetValue(id, out var a) ? a : -1, hp = oncekiHam.TryGetValue(id, out var c) ? c : -1, ep = oncekiEtkin.TryGetValue(id, out var e) ? e : -1;
+                int etkin = h == hp ? h : ep;
+                if (etkin >= 0) d.Etkin[id] = etkin;
+            }
+            foreach (var b in d.Bulgular) b.Yeni = b.Olasilik >= 1 && (!d.Etkin.TryGetValue(b.Id, out var e) || e != b.Olasilik);
+        }
+
+        /// <summary>Teşhis penceresi için: önceki taramada doğrulanmamış bulgular "yeni" işaretlenir (durum değişmez).</summary>
+        public static void Isaretle(Pc p, List<Bulgu> l)
+        {
+            Son.TryGetValue(p.Ad, out var d);
+            foreach (var b in l) b.Yeni = b.Olasilik >= 1 && (d == null || !d.Ham.TryGetValue(b.Id, out var h) || h != b.Olasilik);
+        }
+
+        // ---- Saat: her bilgisayarın saat farkı panelin saatine göre ölçülür (ağ gecikmesi düşülür);
+        // karşılaştırma bütün bilgisayarların ortancasına göre yapılır (panelin kendi saati yanlış olsa da yanıltmaz).
+        static readonly ConcurrentDictionary<string, (double fark, DateTime zaman)> saatFark = new ConcurrentDictionary<string, (double, DateTime)>(StringComparer.OrdinalIgnoreCase);
+
+        public static void SaatIsle(Pc p, Mesaj m, long gidisDonusMs)
+        {
+            DateTime ajan;
+            if (!DateTime.TryParseExact(m["saat_utc"], "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out ajan)) return;
+            long islem; long.TryParse(m["islem_ms"], out islem);
+            double ag = Math.Max(0, gidisDonusMs - islem) / 2.0;
+            // Ajan saati yazdıktan sonra yanıt yaklaşık "ag" ms yolda kaldı
+            double fark = (ajan - DateTime.UtcNow.AddMilliseconds(-ag)).TotalSeconds;
+            saatFark[p.Ad] = (fark, DateTime.Now);
+            var l = saatFark.Values.Where(x => (DateTime.Now - x.zaman).TotalHours < 24).Select(x => x.fark).OrderBy(x => x).ToList();
+            if (l.Count < 3) return; // en az 3 bilgisayar ölçülmeden karar verilmez
+            double orta = l.Count % 2 == 1 ? l[l.Count / 2] : (l[l.Count / 2 - 1] + l[l.Count / 2]) / 2;
+            m["_saat_fark_sn"] = (fark - orta).ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        // ---- Kalıcı özet: panel kapanıp açılınca kapalı bilgisayarların son durumu ve iki tarama doğrulaması sürer
+        static string DurumDosya => Path.Combine(Depo.Klasor, "saglik_son.txt");
+        static readonly object dk = new object();
+
+        static void Yukle()
+        {
+            if (!File.Exists(DurumDosya)) return;
+            foreach (var x in File.ReadAllLines(DurumDosya, System.Text.Encoding.UTF8))
+            {
+                var a = x.Split('\t'); if (a.Length < 4) continue;
+                DateTime z; if (!DateTime.TryParse(a[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out z)) continue;
+                var d = new SaglikDurumu { Zaman = z, KayitliOzet = a[2] };
+                foreach (var g in a[3].Split(';'))
+                {
+                    var p = g.Split(','); int i = p[0].LastIndexOf('=');
+                    if (p.Length != 2 || i <= 0 || !int.TryParse(p[0].Substring(i + 1), out var h) || !int.TryParse(p[1], out var e)) continue;
+                    var id = p[0].Substring(0, i);
+                    if (h >= 0) d.Ham[id] = h;
+                    if (e >= 0) d.Etkin[id] = e;
+                }
+                Son.TryAdd(a[0], d);
+            }
+        }
+
+        static void Kaydet()
+        {
+            lock (dk)
+                try
+                {
+                    string Temiz(string t) => (t ?? "").Replace("\t", " ").Replace("\n", " ").Replace(";", " ").Replace(",", " ");
+                    var satirlar = Son.Where(x => x.Value.Zaman > DateTime.MinValue).Select(x =>
+                    {
+                        var d = x.Value; var en = d.EnOnemli;
+                        string ozet = en == null ? (d.Bulgular.Count > 0 ? "" : d.KayitliOzet) : en.Baslik;
+                        var idler = d.Ham.Keys.Concat(d.Etkin.Keys).Distinct().Select(id => Temiz(id) + "=" + (d.Ham.TryGetValue(id, out var h) ? h : -1) + "," + (d.Etkin.TryGetValue(id, out var e) ? e : -1));
+                        return Temiz(x.Key) + "\t" + d.Zaman.ToString("o", CultureInfo.InvariantCulture) + "\t" + ozet.Replace("\t", " ") + "\t" + string.Join(";", idler);
+                    }).ToList();
+                    File.WriteAllLines(DurumDosya, satirlar, System.Text.Encoding.UTF8);
+                }
+                catch { }
+        }
+
+        // Aynı sorun (kural kimliğiyle) 7 günde bir bildirilir
         static string BildirimDosya => Path.Combine(Depo.Klasor, "saglik_bildirim.txt");
         static readonly object k = new object();
 
-        /// <summary>Yeni ciddi bulguları döner (daha önce bildirilmemiş olanlar) ve kaydeder.</summary>
+        /// <summary>İki taramada doğrulanmış, daha önce bildirilmemiş "Sorun" bulgularını döner ve kaydeder.</summary>
         public static List<string> YeniCiddi(Pc p, SaglikDurumu d)
         {
             var yeni = new List<string>();
+            if (d.Hata != "") return yeni;
             lock (k)
             {
                 var eski = new Dictionary<string, DateTime>();
-                try { foreach (var x in File.ReadAllLines(BildirimDosya)) { var a = x.Split('|'); DateTime z; if (a.Length == 2 && DateTime.TryParse(a[1], CultureInfo.InvariantCulture, DateTimeStyles.None, out z)) eski[a[0]] = z; } } catch { }
-                foreach (var b in d.Bulgular.Where(x => x.Olasilik == 2))
+                try { foreach (var x in File.ReadAllLines(BildirimDosya)) { var a = x.Split('|'); DateTime z; if (a.Length == 2 && DateTime.TryParse(a[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out z)) eski[a[0]] = z; } } catch { }
+                foreach (var b in d.Bulgular.Where(x => x.Olasilik == 2 && d.Etkin.TryGetValue(x.Id, out var e) && e == 2))
                 {
-                    var anahtar = p.Ad + ":" + (b.Baslik.Contains("(") ? b.Baslik.Substring(0, b.Baslik.IndexOf('(')).Trim() : b.Baslik);
+                    var anahtar = p.Ad + ":" + b.Id;
                     DateTime z;
                     if (eski.TryGetValue(anahtar, out z) && (DateTime.Now - z).TotalDays < 7) continue;
                     eski[anahtar] = DateTime.Now; yeni.Add(b.Baslik);
@@ -67,7 +173,8 @@ namespace Sem.Yonetici
             return yeni;
         }
 
-        public static int SorunluSayisi(IEnumerable<Pc> pcler) => pcler.Count(p => Son.TryGetValue(p.Ad, out var d) && d.Seviye == 2);
+        /// <summary>Menü rozeti: doğrulanmış "Sorun"u olan açık bilgisayarlar (kapalılar sayılmaz).</summary>
+        public static int SorunluSayisi(IEnumerable<Pc> pcler) => pcler.Count(p => p.Acik && Son.TryGetValue(p.Ad, out var d) && d.Seviye == 2);
     }
 
     class SaglikForm : ModernForm
@@ -156,9 +263,9 @@ namespace Sem.Yonetici
                     try
                     {
                         var r = Baglanti.Gonder(p.Ip, new Mesaj("PERF_COZ") { ["islem"] = islem, ["ad"] = "" }, 120000);
-                        if (r.Tamam || r["id"] != "") Interlocked.Increment(ref ok); else hatalar.Add(p.Baslik + ": " + r["aciklama"]);
+                        if (r.Tamam || r["id"] != "") Interlocked.Increment(ref ok); else hatalar.Add(p.Baslik + ": " + SaglikTarama.HataMetni(r["aciklama"]));
                     }
-                    catch (Exception e) { hatalar.Add(p.Baslik + ": " + (e.Message.Contains("Bilinmeyen") ? "Sem güncellenmeli" : e.Message)); }
+                    catch (Exception e) { hatalar.Add(p.Baslik + ": " + SaglikTarama.HataMetni(e.Message)); }
                     IslemleriAl(p);
                 });
                 Ui(() =>
@@ -187,7 +294,20 @@ namespace Sem.Yonetici
             var suren = pcler.Where(p => p.Acik && SaglikTarama.Son.TryGetValue(p.Ad, out var d) && d.Islemler.Any(i => i.Suruyor)).ToList();
             if (suren.Count == 0) return;
             soruluyor = true;
-            Task.Run(() => { try { Parallel.ForEach(suren, IslemleriAl); } finally { soruluyor = false; Ui(Ciz); } });
+            Task.Run(() =>
+            {
+                try
+                {
+                    Parallel.ForEach(suren, IslemleriAl);
+                    // İşi biten bilgisayar yeniden taranır: onarımın sonucu satırda hemen görünür
+                    foreach (var p in suren.Where(p => SaglikTarama.Son.TryGetValue(p.Ad, out var d) && !d.Islemler.Any(i => i.Suruyor)))
+                    {
+                        var d = SaglikTarama.Tara(p);
+                        foreach (var b in SaglikTarama.YeniCiddi(p, d)) kaydet?.Invoke(p.Baslik + ": " + b, 2);
+                    }
+                }
+                finally { soruluyor = false; Ui(() => { Ciz(); degisti?.Invoke(); }); }
+            });
         }
 
         void Yenile(bool hepsi)
@@ -211,8 +331,8 @@ namespace Sem.Yonetici
 
         string SonTaramaMetni()
         {
-            var z = SaglikTarama.Son.Values.Where(d => d.Zaman > DateTime.MinValue).Select(d => d.Zaman).DefaultIfEmpty(DateTime.MinValue).Min();
-            return z == DateTime.MinValue ? "" : "Son tarama " + z.ToString("HH:mm") + ". Açık bilgisayarlar 6 saatte bir kendiliğinden taranır; ciddi sorun Etkinlik'e düşer.";
+            var z = SaglikTarama.Son.Values.Where(d => d.Zaman > DateTime.MinValue).Select(d => d.Zaman).DefaultIfEmpty(DateTime.MinValue).Max();
+            return z == DateTime.MinValue ? "" : "Son tarama " + z.ToString("HH:mm") + ". Açık bilgisayarlar 6 saatte bir kendiliğinden taranır; durum art arda iki taramada görülünce değişir, ciddi sorun Etkinlik'e düşer.";
         }
 
         class SatirKontrol { public Panel Pn, Daire; public Label Ad, Rozet, Alt; public Buton Teshis; public Color Renk; }
@@ -277,36 +397,43 @@ namespace Sem.Yonetici
             bool tar = taraniyor.Contains(p.Ad);
             int sv = d == null || d.Zaman == DateTime.MinValue ? -2 : d.Seviye;
             Color renk; string rozet;
+            string SeviyeAdi(int v) => v == 2 ? "Sorun var" : v == 1 ? "Dikkat" : "İyi";
             if (!p.Acik) { renk = Renk.Yazi3; rozet = "Kapalı"; }
             else if (tar) { renk = Renk.Mavi; rozet = "Taranıyor…"; }
-            else if (d != null && d.Hata != "") { renk = Renk.Yazi3; rozet = "Okunamadı"; }
+            else if (d != null && d.Hata != "" && sv < 1) { renk = Renk.Yazi3; rozet = "Okunamadı"; }
             else if (sv == 2) { renk = Renk.HataKoyu; rozet = "Sorun var"; }
             else if (sv == 1) { renk = Renk.Turuncu; rozet = "Dikkat"; }
-            else if (sv >= -1 && d != null) { renk = Renk.YesilKoyu; rozet = "İyi"; }
+            else if (d != null && d.Zaman > DateTime.MinValue) { renk = Renk.YesilKoyu; rozet = "İyi"; }
             else { renk = Renk.Yazi3; rozet = "Taranmadı"; }
             string alt;
-            var sur = d?.Islemler.FirstOrDefault(i => i.Suruyor);
+            // Kapalı bilgisayarın işlemi "sürüyor" görünmez (bilgisayar açılınca yarıda kaldı olarak işaretlenir)
+            var sur = p.Acik ? d?.Islemler.FirstOrDefault(i => i.Suruyor) : null;
             if (sur != null) alt = "Sürüyor: " + IslemKaydi.Adi(sur.Islem, sur.Ad) + (sur.Ilerleme >= 0 ? " %" + sur.Ilerleme : "") + (sur.Asama != "" ? " · " + sur.Asama : "") + " · " + IslemKaydi.Sure(DateTime.Now - sur.Bas);
             else if (d == null || d.Zaman == DateTime.MinValue)
             {
                 alt = p.Acik ? (tar ? "Bilgiler alınıyor…" : "Henüz taranmadı") : "Bilgisayar kapalı";
                 var son0 = d?.Islemler.FirstOrDefault();
-                if (son0 != null) alt += " · son işlem: " + IslemKaydi.Adi(son0.Islem, son0.Ad) + (son0.Durum == "t" ? " (tamam)" : " (sorunlu: " + son0.Sonuc + ")");
+                if (son0 != null && !son0.Suruyor) alt += " · son işlem: " + IslemKaydi.Adi(son0.Islem, son0.Ad) + (son0.Durum == "t" ? " (tamam)" : " (sorunlu: " + son0.Sonuc + ")");
             }
-            else if (d.Hata != "") alt = d.Hata;
+            else if (!p.Acik)
+            {
+                var en = d.EnOnemli; var baslik = en != null ? en.Baslik : d.KayitliOzet;
+                alt = "Kapalı · son durum: " + SeviyeAdi(sv) + (sv >= 1 && baslik != "" ? " · " + baslik : "") + " · " + d.Zaman.ToString("d MMM HH:mm", tr);
+            }
+            else if (d.Hata != "") alt = d.Hata + (sv >= 1 ? " · önceki taramaya göre: " + (d.EnOnemli?.Baslik ?? d.KayitliOzet) : "");
             else
             {
                 var en = d.EnOnemli; int adet = d.Bulgular.Count(b => b.Olasilik >= 1);
-                alt = en == null ? "Belirgin bir sorun görünmüyor" : en.Baslik + (adet > 1 ? " · ve " + (adet - 1) + " konu daha" : "");
-                alt += " · " + d.Zaman.ToString("d MMM HH:mm", tr) + (p.Acik ? "" : " (kapanmadan önce)");
+                alt = en == null ? (sv >= 1 ? "Önceki sorun bu taramada görünmüyor (sonraki taramada doğrulanınca durum düzelir)" : "Belirgin bir sorun görünmüyor") : en.Baslik + (en.Yeni ? " (ilk kez görüldü, sonraki taramada doğrulanır)" : "") + (adet > 1 ? " · ve " + (adet - 1) + " konu daha" : "");
+                alt += " · " + d.Zaman.ToString("d MMM HH:mm", tr);
                 var son = d.Islemler.FirstOrDefault(i => !i.Suruyor && (DateTime.Now - i.Bit).TotalHours < 24);
-                if (son != null) alt += " · son işlem: " + IslemKaydi.Adi(son.Islem, son.Ad) + (son.Durum == "t" ? " (tamam)" : " (sorunlu)");
+                if (son != null) alt += " · son işlem: " + IslemKaydi.Adi(son.Islem, son.Ad) + (son.Durum == "t" ? " (tamam)" : son.Durum == "y" ? " (yarıda kaldı)" : " (sorunlu)");
             }
             // Yalnızca değişen yazı/renk güncellenir
             if (sk.Rozet.Text != rozet) sk.Rozet.Text = rozet;
             if (sk.Rozet.ForeColor != renk) sk.Rozet.ForeColor = renk;
             if (sk.Alt.Text != alt) sk.Alt.Text = alt;
-            var altRenk = sur != null ? Renk.Mavi : Renk.Yazi2;
+            var altRenk = sur != null ? Renk.Mavi : p.Acik ? Renk.Yazi2 : Renk.Yazi3;
             if (sk.Alt.ForeColor != altRenk) sk.Alt.ForeColor = altRenk;
             var adRenk = p.Acik ? Renk.Yazi : Renk.Yazi3;
             if (sk.Ad.ForeColor != adRenk) sk.Ad.ForeColor = adRenk;
