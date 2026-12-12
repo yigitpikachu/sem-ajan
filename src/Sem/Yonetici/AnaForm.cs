@@ -651,6 +651,8 @@ namespace Sem.Yonetici
                 sayfalar[k].Visible = k == i; menuler[k].Aktif = k == i;
             }
             aktifSayfa = sayfalar[i];
+            // Görünen sayfa en önde: Fill en son yerleşir, başlık şeridinin altına girmez
+            aktifSayfa.BringToFront(); tost.BringToFront(); surumKarti?.BringToFront(); PerformLayout();
             UstDugmeleriDiz(); arac.Invalidate();
             if (i == 1) DuyurulariCiz();
             if (i == 2) { menuKayit.Rozet = ""; menuKayit.Invalidate(); }
