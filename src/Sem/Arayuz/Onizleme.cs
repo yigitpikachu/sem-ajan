@@ -24,7 +24,8 @@ namespace Sem.Arayuz
             int n = 0;
             foreach (var (ad, uret) in Sahneler())
             {
-                if (filtre != "" && ad.IndexOf(filtre, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                // Filtre: virgülle birden çok parça; ad bunlardan biriyle başlıyor ya da onu içeriyorsa çizilir
+                if (filtre != "" && !filtre.Split(',').Any(p => p != "" && ad.IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
                 try
                 {
                     using (var bmp = uret())
@@ -50,6 +51,7 @@ namespace Sem.Arayuz
         {
             var l = new List<(string, Func<Bitmap>)>();
             YonetimSahneleri(l);
+            EkranSahneleri(l);
             l.Add(("20-mesaj-kutusu-sor", () => Pencere(MesajKutusu.SorFormu("Hemen kapatılsın mı?", "İdare (Ela) ve İdare (Sümeyye) şimdi kapatılacak. Kaydedilmemiş işler kaybolabilir.", "Kapat", true, v => { }))));
             l.Add(("21-mesaj-kutusu-bilgi", () => Pencere(MesajKutusu.BilgiFormu("Duyuru gönderildi", "6 bilgisayara ulaştı. Okuyanlar Duyurular sayfasında görünür."))));
             l.Add(("22-mesaj-kutusu-secim", () => Pencere(MesajKutusu.SecimFormu("Yazıcı kur", "Yazıcı nasıl kurulsun?", v => { },
@@ -61,6 +63,7 @@ namespace Sem.Arayuz
         }
 
         static partial void YonetimSahneleri(List<(string, Func<Bitmap>)> l);
+        static partial void EkranSahneleri(List<(string, Func<Bitmap>)> l);
 
         public static readonly Color Arka = Color.FromArgb(0xD9, 0xDB, 0xE0);
 

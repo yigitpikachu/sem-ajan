@@ -75,12 +75,13 @@ namespace Sem.Ajan
         }
     }
 
-    /// <summary>Ekranın üst ortasında küçük "Yönetici bu bilgisayara bağlı" bandı.</summary>
+    /// <summary>Ekranın üst ortasında küçük koyu hap: "Yönetici bu bilgisayara bağlı" (yeşil nokta).</summary>
     class UzakBandi : Form
     {
         static UzakBandi acik;
         protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x20; return c; } } // noactivate, toolwindow, transparent
+        internal const string Metin = "Yönetici bu bilgisayara bağlı";
 
         public static void Goster(bool goster)
         {
@@ -91,24 +92,17 @@ namespace Sem.Ajan
         UzakBandi()
         {
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(32, 33, 36); Size = Tema.S(300, 34); Opacity = 0.92;
+            BackColor = Renk.Yazi; Opacity = 0.94;
+            Size = Hap.Boyut(Metin);
             var e = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(e.Left + (e.Width - Width) / 2, e.Top + Tema.S(8));
-            Region = Region.FromHrgn(Yuvarlak(Width, Height, Height));
+            Region = Region.FromHrgn(Hap.Bolge(Width, Height));
         }
 
-        [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
-        static IntPtr Yuvarlak(int w, int h, int r) => CreateRoundRectRgn(0, 0, w + 1, h + 1, r, r);
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics; Tema.Kaliteli(g);
-            using (var b = new SolidBrush(Color.FromArgb(52, 199, 89))) g.FillEllipse(b, Tema.S(16), (Height - Tema.S(8)) / 2f, Tema.S(8), Tema.S(8));
-            Tema.YaziCiz(g, "Yönetici bu bilgisayara bağlı", Tema.YaziKalin(9f), Color.White, new RectangleF(Tema.S(32), 0, Width - Tema.S(40), Height));
-        }
+        protected override void OnPaint(PaintEventArgs e) => Hap.Ciz(e.Graphics, Width, Height, Metin, "");
     }
 
-    /// <summary>Yönetici ekranı açıkça görüntüleyince köşede 5 saniye görünen küçük işaret (tıklamayı engellemez).</summary>
+    /// <summary>Yönetici ekranı açıkça görüntüleyince sağ üstte 5 saniye görünen küçük koyu hap, göz simgeli (tıklamayı engellemez).</summary>
     class IzlemeIsareti : Form
     {
         static IzlemeIsareti acik;
@@ -126,23 +120,40 @@ namespace Sem.Ajan
         {
             this.metin = metin;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(32, 33, 36); Opacity = 0.88;
-            using (var g = CreateGraphics()) Size = new Size((int)g.MeasureString(metin, Tema.YaziKalin(9f)).Width + Tema.S(48), Tema.S(30));
+            BackColor = Renk.Yazi; Opacity = 0.92;
+            Size = Hap.Boyut(metin);
             var e = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(e.Right - Width - Tema.S(12), e.Top + Tema.S(12));
-            Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, Width + 1, Height + 1, Height, Height));
+            Region = Region.FromHrgn(Hap.Bolge(Width, Height));
             var t = new Timer { Interval = 5000 };
             t.Tick += (s, a) => { t.Dispose(); Close(); };
             t.Start();
         }
 
-        [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+        protected override void OnPaint(PaintEventArgs e) => Hap.Ciz(e.Graphics, Width, Height, metin, Ik.Goz);
+    }
 
-        protected override void OnPaint(PaintEventArgs e)
+    /// <summary>Diğer bilgisayarların ekranındaki koyu bilgi hapı (32 px): solda yeşil nokta ya da beyaz ikon, 12 px yarı kalın beyaz yazı.</summary>
+    static class Hap
+    {
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+        public static IntPtr Bolge(int w, int h) => CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h);
+        static Font Yazi => Tema.YaziKalin(Tema.Pt.Ikincil);
+
+        public static Size Boyut(string metin)
         {
-            var g = e.Graphics; Tema.Kaliteli(g);
-            using (var b = new SolidBrush(Color.FromArgb(10, 132, 255))) g.FillEllipse(b, Tema.S(14), (Height - Tema.S(8)) / 2f, Tema.S(8), Tema.S(8));
-            Tema.YaziCiz(g, metin, Tema.YaziKalin(9f), Color.White, new RectangleF(Tema.S(30), 0, Width - Tema.S(36), Height));
+            using (var b = new Bitmap(1, 1)) using (var g = Graphics.FromImage(b))
+                return new Size((int)Math.Ceiling(Tema.Olc(g, metin, Yazi)) + Tema.S(14 + 16 + 8 + 16), Tema.S(32));
+        }
+
+        /// <summary>ikon boşsa yeşil nokta.</summary>
+        public static void Ciz(Graphics g, int w, int h, string metin, string ikon)
+        {
+            Tema.Kaliteli(g);
+            var sol = new RectangleF(Tema.S(14), 0, Tema.S(16), h);
+            if (string.IsNullOrEmpty(ikon)) Tema.Nokta(g, sol.X + sol.Width / 2, h / 2f, Renk.Yesil, 8);
+            else Tema.Ikon(g, ikon, sol, 16, Color.White);
+            Tema.YaziCiz(g, metin, Yazi, Color.White, new RectangleF(sol.Right + Tema.S(8), 0, w - sol.Right - Tema.S(12), h));
         }
     }
 

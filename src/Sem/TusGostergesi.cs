@@ -164,6 +164,10 @@ namespace Sem.Ajan
             catch { }
         }
 
+        /// <summary>Önizleme: göstergenin resmi.</summary>
+        internal static Bitmap OnizlemeResmi(bool caps, bool acik) =>
+            Pencere.Ciz(caps ? "⇪" : "123", (caps ? "Caps Lock" : "Num Lock") + "|" + (caps ? (acik ? "Büyük harf açık" : "Küçük harf") : (acik ? "Sayılar açık" : "Sayılar kapalı")), acik);
+
         /// <summary>Saydam köşeli, tıklanamayan katmanlı pencere (UpdateLayeredWindow ile piksel başına saydamlık).</summary>
         class Pencere : Form
         {
@@ -236,19 +240,18 @@ namespace Sem.Ajan
                 finally { SelectObject(dc, eski); DeleteObject(hb); DeleteDC(dc); ReleaseDC(IntPtr.Zero, ekran); }
             }
 
+            /// <summary>Arayüzün yazı ailesi (Tema), piksel boyutunda: resim DPI'dan bağımsız Tema.S ölçüsüyle çizilir.</summary>
             static Font Yazi(float px, bool kalin)
             {
-                foreach (var ad in kalin ? new[] { "Segoe UI Semibold", "Inter SemiBold", "Inter" } : new[] { "Segoe UI", "Inter" })
-                {
-                    try { var f = new Font(ad, px, kalin && (ad == "Inter") ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); if (f.Name == ad) return f; f.Dispose(); } catch { }
-                }
-                return new Font(FontFamily.GenericSansSerif, px, kalin ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+                var t = kalin ? Tema.YaziKalin(Tema.Pt.Govde) : Tema.Yazi(Tema.Pt.Govde);
+                try { return new Font(t.FontFamily, px, t.Style, GraphicsUnit.Pixel); }
+                catch { return new Font(FontFamily.GenericSansSerif, px, kalin ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
             }
 
             /// <summary>macOS tarzı kare HUD: çizgi simge (açıkken dolu), altında ad ve durum.</summary>
-            static Bitmap Ciz(string simge, string metin, bool acik)
+            internal static Bitmap Ciz(string simge, string metin, bool acik)
             {
-                int w = Tema.S(176), h = Tema.S(176), r = Tema.S(26), golge = Tema.S(18);
+                int w = Tema.S(176), h = Tema.S(176), r = Tema.S(22), golge = Tema.S(18);
                 var bmp = new Bitmap(w + 2 * golge, h + 2 * golge, PixelFormat.Format32bppArgb);
                 using (var g = Graphics.FromImage(bmp))
                 {
@@ -262,7 +265,7 @@ namespace Sem.Ajan
                     var kutu = new RectangleF(golge, golge, w, h);
                     using (var p = Yuvarlak(kutu, r))
                     {
-                        using (var b = new LinearGradientBrush(kutu, Color.FromArgb(232, 44, 46, 52), Color.FromArgb(232, 30, 31, 36), 90f)) g.FillPath(b, p);
+                        using (var b = new SolidBrush(Color.FromArgb(235, Renk.Yazi))) g.FillPath(b, p);
                         using (var pen = new Pen(Color.FromArgb(34, 255, 255, 255), 1f)) g.DrawPath(pen, p);
                     }
                     var beyaz = Color.FromArgb(245, 255, 255, 255);
@@ -310,7 +313,7 @@ namespace Sem.Ajan
                     {
                         using (var f = Yazi(Tema.S(15), true)) using (var b = new SolidBrush(beyaz))
                             g.DrawString(parca[0], f, b, new RectangleF(kutu.X, kutu.Y + Tema.S(112), w, Tema.S(22)), sf);
-                        using (var f = Yazi(Tema.S(13), false)) using (var b = new SolidBrush(acik ? Color.FromArgb(255, 110, 220, 140) : Color.FromArgb(150, 255, 255, 255)))
+                        using (var f = Yazi(Tema.S(13), false)) using (var b = new SolidBrush(acik ? Renk.Karistir(Renk.Yesil, Color.White, 0.35) : Color.FromArgb(150, 255, 255, 255)))
                             g.DrawString(parca.Length > 1 ? parca[1] : "", f, b, new RectangleF(kutu.X, kutu.Y + Tema.S(134), w, Tema.S(20)), sf);
                     }
                 }

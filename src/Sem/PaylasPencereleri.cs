@@ -18,20 +18,89 @@ using Sem.Ortak;
 
 namespace Sem.Ajan
 {
-    /// <summary>Sağ altta beliren kart taban sınıfı: üst üste gelenler yukarı doğru dizilir.</summary>
+    /// <summary>
+    /// Sağ altta beliren kart (B11) taban sınıfı: 360 px, 16 px iç boşluk; solda 32 px renkli ikon karesi, yanında başlık,
+    /// sağda kısa bilgi (saat, geri sayım) ve isteğe bağlı kapat; içerik başlığın altında, başlıkla aynı hizada (44 px girinti).
+    /// Üst üste gelen kartlar yukarı doğru dizilir.
+    /// </summary>
     class KoseKarti : ModernForm
     {
         static readonly List<KoseKarti> acik = new List<KoseKarti>();
         protected override bool ShowWithoutActivation => true;
+        /// <summary>Başlık hizası: içerik bu x'ten başlar.</summary>
+        protected static int Girinti => Tema.S(44);
+        protected string UstIkon = Ik.Zil, UstBaslik = "", UstSag = "";
+        protected Color UstTon = Renk.Mavi;
+        protected Buton KapatX;
 
-        public KoseKarti(int w, int h) : base(null, w, h, false)
+        public KoseKarti(int w = 360) : base(null, w, 120, false)
         {
             TopMost = true; StartPosition = FormStartPosition.Manual; ShowInTaskbar = false;
             BackColor = Renk.Yuzey; Icerik.BackColor = Renk.Yuzey;
-            Icerik.SetBounds(Tema.S(20), Tema.S(18), Width - Tema.S(40), Height - Tema.S(36));
             SabitBoyut = true;
+            Icerik.Paint += (s, e) => UstCiz(e.Graphics);
             Load += (s, e) => { acik.Add(this); Diz(); };
             FormClosed += (s, e) => { acik.Remove(this); Diz(); };
+        }
+
+        /// <summary>İçerik yüksekliğine göre kartı boyutlar (iç boşluk 16 px).</summary>
+        protected void Boyutla(int icerik)
+        {
+            int p = Tema.S(16);
+            ClientSize = new Size(ClientSize.Width, icerik + 2 * p);
+            Icerik.SetBounds(p, p, ClientSize.Width - 2 * p, icerik);
+            if (KapatX != null) KapatX.Location = new Point(Icerik.Width - KapatX.Width + Tema.S(4), -Tema.S(4));
+        }
+
+        /// <summary>Sağ üstte küçük kapat düğmesi (saatin sağında).</summary>
+        protected void KapatEkle()
+        {
+            KapatX = new Buton("", Ik.Kapat, ButonTuru.Sade) { Size = Tema.S(24, 24), TabStop = false };
+            KapatX.Click += (s, e) => Close();
+            Icerik.Controls.Add(KapatX);
+            KapatX.Location = new Point(Icerik.Width - KapatX.Width + Tema.S(4), -Tema.S(4));
+        }
+
+        protected void SagYaz(string m) { if (UstSag == m) return; UstSag = m; Icerik.Invalidate(new Rectangle(0, 0, Icerik.Width, Tema.S(24))); }
+
+        void UstCiz(Graphics g)
+        {
+            Tema.Kaliteli(g);
+            Tema.IkonKare(g, new RectangleF(0, 0, Tema.S(32), Tema.S(32)), UstIkon, UstTon);
+            float sag = Icerik.Width - (KapatX != null && Tema.KendiGorunur(KapatX) ? Tema.S(26) : 0), mw = 0;
+            var fs = Tema.Yazi(Tema.Pt.Ikincil);
+            if (UstSag != "")
+            {
+                mw = Tema.Olc(g, UstSag, fs) + Tema.S(10);
+                Tema.YaziCiz(g, UstSag, fs, Renk.Yazi3, new RectangleF(sag - mw, 0, mw, Tema.S(18)), StringAlignment.Far);
+            }
+            Tema.YaziCiz(g, UstBaslik, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(Girinti, 0, sag - mw - Girinti, Tema.S(18)));
+        }
+
+        /// <summary>Başlığın altındaki gri açıklama (çok satır); alt kenarını döndürür.</summary>
+        protected int Aciklama(string metin, int y, int enCokSatir = 6)
+        {
+            if (string.IsNullOrEmpty(metin)) return y;
+            var f = Tema.Yazi(Tema.Pt.Govde);
+            int w = Icerik.Width - Girinti, h;
+            using (var g = CreateGraphics()) h = Math.Min(Tema.OlcYukseklik(g, metin, f, w), (int)Math.Ceiling(f.GetHeight(g)) * enCokSatir) + Tema.S(2);
+            var l = new Label { Text = metin, AutoSize = false, Font = f, ForeColor = Renk.Yazi2, BackColor = Renk.Yuzey, UseMnemonic = false, AutoEllipsis = true };
+            l.SetBounds(Girinti, y, w, h);
+            Icerik.Controls.Add(l);
+            return y + h;
+        }
+
+        /// <summary>Sağa yaslı düğmeler (soldan sağa sırayla verilir; sonuncusu en sağda). y: düğmelerin üstü.</summary>
+        protected void Dugmeler(int y, params Buton[] l)
+        {
+            int x = Icerik.Width;
+            for (int i = l.Length - 1; i >= 0; i--)
+            {
+                var b = l[i]; if (!Tema.KendiGorunur(b)) continue;
+                b.Height = Tema.S(Olcu.Buton); b.BoyutAyarla(); b.Width = Math.Max(b.Width, Tema.S(84));
+                b.Location = new Point(x - b.Width, y); x = b.Left - Tema.S(8);
+                if (b.Parent == null) Icerik.Controls.Add(b);
+            }
         }
 
         static void Diz()
@@ -45,69 +114,81 @@ namespace Sem.Ajan
                 y -= Tema.S(10);
             }
         }
-
-        protected Label Baslik(string metin, string ust)
-        {
-            var u = Yazi.UstBaslik(ust, Renk.Yazi3); u.Location = new Point(0, 0);
-            var b = Yazi.Etiket(metin, 11f, true, Renk.Yazi, false); b.SetBounds(0, Tema.S(18), Icerik.Width, Tema.S(26));
-            Icerik.Controls.Add(u); Icerik.Controls.Add(b);
-            return b;
-        }
     }
 
-    /// <summary>"X dosya gönderiyor / yazdırmak istiyor": Kabul / Reddet (yazdırmada "Her zaman izin ver").</summary>
+    /// <summary>"X dosya gönderiyor / yazdırmak istiyor" (B11): dosya listesi, geri sayım, Reddet / Kabul et (Müdür'de Yazdır ve "Her zaman izin ver").</summary>
     class SoruKarti : KoseKarti
     {
         readonly Action<int> cevap;
         bool bitti;
         readonly DateTime son;
         readonly int sure;
-        readonly Panel cubuk;
 
-        public SoruKarti(string tur, string baslik, string metin, int sn, Action<int> cevap) : base(400, 36 + 50 + 16 * Satir(metin) + 14 + (tur == "mudur" ? 32 : 0) + 36)
+        public SoruKarti(string tur, string baslik, string metin, int sn, Action<int> cevap)
         {
             this.cevap = cevap; sure = Math.Max(10, sn); son = DateTime.Now.AddSeconds(sure);
-            Baslik(baslik, "Sem Paylaş");
-            var m = Yazi.Etiket(metin, 9f, false, Renk.Yazi2, false); m.SetBounds(0, Tema.S(50), Icerik.Width, Tema.S(16 * Satir(metin) + 4));
-            Icerik.Controls.Add(m);
+            UstIkon = Ik.Indir; UstTon = Renk.Mavi; UstBaslik = baslik;
+            bool mudur = tur == "mudur";
 
-            int y = Icerik.Height - Tema.S(36);
-            var kabul = new Buton(tur == "mudur" ? "Kaydet" : "Kabul et", Ik.Tik, ButonTuru.Birincil) { Height = Tema.S(36) };
-            var red = new Buton("Reddet", "", ButonTuru.Ikincil) { Height = Tema.S(36) };
-            kabul.BoyutAyarla(); red.BoyutAyarla();
-            kabul.Location = new Point(Icerik.Width - kabul.Width, y);
-            red.Location = new Point(kabul.Left - red.Width - Tema.S(8), y);
+            // Özet: "- ad  (boyut)" satırları dosya listesi olur; diğer satırlar (… ve N dosya daha, Toplam) altta gri
+            var dosyalar = new List<(string ad, string boyut)>(); var diger = new List<string>();
+            foreach (var satir in (metin ?? "").Replace("\r", "").Split('\n'))
+            {
+                if (satir.Trim() == "") continue;
+                if (satir.StartsWith("- "))
+                {
+                    var s = satir.Substring(2); int a = s.LastIndexOf("  (");
+                    if (a > 0 && s.EndsWith(")")) dosyalar.Add((s.Substring(0, a), s.Substring(a + 3, s.Length - a - 4))); else dosyalar.Add((s, ""));
+                }
+                else diger.Add(satir.Trim());
+            }
+            int y = Tema.S(20);
+            if (dosyalar.Count == 0) y = Aciklama(metin, y, 8);
+            else
+            {
+                y = Aciklama(mudur ? "Kaydedebilir ya da yazdırabilirsiniz." : "Kabul ederseniz Sem Dosyalar klasörüne kaydedilir.", y);
+                if (dosyalar.Count < 2) diger.RemoveAll(x => x.StartsWith("Toplam "));
+                var liste = new DosyaListesi(dosyalar, diger) { Location = new Point(Girinti, y + Tema.S(6)), Width = Icerik.Width - Girinti };
+                Icerik.Controls.Add(liste);
+                y = liste.Bottom;
+            }
+            y += Tema.S(14);
+
+            var kabul = new Buton(mudur ? "Kaydet" : "Kabul et", "", ButonTuru.Birincil);
+            var red = new Buton("Reddet", "", ButonTuru.Ikincil);
             kabul.Click += (s, e) => Bitir(1);
             red.Click += (s, e) => Bitir(0);
-            Icerik.Controls.Add(kabul); Icerik.Controls.Add(red);
-            if (tur == "mudur")
+            if (mudur)
             {
-                var yaz = new Buton("Yazdır", Ik.YaziciIk, ButonTuru.Ikincil) { Height = Tema.S(36) };
-                yaz.BoyutAyarla();
-                yaz.Location = new Point(red.Left - Tema.S(8) - yaz.Width, y);
-                yaz.Click += (s, e) => Bitir(3);
-                Icerik.Controls.Add(yaz);
-                var her = new Buton("Bu telefona her zaman izin ver", "", ButonTuru.Sade) { Height = Tema.S(28), Font = Tema.Yazi(8.75f) };
-                her.BoyutAyarla(); her.Location = new Point(-Tema.S(8), y - Tema.S(34));
+                var her = new Buton("Bu telefona her zaman izin ver", "", ButonTuru.Sade) { Height = Tema.S(28), Font = Tema.Yazi(Tema.Pt.Ikincil), ForeColorOzel = Renk.Mavi };
+                her.BoyutAyarla(); her.Location = new Point(Girinti - Tema.S(10), y - Tema.S(6));
                 her.Click += (s, e) => Bitir(2);
                 Icerik.Controls.Add(her);
+                y += Tema.S(28);
+                var yaz = new Buton("Yazdır", Ik.YaziciIk, ButonTuru.Ikincil);
+                yaz.Click += (s, e) => Bitir(3);
+                Dugmeler(y, red, yaz, kabul);
             }
-            // Kalan süre: alttaki ince çizgi kısalır
-            cubuk = new Panel { BackColor = Renk.Acik(Renk.Mavi, 120), Height = Tema.S(2), Location = new Point(0, Height - Tema.S(2)), Width = Width };
-            Controls.Add(cubuk); cubuk.BringToFront();
-            var t = new System.Windows.Forms.Timer { Interval = 100 };
+            else Dugmeler(y, red, kabul);
+            Boyutla(y + Tema.S(Olcu.Buton));
+            KalanYaz();
+
+            var t = new System.Windows.Forms.Timer { Interval = 250 };
             t.Tick += (s, e) =>
             {
-                var k = (son - DateTime.Now).TotalSeconds;
-                cubuk.Width = (int)(Width * Math.Max(0, k / sure));
-                if (k <= 0) Bitir(-1); // süre doldu: gönderene "Cevap verilmedi" gider, "Reddedildi" değil
+                KalanYaz();
+                if ((son - DateTime.Now).TotalSeconds <= 0) Bitir(-1); // süre doldu: gönderene "Cevap verilmedi" gider, "Reddedildi" değil
             };
             t.Start();
             FormClosed += (s, e) => { t.Dispose(); Bitir(-1); };
             Shown += (s, e) => SystemSounds.Asterisk.Play();
         }
 
-        static int Satir(string m) => Math.Min(8, Math.Max(1, (m ?? "").Split('\n').Length));
+        void KalanYaz()
+        {
+            var k = Math.Max(0, (int)Math.Ceiling((son - DateTime.Now).TotalSeconds));
+            SagYaz(k / 60 + ":" + (k % 60).ToString("00"));
+        }
 
         void Bitir(int c)
         {
@@ -115,43 +196,81 @@ namespace Sem.Ajan
             try { cevap(c); } catch { }
             if (!IsDisposed) BeginInvoke((Action)Close);
         }
+
+        /// <summary>Dosya satırları: belge simgesi, ad, sağda boyut; altta gri ek satırlar.</summary>
+        class DosyaListesi : Control
+        {
+            readonly List<(string ad, string boyut)> d; readonly List<string> ek;
+            public DosyaListesi(List<(string, string)> d, List<string> ek)
+            {
+                this.d = d; this.ek = ek;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+                BackColor = Renk.Yuzey; Height = Tema.S(26) * (d.Count + ek.Count);
+            }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics; Tema.Kaliteli(g);
+                int h = Tema.S(26), y = 0;
+                var fs = Tema.Yazi(Tema.Pt.Ikincil);
+                foreach (var (ad, boyut) in d)
+                {
+                    float bw = boyut == "" ? 0 : Tema.Olc(g, boyut, fs) + Tema.S(12);
+                    Tema.Ikon(g, Ik.Belge, new RectangleF(0, y, Tema.S(16), h), 16, Renk.Yazi2);
+                    var st = g.Save(); g.SetClip(new RectangleF(Tema.S(26), y, Width - Tema.S(26) - bw, h));
+                    Tema.YaziCiz(g, ad, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(Tema.S(26), y, Width - Tema.S(26) - bw, h));
+                    g.Restore(st);
+                    if (boyut != "") Tema.YaziCiz(g, boyut, fs, Renk.Yazi3, new RectangleF(Width - bw, y, bw, h), StringAlignment.Far);
+                    y += h;
+                }
+                foreach (var m in ek) { Tema.YaziCiz(g, m, fs, Renk.Yazi3, new RectangleF(Tema.S(26), y, Width - Tema.S(26), h)); y += h; }
+            }
+        }
     }
 
-    /// <summary>Gelen yazı mesajı: kopyalanabilir.</summary>
+    /// <summary>Gelen yazı mesajı (B11): kopyalanabilir, izin varsa yanıtlanabilir.</summary>
     class MetinKarti : KoseKarti
     {
         PaylasKanali kanal;
         bool yanitAcik, gidiyor;
 
-        public MetinKarti(string kimden, string metin, string hedef = "", bool yanitIzni = false) : base(400, 36 + 52 + 18 * Satir(metin) + 14 + 36)
+        public MetinKarti(string kimden, string metin, string hedef = "", bool yanitIzni = false)
         {
-            Baslik(kimden, "Mesaj");
+            UstIkon = Ik.Sohbet; UstTon = Renk.Mavi; UstBaslik = kimden; UstSag = DateTime.Now.ToString("HH:mm");
+            KapatEkle();
+            metin = metin ?? "";
+            var f = Tema.Yazi(Tema.Pt.Govde);
+            int w = Icerik.Width - Girinti, h, satir;
+            using (var g = CreateGraphics()) { satir = (int)Math.Ceiling(f.GetHeight(g)); h = Tema.OlcYukseklik(g, metin, f, w - Tema.S(4)) + Tema.S(2); }
+            bool uzun = h > satir * 8;
+            h = Math.Min(h, satir * 8);
             var kutu = new TextBox
             {
                 Text = metin.Replace("\r\n", "\n").Replace("\n", "\r\n"), ReadOnly = true, Multiline = true, BorderStyle = BorderStyle.None,
-                BackColor = Renk.Yuzey, ForeColor = Renk.Yazi, Font = Tema.Yazi(10f), ScrollBars = Satir(metin) >= 8 ? ScrollBars.Vertical : ScrollBars.None,
+                BackColor = Renk.Yuzey, ForeColor = Renk.Yazi2, Font = f, ScrollBars = uzun ? ScrollBars.Vertical : ScrollBars.None, TabStop = false,
             };
-            kutu.SetBounds(0, Tema.S(52), Icerik.Width, Icerik.Height - Tema.S(52 + 48));
+            int y = Tema.S(20);
+            kutu.SetBounds(Girinti, y, w, h);
+            y += h + Tema.S(14);
             bool yanitVar = yanitIzni && hedef != "";
-            var kopyala = new Buton("Kopyala", Ik.Kopyala, yanitVar ? ButonTuru.Ikincil : ButonTuru.Birincil) { Height = Tema.S(36), Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
-            var kapat = new Buton("Kapat", "", ButonTuru.Ikincil) { Height = Tema.S(36), Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
-            var yanitla = new Buton("Yanıtla", Ik.Sohbet, ButonTuru.Birincil) { Height = Tema.S(36), Anchor = AnchorStyles.Bottom | AnchorStyles.Right, Visible = yanitVar };
+            var kopyala = new Buton("Kopyala", "", yanitVar ? ButonTuru.Ikincil : ButonTuru.Birincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            var yanitla = new Buton("Yanıtla", "", ButonTuru.Birincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right, Visible = yanitVar };
             var giris = new Giris(false) { Ipucu = "Yanıtınızı yazın", Visible = false, Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            var durum = new Label { AutoSize = false, Font = Tema.Yazi(9f), ForeColor = Renk.Yazi3, BackColor = Renk.Yuzey, TextAlign = ContentAlignment.MiddleLeft, Anchor = AnchorStyles.Bottom | AnchorStyles.Left, Visible = false };
+            var durum = new Label { AutoSize = false, Font = Tema.Yazi(Tema.Pt.Ikincil), ForeColor = Renk.Yazi3, BackColor = Renk.Yuzey, TextAlign = ContentAlignment.MiddleLeft, Anchor = AnchorStyles.Bottom | AnchorStyles.Left, Visible = false };
+            Icerik.Controls.AddRange(new Control[] { kutu, giris, durum });
+            Dugmeler(y, kopyala, yanitla);
+            Boyutla(y + Tema.S(Olcu.Buton));
 
             Action diz = () =>
             {
-                foreach (var b in new[] { kopyala, kapat, yanitla }) b.BoyutAyarla();
-                int x = Icerik.Width, y = Icerik.Height - Tema.S(36);
-                if (yanitla.Visible) { yanitla.Location = new Point(x - yanitla.Width, y); x = yanitla.Left - Tema.S(8); }
-                if (kopyala.Visible) { kopyala.Location = new Point(x - kopyala.Width, y); x = kopyala.Left - Tema.S(8); }
-                kapat.Location = new Point(x - kapat.Width, y);
-                durum.SetBounds(0, y, Math.Max(0, kapat.Left - Tema.S(8)), Tema.S(36));
+                int alt = Icerik.Height - Tema.S(Olcu.Buton);
+                Dugmeler(alt, kopyala, yanitla);
+                int sol = Math.Min(Tema.KendiGorunur(kopyala) ? kopyala.Left : int.MaxValue, Tema.KendiGorunur(yanitla) ? yanitla.Left : int.MaxValue);
+                if (sol == int.MaxValue) sol = Icerik.Width;
+                durum.SetBounds(Girinti, alt, Math.Max(0, sol - Girinti - Tema.S(8)), Tema.S(Olcu.Buton));
             };
             diz();
 
-            kopyala.Click += (s, e) => { try { Clipboard.SetText(metin); kopyala.Text = "Kopyalandı"; kopyala.Ikon = Ik.TikDaire; diz(); } catch { } };
-            kapat.Click += (s, e) => Close();
+            kopyala.Click += (s, e) => { try { Clipboard.SetText(metin); kopyala.Text = "Kopyalandı"; kopyala.Ikon = Ik.Tik; diz(); } catch { } };
 
             Action gonder = () =>
             {
@@ -170,7 +289,7 @@ namespace Sem.Ajan
                             if (a[2] == "1")
                             {
                                 giris.Visible = false; yanitla.Visible = false; kopyala.Visible = false;
-                                durum.Text = "Yanıt gönderildi"; durum.ForeColor = Renk.Yesil; durum.Visible = true; diz();
+                                durum.Text = "Yanıt gönderildi"; durum.ForeColor = Renk.YesilKoyu; durum.Visible = true; diz();
                                 var z = new System.Windows.Forms.Timer { Interval = 2500 }; z.Tick += (s2, e2) => { z.Dispose(); Close(); }; z.Start();
                             }
                             else Hata(a.Length > 3 ? a[3] : "Gönderilemedi");
@@ -188,9 +307,9 @@ namespace Sem.Ajan
                 if (!yanitAcik)
                 {
                     yanitAcik = true;
-                    int d = Tema.S(52);
+                    int d = Tema.S(Olcu.Buton + 10);
                     Top -= d; Height += d;
-                    giris.SetBounds(0, Icerik.Height - Tema.S(36 + 12 + 42), Icerik.Width, Tema.S(42));
+                    giris.SetBounds(Girinti, Icerik.Height - Tema.S(Olcu.Buton * 2 + 10), Icerik.Width - Girinti, Tema.S(Olcu.Buton));
                     giris.Visible = true; kopyala.Visible = false;
                     yanitla.Text = "Gönder"; yanitla.Ikon = Ik.GonderOk; diz();
                     Activate(); giris.Focus();
@@ -200,20 +319,12 @@ namespace Sem.Ajan
             };
             giris.Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; gonder(); } };
 
-            Icerik.Controls.AddRange(new Control[] { kutu, giris, durum, kopyala, kapat, yanitla });
             Shown += (s, e) => { kutu.Select(0, 0); (yanitVar ? (Control)yanitla : kopyala).Focus(); SystemSounds.Asterisk.Play(); };
             FormClosed += (s, e) => { try { kanal?.Dispose(); } catch { } };
         }
 
         Action<string> hata;
         void Hata(string m) => hata?.Invoke(m);
-
-        static int Satir(string m)
-        {
-            int n = 0;
-            foreach (var l in (m ?? "").Split('\n')) n += Math.Max(1, (l.Length + 47) / 48);
-            return Math.Min(8, Math.Max(1, n));
-        }
     }
 
     /// <summary>Telefondan gelen dosyaları yazıcıya gönderir (fotoğraf ve PDF; diğerleri Windows'un "yazdır" komutuyla).</summary>
@@ -387,38 +498,56 @@ namespace Sem.Ajan
         readonly PaylasKanali kanal = new PaylasKanali();
         readonly Dictionary<string, CihazKarti> kartlar = new Dictionary<string, CihazKarti>();
         int bekleyen;
+        bool aramaBitti;
         bool tekrar; // son gönderimde başarısız olan var: "Tekrar gönder" yalnız onlara gider
 
-        public PaylasForm(IEnumerable<string> ilk) : base("Sem Paylaş", 640, 620)
+        public PaylasForm(IEnumerable<string> ilk) : base("Sem Paylaş", 540, 520)
         {
             SabitBoyut = true; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen; AllowDrop = true;
             int g = Icerik.Width;
 
-            alan = new BirakmaAlani { Location = new Point(0, 0), Size = new Size(g, Tema.S(108)) };
+            alan = new BirakmaAlani { Location = new Point(0, 0), Size = new Size(g, Tema.S(68)) };
             alan.Click += (s, e) => DosyaSec();
             alan.Temizle += () => { dosyalar.Clear(); alan.Dosyalar = dosyalar; YeniGonderim(); Guncelle(); };
             Icerik.Controls.Add(alan);
 
-            mesaj = new Giris(false) { Location = new Point(0, Tema.S(120)), Width = g, Ipucu = "Mesaj ekle (isteğe bağlı)" };
+            mesaj = new Giris(false) { Location = new Point(0, Tema.S(80)), Width = g, Ipucu = "Mesaj ekle (isteğe bağlı)" };
             mesaj.TextChanged += (s, e) => { YeniGonderim(); Guncelle(); };
             Icerik.Controls.Add(mesaj);
 
-            var bas = Yazi.UstBaslik("Kime gönderilsin?", Renk.Yazi3); bas.Location = new Point(0, Tema.S(178));
+            var bas = Yazi.Bolum("Kime"); bas.Location = new Point(0, Tema.S(128));
             Icerik.Controls.Add(bas);
 
-            liste = new FlowLayoutPanel { Location = new Point(-Tema.S(4), Tema.S(198)), Size = new Size(g + Tema.S(8), Icerik.Height - Tema.S(198 + 60)), AutoScroll = true, BackColor = Renk.Zemin, Padding = new Padding(0) };
-            var listeKutu = InceKaydirma.Sar(liste); listeKutu.SetBounds(-Tema.S(4), Tema.S(198), g + Tema.S(8), Icerik.Height - Tema.S(198 + 60));
-            Icerik.Controls.Add(listeKutu);
+            // Cihazlar gri, yuvarlak bir kutuda alt alta (B10); kutu kendi içinde ince çubukla kayar
+            int ly = Tema.S(150), lh = Icerik.Height - ly - Tema.S(Olcu.Buton + 20);
+            var kutuZemin = new Panel { Location = new Point(0, ly), Size = new Size(g, lh), BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+            kutuZemin.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.Doldur(e.Graphics, new RectangleF(0, 0, kutuZemin.Width - 1, kutuZemin.Height - 1), Tema.S(Olcu.KartYaricap), Renk.Alan); };
+            liste = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Renk.Alan, Padding = new Padding(0) };
+            liste.ControlAdded += (s, e) => e.Control.Width = liste.ClientSize.Width - liste.Padding.Horizontal;
+            liste.Paint += (s, e) =>
+            {
+                if (liste.Controls.Count > 0) return;
+                var r = new RectangleF(0, 0, liste.ClientSize.Width - liste.Padding.Horizontal, liste.ClientSize.Height);
+                if (!aramaBitti) return;
+                Tema.YaziCiz(e.Graphics, "Açık bilgisayar ya da telefon bulunamadı", Tema.Yazi(Tema.Pt.Govde), Renk.Yazi2, new RectangleF(r.X, r.Height / 2 - Tema.S(20), r.Width, Tema.S(20)), StringAlignment.Center);
+                Tema.YaziCiz(e.Graphics, "Telefonda LocalSend açıksa burada görünür.", Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi3, new RectangleF(r.X, r.Height / 2, r.Width, Tema.S(20)), StringAlignment.Center);
+            };
+            var listeKutu = InceKaydirma.Sar(liste);
+            int p6 = Tema.S(6);
+            listeKutu.SetBounds(p6, p6, g - 2 * p6, lh - 2 * p6); listeKutu.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+            kutuZemin.Controls.Add(listeKutu);
+            Icerik.Controls.Add(kutuZemin);
 
-            durum = Yazi.Etiket("Cihazlar aranıyor…", 9f, false, Renk.Yazi2, false);
-            durum.SetBounds(0, Icerik.Height - Tema.S(40), g - Tema.S(260), Tema.S(40)); durum.TextAlign = ContentAlignment.MiddleLeft;
+            durum = new Label { Text = "Cihazlar aranıyor…", AutoSize = false, Font = Tema.Yazi(Tema.Pt.Govde), ForeColor = Renk.Yazi2, BackColor = Renk.Zemin, AutoEllipsis = true, UseMnemonic = false };
+            durum.TextAlign = ContentAlignment.MiddleLeft;
             durum.Click += (s, e) => { if (hataMetni != "" && durum.ForeColor == Renk.Hata) MesajKutusu.Bilgi(this, "Gönderilemedi", hataMetni, true); };
             durum.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
-            yenile = new Buton("", Ik.Yenile, ButonTuru.Sade) { Size = Tema.S(40, 40), Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
-            gonder = new Buton("Gönder", Ik.GonderOk, ButonTuru.Birincil) { Height = Tema.S(40), Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
-            gonder.Width = Tema.S(150);
-            gonder.Location = new Point(g - gonder.Width, Icerik.Height - Tema.S(40));
-            yenile.Location = new Point(gonder.Left - yenile.Width - Tema.S(6), gonder.Top);
+            yenile = new Buton("", Ik.Yenile, ButonTuru.Sade) { Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+            gonder = new Buton("Gönder", Ik.GonderOk, ButonTuru.Birincil) { Anchor = AnchorStyles.Right | AnchorStyles.Bottom };
+            gonder.Width = Math.Max(gonder.Width, Tema.S(110));
+            gonder.Location = new Point(g - gonder.Width, Icerik.Height - gonder.Height);
+            yenile.Location = new Point(gonder.Left - yenile.Width - Tema.S(8), gonder.Top);
+            durum.SetBounds(0, gonder.Top, yenile.Left - Tema.S(12), gonder.Height);
             yenile.Click += (s, e) => Ara();
             gonder.Click += (s, e) => Gonder();
             Icerik.Controls.AddRange(new Control[] { durum, yenile, gonder });
@@ -437,6 +566,17 @@ namespace Sem.Ajan
             FormClosed += (s, e) => kanal.Dispose();
             Guncelle();
         }
+
+        // Önizleme yardımcıları (Onizleme.Ekran.cs)
+        internal void OnizlemeKanal(params string[] a) => KanalGeldi(a);
+        internal void OnizlemeCihaz(string id, bool secili, int durum = 0, float ilerleme = 0, bool uzerinde = false)
+        {
+            if (!kartlar.TryGetValue(id, out var k)) return;
+            k.Secili = secili; k.Durum = durum; k.Ilerleme = ilerleme; k.OnizlemeUzerinde = uzerinde;
+            if (durum == 1) bekleyen++;
+            Guncelle();
+        }
+        internal void OnizlemeDurum(string m) => durum.Text = m;
 
         void DosyaSec()
         {
@@ -524,7 +664,7 @@ namespace Sem.Ajan
         void Ara()
         {
             foreach (var k in kartlar.Values) k.Dispose();
-            kartlar.Clear(); liste.Controls.Clear();
+            kartlar.Clear(); liste.Controls.Clear(); aramaBitti = false; liste.Invalidate();
             durum.Text = "Cihazlar aranıyor…"; durum.ForeColor = Renk.Yazi2;
             yenile.Enabled = false;
             kanal.Gonder("CIHAZLAR");
@@ -544,7 +684,8 @@ namespace Sem.Ajan
                 }
                 case "SON":
                     yenile.Enabled = true;
-                    if (kartlar.Count == 0) durum.Text = "Açık bilgisayar ya da telefon bulunamadı. Telefonda LocalSend açıksa burada görünür.";
+                    aramaBitti = true; liste.Invalidate();
+                    if (kartlar.Count == 0) durum.Text = "Cihaz bulunamadı";
                     else durum.Text = kartlar.Count + " cihaz bulundu" + (kartlar.Values.Any(k => k.Tur == "telefon") ? "" : " · telefonda LocalSend'i açın");
                     Guncelle();
                     break;
@@ -624,37 +765,45 @@ namespace Sem.Ajan
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics; Tema.Kaliteli(g);
+                g.Clear(BackColor);
                 var r = new RectangleF(1, 1, Width - 3, Height - 3);
-                using (var p = Tema.Yuvarlak(r, Tema.S(14)))
+                using (var p = Tema.Yuvarlak(r, Tema.S(Olcu.KartYaricap)))
                 {
-                    using (var b = new SolidBrush(uzerinde ? Renk.Acik(Renk.Mavi, 14) : Renk.Yuzey)) g.FillPath(b, p);
-                    using (var pen = new Pen(uzerinde ? Renk.Acik(Renk.Mavi, 160) : Renk.CizgiKoyu, Tema.S(1.5f)) { DashPattern = new[] { 4f, 3f } }) g.DrawPath(pen, p);
+                    if (uzerinde) using (var b = new SolidBrush(Renk.Ton(Renk.Mavi, 0.05))) g.FillPath(b, p);
+                    using (var pen = new Pen(uzerinde ? Renk.Mavi : Renk.CizgiKoyu, Tema.S(1.2f)) { DashPattern = new[] { 4f, 3f } }) g.DrawPath(pen, p);
                 }
-                if (d.Count == 0)
+                // Solda mavi zeminli klasör karesi, yanında iki satır, sağda bağlantılar
+                var ik = new RectangleF(Tema.S(16), (Height - Tema.S(36)) / 2f, Tema.S(36), Tema.S(36));
+                Tema.Doldur(g, ik, Tema.S(8), Renk.VurguZemin);
+                Tema.Ikon(g, d.Count == 0 ? Ik.BulutYukle : d.Count == 1 ? Ik.Dosya : Ik.Klasor, ik, 18, Renk.Mavi);
+                float x = ik.Right + Tema.S(14);
+                var fb = Tema.Yazi(Tema.Pt.Govde);
+                string ekle = d.Count == 0 ? "Seç" : "Ekle";
+                float ew = Tema.Olc(g, ekle, fb), tw = d.Count == 0 ? 0 : Tema.Olc(g, "Temizle", fb);
+                float sag = Width - Tema.S(18) - tw - (tw > 0 ? Tema.S(18) : 0) - ew;
+                string baslik, alt;
+                if (d.Count == 0) { baslik = "Dosyaları buraya sürükleyin"; alt = "ya da seçmek için tıklayın"; }
+                else
                 {
-                    Tema.IkonCiz(g, Ik.BulutYukle, 20f, Renk.Mavi, new RectangleF(0, Tema.S(16), Width, Tema.S(36)));
-                    Tema.YaziCiz(g, "Dosyaları buraya sürükleyin", Tema.YaziKalin(10.5f), Renk.Yazi, new RectangleF(0, Tema.S(54), Width, Tema.S(22)), StringAlignment.Center);
-                    Tema.YaziCiz(g, "ya da seçmek için tıklayın", Tema.Yazi(9f), Renk.Yazi2, new RectangleF(0, Tema.S(76), Width, Tema.S(18)), StringAlignment.Center);
-                    return;
+                    long top = 0; foreach (var f in d) try { top += new FileInfo(f).Length; } catch { }
+                    baslik = (d.Count == 1 ? Path.GetFileName(d[0]) : d.Count + " dosya") + "  ·  " + Boyut(top);
+                    alt = d.Count == 1 ? Path.GetDirectoryName(d[0]) : string.Join(", ", d.Take(3).Select(Path.GetFileName)) + (d.Count > 3 ? "…" : "");
                 }
-                long top = 0; foreach (var f in d) try { top += new FileInfo(f).Length; } catch { }
-                float x = Tema.S(20);
-                var ik = new RectangleF(x, (Height - Tema.S(44)) / 2f, Tema.S(44), Tema.S(44));
-                using (var p = Tema.Yuvarlak(ik, Tema.S(12))) using (var b = new SolidBrush(Renk.Acik(Renk.Mavi, 26))) g.FillPath(b, p);
-                Tema.IkonCiz(g, d.Count == 1 ? Ik.Dosya : Ik.Klasor, 14f, Renk.Mavi, ik);
-                x += Tema.S(60);
-                string baslik = d.Count == 1 ? Path.GetFileName(d[0]) : d.Count + " dosya";
-                Tema.YaziCiz(g, baslik, Tema.YaziKalin(10.5f), Renk.Yazi, new RectangleF(x, Height / 2f - Tema.S(22), Width - x - Tema.S(110), Tema.S(22)));
-                string alt = Boyut(top) + (d.Count > 1 ? "  ·  " + string.Join(", ", d.Take(3).Select(Path.GetFileName)) + (d.Count > 3 ? "…" : "") : "") + "  ·  eklemek için tıklayın";
-                Tema.YaziCiz(g, alt, Tema.Yazi(8.75f), Renk.Yazi2, new RectangleF(x, Height / 2f + Tema.S(1), Width - x - Tema.S(110), Tema.S(20)));
-                temizleAlan = new Rectangle(Width - Tema.S(96), (Height - Tema.S(30)) / 2, Tema.S(80), Tema.S(30));
-                Tema.YaziCiz(g, "Temizle", Tema.Yazi(9f), Renk.Yazi2, temizleAlan, StringAlignment.Center);
+                Tema.YaziCiz(g, baslik, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, Height / 2f - Tema.S(19), sag - x - Tema.S(12), Tema.S(18)));
+                Tema.YaziCiz(g, alt, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(x, Height / 2f + Tema.S(1), sag - x - Tema.S(12), Tema.S(18)));
+                Tema.YaziCiz(g, ekle, fb, Renk.Mavi, new RectangleF(sag, 0, ew + Tema.S(2), Height));
+                if (d.Count > 0)
+                {
+                    temizleAlan = new Rectangle((int)(Width - Tema.S(18) - tw - Tema.S(6)), (Height - Tema.S(30)) / 2, (int)tw + Tema.S(12), Tema.S(30));
+                    Tema.YaziCiz(g, "Temizle", fb, Renk.Yazi2, new RectangleF(Width - Tema.S(18) - tw, 0, tw + Tema.S(2), Height));
+                }
             }
 
             static string Boyut(long b) => b >= 1024 * 1024 ? (b / 1024.0 / 1024).ToString("0.0") + " MB" : Math.Max(1, b / 1024) + " KB";
         }
 
-        /// <summary>Cihaz kutusu: simge, ad, alt yazı; seçilince ince mavi halka, gönderirken ilerleme.</summary>
+        /// <summary>Cihaz satırı (B10): renkli simge karesi (bilgisayar mavi, telefon turuncu), ad, durum; sağda yuvarlak seçim işareti.
+        /// Gönderirken durumun altında ince ilerleme çubuğu. Üzerine gelince beyaz zemin.</summary>
         class CihazKarti : Control
         {
             public readonly string Id, Ad, Alt, Simge, Tur;
@@ -668,46 +817,45 @@ namespace Sem.Ajan
             public CihazKarti(string id, string ad, string grupYaModel, string simge, string tur, string grupAd = "")
             {
                 Id = id; Ad = ad; Tur = tur;
-                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-                BackColor = Renk.Zemin; Cursor = Cursors.Hand;
-                Size = Tema.S(186, 64); Margin = Tema.Pd(4, 4, 4, 4);
-                if (tur == "telefon" || tur == "diger") { Simge = Ik.Telefon; Alt = grupYaModel != "" ? grupYaModel : "Telefon"; renk = Renk.Hata; }
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                BackColor = Renk.Alan; Cursor = Cursors.Hand;
+                Size = Tema.S(400, 48); Margin = Padding.Empty;
+                if (tur == "telefon" || tur == "diger") { Simge = Ik.Telefon; Alt = (grupYaModel != "" ? grupYaModel + "  ·  " : "") + "Telefon"; renk = Renk.Turuncu; }
                 else
                 {
-                    Simge = simge != "" ? simge : Ik.Masaustu;
+                    Simge = simge != "" ? simge : Ik.Ekran;
                     Alt = tur == "yonetici" ? "Yönetici" : grupAd != "" ? grupAd : Yonetici.Gruplar.Ad(grupYaModel == "" ? Yonetici.Gruplar.Varsayilan : grupYaModel);
-                    renk = grupYaModel == "" ? Renk.Mavi : Yonetici.Gruplar.KodRengi(grupYaModel);
-                    if (renk == Renk.Yazi3) renk = Renk.Mavi;
+                    renk = Renk.Mavi;
                 }
             }
 
             protected override void OnMouseEnter(EventArgs e) { uzerinde = true; Invalidate(); base.OnMouseEnter(e); }
             protected override void OnMouseLeave(EventArgs e) { uzerinde = false; Invalidate(); base.OnMouseLeave(e); }
 
+            /// <summary>Önizleme: üzerine gelinmiş gibi.</summary>
+            public bool OnizlemeUzerinde { set { uzerinde = value; } }
+
             protected override void OnPaint(PaintEventArgs e)
             {
-                var g = e.Graphics; Tema.Kaliteli(g);
-                var r = new RectangleF(Tema.S(2), Tema.S(2), Width - Tema.S(4) - 1, Height - Tema.S(5) - 1);
-                Tema.YuzenKart(g, r, Tema.S(12), Secili ? Color.FromArgb(246, 251, 254) : Renk.Yuzey, uzerinde ? 0.6f : 0.1f);
-                if (Secili) using (var p = Tema.Yuvarlak(r, Tema.S(12))) using (var pen = new Pen(Renk.Mavi, Tema.S(1.5f))) g.DrawPath(pen, p);
-                var ik = new RectangleF(r.X + Tema.S(12), r.Y + (r.Height - Tema.S(36)) / 2, Tema.S(36), Tema.S(36));
-                using (var b = new SolidBrush(Renk.Acik(renk, 26))) g.FillEllipse(b, ik);
-                Tema.IkonCiz(g, Simge, 12f, renk, ik);
-                if (Durum == 1)
-                {
-                    var hr = RectangleF.Inflate(ik, Tema.S(3), Tema.S(3));
-                    using (var pen = new Pen(Renk.Acik(Renk.Mavi, 40), Tema.S(2.5f))) g.DrawEllipse(pen, hr);
-                    using (var pen = new Pen(Renk.Mavi, Tema.S(2.5f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                        g.DrawArc(pen, hr, -90, Math.Max(12, 360 * Ilerleme));
-                }
-                float x = ik.Right + Tema.S(10), w = r.Right - x - Tema.S(28);
-                Tema.YaziCiz(g, Ad, Tema.YaziKalin(9.75f), Renk.Yazi, new RectangleF(x, r.Y + Tema.S(11), w, Tema.S(20)));
-                string alt = Durum == 2 ? "Gönderildi" : Durum == 3 ? (Not != "" ? Not : "Gönderilemedi") : Durum == 1 ? (Ilerleme > 0 ? "%" + (int)(Ilerleme * 100) : "Onay bekleniyor…") : Alt;
-                Tema.YaziCiz(g, alt, Tema.Yazi(8.5f), Durum == 2 ? Renk.YesilKoyu : Durum == 3 ? Renk.Hata : Renk.Yazi2, new RectangleF(x, r.Y + Tema.S(31), w + Tema.S(20), Tema.S(18)));
-                var kose = new RectangleF(r.Right - Tema.S(26), r.Y + Tema.S(8), Tema.S(18), Tema.S(18));
-                if (Durum == 2) Tema.IkonCiz(g, Ik.TikDaire, 11f, Renk.Yesil, kose);
-                else if (Durum == 3) Tema.IkonCiz(g, Ik.HataDaire, 11f, Renk.Hata, kose);
-                else if (Secili) { using (var b = new SolidBrush(Renk.Mavi)) g.FillEllipse(b, kose); Tema.IkonCiz(g, Ik.Tik, 7.5f, Color.White, kose); }
+                var g = e.Graphics; Tema.Kaliteli(g); g.Clear(BackColor);
+                var r = new RectangleF(0, 0, Width - 1, Height - 1);
+                if (uzerinde) Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), Renk.Yuzey);
+                var ik = new RectangleF(Tema.S(8), (Height - Tema.S(32)) / 2f, Tema.S(32), Tema.S(32));
+                Tema.IkonKare(g, ik, Simge, renk);
+                float x = ik.Right + Tema.S(12), w = Width - x - Tema.S(44);
+                string alt = Durum == 2 ? "Gönderildi" : Durum == 3 ? (Not != "" ? Not : "Gönderilemedi") : Durum == 1 ? (Ilerleme > 0 ? "Gönderiliyor %" + (int)(Ilerleme * 100) : "Onay bekleniyor…") : Alt;
+                var altRenk = Durum == 2 ? Renk.YesilKoyu : Durum == 3 ? Renk.HataKoyu : Durum == 1 ? Renk.MaviKoyu : Renk.Yazi2;
+                bool cubuk = Durum == 1 && Ilerleme > 0;
+                float ust = Height / 2f - Tema.S(cubuk ? 21 : 18);
+                Tema.YaziCiz(g, Ad, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, ust, w, Tema.S(18)));
+                Tema.YaziCiz(g, alt, Tema.Yazi(Tema.Pt.Ikincil), altRenk, new RectangleF(x, ust + Tema.S(18), w, Tema.S(17)));
+                if (cubuk) Tema.Ilerleme(g, new RectangleF(x, ust + Tema.S(37), Math.Min(w, Tema.S(160)), Tema.S(3)), Ilerleme);
+                // Sağda seçim dairesi: seçili mavi dolu + tik, değilse ince halka
+                float c = Tema.S(18);
+                var d = new RectangleF(Width - Tema.S(14) - c, (Height - c) / 2f, c, c);
+                if (Durum == 3) Tema.Ikon(g, Ik.HataDaire, d, 18, Renk.Hata);
+                else if (Secili) { using (var b = new SolidBrush(Renk.Mavi)) g.FillEllipse(b, d); Tema.Ikon(g, Ik.Tik, d, 12, Color.White, 2f); }
+                else using (var pen = new Pen(Renk.Yazi3, Tema.S(1.2f))) g.DrawEllipse(pen, d);
             }
         }
     }

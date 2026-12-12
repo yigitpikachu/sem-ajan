@@ -154,7 +154,7 @@ namespace Sem.Arayuz
             }
             var ikonRenk = yazi;
             if ((tur == ButonTuru.Sade || tur == ButonTuru.Ikincil) && Enabled) ikonRenk = ForeColorOzel != Color.Empty ? ForeColorOzel : Text == "" ? Renk.Yazi2 : Renk.Yazi2;
-            if (tur == ButonTuru.Sade && ForeColorOzel != Color.Empty && Enabled && Text != "" && (ForeColorOzel == Renk.Hata || ForeColorOzel == Renk.Turuncu)) yazi = ForeColorOzel;
+            if (tur == ButonTuru.Sade && ForeColorOzel != Color.Empty && Enabled && Text != "" && (ForeColorOzel == Renk.Hata || ForeColorOzel == Renk.Turuncu || ForeColorOzel == Renk.Mavi)) yazi = ForeColorOzel; // Mavi: bağlantı görünümü
             var f = Font;
             if (Dikey)
             {
@@ -819,6 +819,77 @@ namespace Sem.Arayuz
         }
         bool dwmYuvarlak;
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); dwmYuvarlak = Tema.KoseleriYuvarla(Handle); }
+    }
+
+    /// <summary>
+    /// Saatin yanındaki simgenin menüsü (B09). Tepsi menüsünün öne gelme ve kapanma davranışı Windows'ta kalsın diye
+    /// ContextMenuStrip'tir; görünümü AcilirMenu ile aynıdır: beyaz, 10 px köşe, 30 px satır, 16 px ikon, üzerine gelince vurgu dolgusu.
+    /// Öğenin ikon adı Tag'de durur.
+    /// </summary>
+    public class TepsiMenusu : ContextMenuStrip
+    {
+        public TepsiMenusu()
+        {
+            Renderer = new Cizici(); ShowImageMargin = false; ShowCheckMargin = false;
+            Padding = new Padding(Tema.S(5)); BackColor = Renk.Yuzey; Font = Tema.Yazi(Tema.Pt.Govde);
+        }
+
+        public ToolStripMenuItem Ekle(string metin, string ikon, EventHandler tik)
+        {
+            var o = new ToolStripMenuItem(metin, null, tik) { Tag = ikon ?? "", AutoSize = false, Height = Tema.S(Olcu.Satir), Margin = Padding.Empty, Padding = Padding.Empty };
+            Items.Add(o); return o;
+        }
+
+        public ToolStripSeparator Ayrac()
+        {
+            var a = new ToolStripSeparator { AutoSize = false, Height = Tema.S(9), Margin = Padding.Empty };
+            Items.Add(a); return a;
+        }
+
+        /// <summary>Görünen öğelerin hepsi aynı genişlikte: en uzun yazı + ikon + boşluklar (en az 200 px).</summary>
+        protected override void OnOpening(System.ComponentModel.CancelEventArgs e)
+        {
+            int w = Tema.S(200);
+            using (var g = CreateGraphics())
+                foreach (ToolStripItem o in Items)
+                    if (o is ToolStripMenuItem) w = Math.Max(w, (int)Math.Ceiling(Tema.Olc(g, o.Text, Font)) + Tema.S(35 + 18));
+            foreach (ToolStripItem o in Items) o.Width = w;
+            base.OnOpening(e);
+        }
+
+        bool dwmYuvarlak;
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); dwmYuvarlak = Tema.KoseleriYuvarla(Handle); }
+
+        /// <summary>Bir menü satırını çizer (önizlemede de kullanılır).</summary>
+        public static void OgeCiz(Graphics g, Rectangle r, string metin, string ikon, bool vurgu, bool etkin = true)
+        {
+            Tema.Kaliteli(g);
+            if (vurgu && etkin) Tema.Doldur(g, r, Tema.S(6), Renk.Mavi);
+            var renk = !etkin ? Renk.Yazi3 : vurgu ? Color.White : Renk.Yazi;
+            if (!string.IsNullOrEmpty(ikon)) Tema.Ikon(g, ikon, new RectangleF(r.X + Tema.S(9), r.Y, Tema.S(16), r.Height), 16, !etkin ? Renk.Yazi3 : vurgu ? Color.White : Renk.Yazi2);
+            Tema.YaziCiz(g, metin, Tema.Yazi(Tema.Pt.Govde), renk, new RectangleF(r.X + Tema.S(35), r.Y, r.Width - Tema.S(40), r.Height));
+        }
+
+        public static void AyracCiz(Graphics g, Rectangle r) => Tema.Ayrac(g, r.X + Tema.S(8), r.Right - Tema.S(8), r.Y + r.Height / 2);
+
+        /// <summary>Kenar ve köşe: Windows 11'de sistemin yuvarlak köşesi, Windows 10'da düz ince kenar.</summary>
+        public static void KenarCiz(Graphics g, int w, int h, bool yuvarlak) => Tema.PencereKenari(g, w, h, yuvarlak, Tema.S(Olcu.KartYaricap));
+
+        class Cizici : ToolStripRenderer
+        {
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(Renk.Yuzey);
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) =>
+                KenarCiz(e.Graphics, e.ToolStrip.Width, e.ToolStrip.Height, (e.ToolStrip as TepsiMenusu)?.dwmYuvarlak ?? false);
+            protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                var o = e.Item;
+                OgeCiz(e.Graphics, new Rectangle(0, 0, o.Width, o.Height), o.Text, o.Tag as string, o.Selected, o.Enabled);
+            }
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { }
+            protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e) { }
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) => AyracCiz(e.Graphics, new Rectangle(0, 0, e.Item.Width, e.Item.Height));
+        }
     }
 
     /// <summary>Gri, yuvarlak zeminde yan yana seçenekler (görünüm seçici, sekmeler). Seçili olan beyaz ve hafif gölgeli.</summary>

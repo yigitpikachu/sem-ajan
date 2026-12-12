@@ -134,12 +134,11 @@ namespace Sem.Ajan
             {
                 tepsi = new NotifyIcon { Visible = true };
                 try { tepsi.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-                var m = new ContextMenuStrip();
-                var gonder = new ToolStripMenuItem("Dosya gönder…", null, (s, e) => PaylasAc());
-                var klasor = new ToolStripMenuItem("Sem Dosyalar klasörünü aç", null, (s, e) => KlasorAc(kokKlasor));
-                var ayirac = new ToolStripSeparator();
-                m.Items.Add(gonder); m.Items.Add(klasor); m.Items.Add(ayirac);
-                m.Items.Add("Sorun bildir…", null, (s, e) => SorunAc());
+                var m = new TepsiMenusu();
+                var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => PaylasAc());
+                var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => KlasorAc(kokKlasor));
+                var ayirac = m.Ayrac();
+                m.Ekle("Sorun bildir…", Ik.Uyari, (s, e) => SorunAc());
                 paylasimOgeleri = new ToolStripItem[] { gonder, klasor, ayirac };
                 tepsi.ContextMenuStrip = m;
                 tepsi.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (paylasimAcik) PaylasAc(); else SorunAc(); } };
