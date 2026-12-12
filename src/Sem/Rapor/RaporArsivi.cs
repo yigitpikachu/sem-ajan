@@ -255,6 +255,7 @@ namespace Sem.Rapor
                     try { HaftalikDenetim(); } catch (Exception e) { Gunluk("Bütünlük denetimi: " + e.Message); }
                     try { SahiplikBildir(); } catch (Exception e) { Gunluk("Sahiplik: " + e.Message); }
                     try { SureleriYenidenOku(); } catch (Exception e) { Gunluk("Süre yeniden okuma: " + e.Message); }
+                    try { SuresiDolanlariEskiyeAl(); } catch (Exception e) { Gunluk("Süresi dolan: " + e.Message); }
                 }
                 if (yedekIste || (DateTime.Now - sonYedekDeneme).TotalMinutes >= 10)
                 {
@@ -267,6 +268,27 @@ namespace Sem.Rapor
         }
 
         class GirisGerekli : Exception { }
+
+        /// <summary>Süresi dolan (bitiş günü geçmiş) güncel rapor Eskiler'e alınır; dosyası Eski\&lt;tür&gt; klasörüne taşınır (Osman 1.9.6).</summary>
+        static void SuresiDolanlariEskiyeAl()
+        {
+            var kok = Kok(); int n = 0;
+            List<RaporKayit> l;
+            lock (kilit) l = dizin.Where(k => k.Durum == "guncel" && !k.Surekli && GunKaldi(k) is int g && g < 0).ToList();
+            foreach (var k in l)
+            {
+                lock (kilit)
+                {
+                    var once = k.Dosya;
+                    k.Durum = "eski";
+                    try { Tasi(k, kok, true); }
+                    catch { k.Durum = "guncel"; k.Dosya = once; continue; }
+                }
+                n++;
+                Olay("Süresi doldu, Eskiler'e alındı: " + Etiket(k), 1);
+            }
+            if (n > 0) { DizinKaydet(); yedekIste = true; }
+        }
 
         /// <summary>
         /// 1.9.4: "Rakamla Süresiz - Yazıyla Süresiz" yazan raporlar önceki sürümde "süre bilinmiyor" kalıyordu.
@@ -514,7 +536,7 @@ namespace Sem.Rapor
             // Rapor olmayan dosyalar (etkinlik fotoğrafı, duyuru PDF'i, RAM formları) atlananlar listesine yazılır, tepki konmaz
             if (!zorlaKontrol && !b.RaporaBenziyor && ocrHata == "" && sorun == "")
             {
-                AtlananEkle(p, "rapor değil" + (b.RedNedeni != "" ? ": " + b.RedNedeni : ""), hash, null, metin);
+                AtlananEkle(p, "rapor değil" + (b.RedNedeni != "" ? ": " + b.RedNedeni : ""), hash, OnizlemeKopyasi(pdf), metin);
                 atlanan++;
                 return;
             }
@@ -528,7 +550,7 @@ namespace Sem.Rapor
             }
             if (!zorlaKontrol && !b.RaporaBenziyor)
             {
-                AtlananEkle(p, "rapor değil", hash, null, metin);
+                AtlananEkle(p, "rapor değil", hash, OnizlemeKopyasi(pdf), metin);
                 atlanan++;
                 return;
             }
@@ -610,6 +632,9 @@ namespace Sem.Rapor
             lock (kilit) dizin.Add(k);
             DizinKaydet();
         }
+
+        /// <summary>"Rapor değil" denilen dosya da 30 gün saklanır (panelde önizleme); 5 MB'tan büyükse saklanmaz (disk dolmasın).</summary>
+        static byte[] OnizlemeKopyasi(byte[] pdf) => pdf != null && pdf.Length <= 5 * 1024 * 1024 ? pdf : null;
 
         /// <summary>Atlanan dosyanın ilk satırları (açmadan ne olduğu anlaşılsın): boşluklar sadeleşir, en çok 220 karakter.</summary>
         static string MetinOzeti(string metin)

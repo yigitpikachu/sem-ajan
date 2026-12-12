@@ -24,6 +24,7 @@ namespace Sem.Yonetici
         public event Action<Pc> CiftTiklandi, SagTiklandi;
         public event Action<Grup> GrupTiklandi;
         public event Action<Pc> SurukleBasladi;
+        public event Action<string> GrupSurukleBasladi;
         Pc uzerinde; Grup grupUzerinde;
         string hedefKod;
         public string BosBaslik = "Bilgisayarlar aranıyor", BosAlt = "Diğer bilgisayarlarda Sem Ajan kurulu ve açık olmalı. Birkaç saniye içinde burada görünürler.";
@@ -87,7 +88,7 @@ namespace Sem.Yonetici
         protected override void OnScroll(ScrollEventArgs se) { base.OnScroll(se); Invalidate(); }
         protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Invalidate(); }
 
-        Point basNokta; Pc basPc;
+        Point basNokta; Pc basPc; Grup basGrup; bool grupSuruklendi;
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -102,6 +103,11 @@ namespace Sem.Yonetici
                 var d = SystemInformation.DragSize;
                 if (Math.Abs(e.X - basNokta.X) > d.Width * 2 || Math.Abs(e.Y - basNokta.Y) > d.Height * 2) { var p = basPc; basPc = null; SurukleBasladi?.Invoke(p); }
             }
+            if (basGrup != null && (e.Button & MouseButtons.Left) != 0)
+            {
+                var d = SystemInformation.DragSize;
+                if (Math.Abs(e.X - basNokta.X) > d.Width * 2 || Math.Abs(e.Y - basNokta.Y) > d.Height * 2) { var g = basGrup; basGrup = null; grupSuruklendi = true; GrupSurukleBasladi?.Invoke(g.Kod); }
+            }
         }
         protected override void OnMouseLeave(EventArgs e) { uzerinde = null; grupUzerinde = null; Invalidate(); base.OnMouseLeave(e); }
         Pc bekleyen; // seçili satıra düz tık: sürükleme olmazsa bırakınca tek seçime iner
@@ -110,6 +116,7 @@ namespace Sem.Yonetici
             Focus();
             var o = Bul(e.Location);
             basPc = e.Button == MouseButtons.Left ? o.pc : null; basNokta = e.Location; bekleyen = null;
+            basGrup = e.Button == MouseButtons.Left && o.pc == null && o.grup != null && o.grup.Kod != Gruplar.Varsayilan ? o.grup : null; grupSuruklendi = false;
             if (o.pc != null && e.Button == MouseButtons.Left)
             {
                 if (ModifierKeys == Keys.None && SeciliMi(o.pc)) bekleyen = o.pc;
@@ -121,7 +128,8 @@ namespace Sem.Yonetici
         {
             var o = Bul(e.Location);
             bool surukledi = basPc == null && bekleyen != null;
-            basPc = null;
+            basPc = null; basGrup = null;
+            if (grupSuruklendi) { grupSuruklendi = false; bekleyen = null; base.OnMouseUp(e); return; }
             if (e.Button == MouseButtons.Left && o.pc == null && o.grup != null) GrupTiklandi?.Invoke(o.grup);
             else if (e.Button == MouseButtons.Left && bekleyen != null && bekleyen == o.pc && !surukledi) Tiklandi?.Invoke(o.pc, Keys.None);
             else if (e.Button == MouseButtons.Right && o.pc != null) SagTiklandi?.Invoke(o.pc);
@@ -197,7 +205,7 @@ namespace Sem.Yonetici
                 if (sec) Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), Renk.Mavi);
                 else if (p == uzerinde) Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), Renk.SeciliSaydam);
                 else if (o.sira % 2 == 1) Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), Renk.HoverSaydam);
-                var ana = sec ? Color.White : Renk.Yazi; var ikinci = sec ? Color.FromArgb(225, 255, 255, 255) : Renk.Yazi2;
+                var ana = sec ? Color.White : Renk.Yazi; var ikinci = sec ? Renk.Karistir(Color.White, Renk.Mavi, 0.14) : Renk.Yazi2;
                 Tema.Ikon(g, p.Ikon, new RectangleF(r.X, r.Y, sx[0] - Tema.S(8), r.Height), 16, sec ? Color.White : Renk.Yazi2);
                 // Ad: durum noktası + ad (+ "bu bilgisayar")
                 float ax = r.X + sx[0];

@@ -259,15 +259,31 @@ namespace Sem.Yonetici
             BackColor = Color.Transparent; Height = Tema.S(34); Margin = Tema.Pd(0, 4, 0, 4);
         }
 
+        /// <summary>Başlık tutulup sürüklenince (grup sırası değiştirilecek).</summary>
+        public event Action<GrupBaslik> SurukleBasladi;
+        Point basNokta; bool basildi, suruklendi;
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            basildi = e.Button == MouseButtons.Left && !link.Contains(e.Location) && kutu == null && Kod != Gruplar.Varsayilan;
+            basNokta = e.Location; suruklendi = false;
+            base.OnMouseDown(e);
+        }
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (basildi && (e.Button & MouseButtons.Left) != 0)
+            {
+                var d = SystemInformation.DragSize;
+                if (Math.Abs(e.X - basNokta.X) > d.Width * 2 || Math.Abs(e.Y - basNokta.Y) > d.Height * 2)
+                { basildi = false; suruklendi = true; SurukleBasladi?.Invoke(this); return; }
+            }
             bool l = link.Contains(e.Location), a = kutu == null && adAlan.Contains(e.Location);
             if (l != linkUzerinde || a != adUzerinde) { linkUzerinde = l; adUzerinde = a; Cursor = l || a ? Cursors.Hand : Cursors.Default; Invalidate(); }
         }
         protected override void OnMouseLeave(EventArgs e) { linkUzerinde = adUzerinde = ustunde = false; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left) return;
+            basildi = false;
+            if (e.Button != MouseButtons.Left || suruklendi) { suruklendi = false; return; }
             if (link.Contains(e.Location)) SecTiklandi?.Invoke(this, EventArgs.Empty);
             else if (adAlan.Contains(e.Location)) AdiDuzenle();
         }

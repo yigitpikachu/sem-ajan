@@ -90,6 +90,22 @@ namespace Sem.Yonetici
             liste = null;
         }
 
+        /// <summary>
+        /// Grubu sürükleyip başka bir grubun üstüne bırakınca: o grubun yerini alır (yukarı taşınıyorsa önüne, aşağıysa arkasına).
+        /// "Diğer" grubu her zaman en sonda kalır. Değiştiyse true.
+        /// </summary>
+        public static bool Tasi(string kod, string hedef)
+        {
+            if (kod == hedef || kod == Varsayilan) return false;
+            var l = Liste.Select(x => (x.Kod, x.Ad)).ToList();
+            int i = l.FindIndex(x => x.Kod == kod), j = l.FindIndex(x => x.Kod == hedef);
+            if (i < 0 || j < 0) return false;
+            var g = l[i]; l.RemoveAt(i);
+            l.Insert(Math.Min(j, l.Count(x => x.Kod != Varsayilan)), g);
+            Kaydet(l);
+            return true;
+        }
+
         /// <summary>Önizleme için: dosyaya yazmadan grup listesini belirler.</summary>
         internal static void Gecici(params (string Kod, string Ad)[] l) => liste = l.Select(x => (x.Kod, x.Ad, KodRengi(x.Kod))).ToArray();
 

@@ -530,7 +530,7 @@ namespace Sem.Yonetici
                         liste.Metin("İnternet bağlı · son ölçüm " + so.ToString("HH:mm"), Renk.YesilKoyu, 11f, true, 26);
                     else liste.Metin(sd["internet_olcum"] == "" ? "İnternet henüz ölçülmedi (Sem açıldıktan 1 dakika sonra ölçülür)" : "İnternet ölçümü güncel değil (son: " + sd["internet_olcum"] + ")", Renk.Yazi2, 11f, true, 26);
                 }
-                else liste.Metin("İnternet durumu bilinmiyor (Müdür bilgisayarındaki Sem güncellenmeli)", Renk.Yazi2, 11f, true, 26);
+                else liste.Metin(sd == null ? "İnternet durumu okunuyor…" : sd["yonetici"] == "0" ? "İnternet ölçümü başlatılıyor (birkaç dakika içinde görünür)" : "İnternet durumu bilinmiyor (Müdür bilgisayarındaki Sem güncellenmeli)", Renk.Yazi2, 11f, true, 26);
             }
             var ay = DateTime.Today.ToString("yyyy-MM");
             var gun = karne.Where(x => x[0] == "G" && x.Length >= 4 && x[1].StartsWith(ay)).ToList();

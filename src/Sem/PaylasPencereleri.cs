@@ -426,7 +426,7 @@ namespace Sem.Ajan
             return m.ReturnType.Name.StartsWith("IAsync") ? Bekle(r, m.ReturnType) : r;
         }
 
-        static List<Image> PdfSayfalari(string yol)
+        internal static List<Image> PdfSayfalari(string yol, int uzunKenar = 2480, int enCok = 50)
         {
             var tDosya = T("Windows.Storage.StorageFile", "Windows.Storage");
             var tPdf = T("Windows.Data.Pdf.PdfDocument", "Windows.Data.Pdf");
@@ -436,7 +436,7 @@ namespace Sem.Ajan
             var belge = Cagir(tPdf, null, "LoadFromFileAsync", dosya);
             uint adet = (uint)tPdf.GetProperty("PageCount").GetValue(belge);
             var sonuc = new List<Image>();
-            for (uint i = 0; i < Math.Min(adet, 50u); i++)
+            for (uint i = 0; i < Math.Min(adet, (uint)enCok); i++)
             {
                 var sayfa = tPdf.GetMethod("GetPage").Invoke(belge, new object[] { i });
                 var tSayfa = sayfa.GetType();
@@ -444,7 +444,7 @@ namespace Sem.Ajan
                 double gen = Convert.ToDouble(boyut.GetType().GetProperty("Width").GetValue(boyut));
                 double yuk = Convert.ToDouble(boyut.GetType().GetProperty("Height").GetValue(boyut));
                 var sec = Activator.CreateInstance(tSecenek);
-                double olcek = 2480.0 / Math.Max(gen, yuk); // uzun kenar ~300 dpi A4
+                double olcek = uzunKenar / Math.Max(gen, yuk); // varsayılan: uzun kenar ~300 dpi A4
                 tSecenek.GetProperty("DestinationWidth").SetValue(sec, (uint)Math.Round(gen * olcek));
                 tSecenek.GetProperty("DestinationHeight").SetValue(sec, (uint)Math.Round(yuk * olcek));
                 var akis = Activator.CreateInstance(tBellek);

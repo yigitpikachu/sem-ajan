@@ -434,7 +434,7 @@ namespace Sem.Yonetici
                 var (renk, _, durumYazi, son) = f.Satir(p);
                 var s = TabloBasligi.Sutunlar(b.Width, Tema.S(64), new[] { 0.38f, 0.42f, 0.20f });
                 var ana = sec ? Color.White : p.Acik ? Renk.Yazi : Renk.Yazi2;
-                var ikinci = sec ? Color.FromArgb(230, 255, 255, 255) : Renk.Yazi2;
+                var ikinci = sec ? Renk.Karistir(Color.White, Renk.Mavi, 0.14) : Renk.Yazi2;
                 Tema.Ikon(g, Ik.Ekran, new RectangleF(b.X + Tema.S(12), b.Y, Tema.S(18), b.Height), 16, sec ? Color.White : Renk.Yazi2);
                 Tema.Nokta(g, b.X + Tema.S(46), b.Y + b.Height / 2f, renk, 8, sec && renk != Renk.Yazi3 ? (Color?)Color.White : null);
                 Tema.YaziCiz(g, p.Baslik, Tema.Yazi(Tema.Pt.Govde), ana, new RectangleF(s[0].X, b.Y, s[0].Width, b.Height));

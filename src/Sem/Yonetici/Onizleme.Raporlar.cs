@@ -25,6 +25,42 @@ namespace Sem.Arayuz
         static string Gun(int fark) => DateTime.Today.AddDays(fark).ToString("yyyy-MM-dd");
         static string Zaman(int gun, int saat, int dk = 0) => DateTime.Today.AddDays(gun).AddHours(saat).AddMinutes(dk).ToString("yyyy-MM-dd HH:mm");
 
+        /// <summary>Önizleme: rapora benzeyen bir A4 sayfa resmi (gerçek veri değil).</summary>
+        static Image SahteSayfa(bool tutanak = false)
+        {
+            var b = new Bitmap(1060, 1500);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.Clear(Color.White); g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                using (var fb = new Font("DejaVu Sans", 26, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (var f = new Font("DejaVu Sans", 21, GraphicsUnit.Pixel))
+                using (var p = new Pen(Color.FromArgb(60, 60, 60), 2))
+                {
+                    var sf = new StringFormat { Alignment = StringAlignment.Center };
+                    if (tutanak)
+                    {
+                        g.DrawString("ZÜMRE ÖĞRETMENLER TOPLANTI TUTANAĞI", fb, Brushes.Black, new RectangleF(0, 90, 1060, 40), sf);
+                        int y0 = 190;
+                        foreach (var t in new[] { "Toplantı tarihi: 10.12.2026", "Gündem:", "1. Açılış ve yoklama", "2. BEP'lerin değerlendirilmesi", "3. Dilek ve temenniler" })
+                        { g.DrawString(t, f, Brushes.Black, 90, y0); y0 += 46; }
+                        for (int i = 0; i < 14; i++) g.FillRectangle(new SolidBrush(Color.FromArgb(220, 220, 224)), 90, y0 + 40 + i * 40, 820 - (i % 3) * 140, 14);
+                        return b;
+                    }
+                    g.DrawString("T.C. SAĞLIK BAKANLIĞI", fb, Brushes.Black, new RectangleF(0, 70, 1060, 40), sf);
+                    g.DrawString("ÇOCUKLAR İÇİN ÖZEL GEREKSİNİM RAPORU (ÇÖZGER)", fb, Brushes.Black, new RectangleF(0, 112, 1060, 40), sf);
+                    int y = 200;
+                    foreach (var (k, v) in new[] { ("Adı Soyadı", "ELİF YILDIRIM"), ("T.C. Kimlik No", ""), ("Doğum Tarihi", "14.03.2017"), ("Rapor Tarihi", "09.12.2026"), ("Raporun Geçerlilik Süresi", "Rakamla 2 - Yazıyla İki Yıl") })
+                    {
+                        g.DrawRectangle(p, 80, y, 900, 56); g.DrawLine(p, 420, y, 420, y + 56);
+                        g.DrawString(k, f, Brushes.Black, 96, y + 16); g.DrawString(v, f, Brushes.Black, 436, y + 16); y += 56;
+                    }
+                    y += 50;
+                    for (int i = 0; i < 16; i++) g.FillRectangle(new SolidBrush(Color.FromArgb(220, 220, 224)), 80, y + i * 42, 900 - (i % 4) * 120, 14);
+                }
+            }
+            return b;
+        }
+
         internal static RDurum SahteRaporDurumu()
         {
             int id = 0;
@@ -110,6 +146,7 @@ namespace Sem.Arayuz
             {
                 var d = SahteRaporDurumu();
                 var f = new RaporKontrolForm(null, d.Kayitlar[0], d.Kayitlar.Select(k => (k.Ad, k.Tc)).Distinct().ToList());
+                f.Onizleme.Goster(SahteSayfa());
                 return Pencere(f);
             }));
             l.Add(("47-raporlar-atlananlar", () =>
@@ -121,7 +158,9 @@ namespace Sem.Arayuz
                     Metin = "T.C. MİLLİ EĞİTİM BAKANLIĞI REHBERLİK VE ARAŞTIRMA MERKEZİ EĞİTSEL DEĞERLENDİRME İSTEK FORMU Öğrencinin Adı Soyadı: Yusuf Çelik Okulu: …" });
                 d.Atlananlar.Add(new RAtlanan { Id = "a2", Neden = "Okunamadı", Gonderen = "Sümeyye", Dosya = "IMG_2041.jpg", Tarih = Zaman(-2, 9), Foto = true, Var = true });
                 d.Atlananlar.Add(new RAtlanan { Id = "a3", Neden = "Çok büyük (42 MB)", Gonderen = "Mücahit", Dosya = "tarama.pdf", Tarih = Zaman(-6, 11), Var = true });
-                return Pencere(new RaporAtlananForm(null, d, (a, b) => { }));
+                var af = new RaporAtlananForm(null, d, (a, b) => { });
+                af.Onizleme.Goster(SahteSayfa(true));
+                return Pencere(af);
             }));
             l.Add(("35-raporlar-sag-tik-menusu", () =>
             {

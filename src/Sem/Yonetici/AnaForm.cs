@@ -139,6 +139,7 @@ namespace Sem.Yonetici
                 DigerMenu().ImlecteGoster(this);
             };
             liste.GrupTiklandi += gr => GrupSec(gr.Kod);
+            liste.GrupSurukleBasladi += kod => { liste.DoDragDrop(new DataObject(GrupVerisi, kod), DragDropEffects.Move); liste.Hedef = null; };
             liste.SurukleBasladi += p => { if (kartlar.TryGetValue(p.Ad, out var k)) liste.DoDragDrop(new DataObject(typeof(PcKart).FullName, k), DragDropEffects.Move); liste.Hedef = null; };
             BirakmaHedefi(liste);
             listeKutu = InceKaydirma.Sar(liste);
@@ -1253,6 +1254,14 @@ namespace Sem.Yonetici
                                 var qm = new Mesaj("AYAR"); qm["alt_q"] = ayarlar.AltQAcik(p) ? "1" : "0";
                                 try { Baglanti.Gonder(p.Ip, qm, 3000); } catch { }
                             }
+                            // Panelin çalıştığı bilgisayar yönetici işaretli değilse (ve başka yönetici yoksa) işaretlenir:
+                            // yoksa internet karnesi, ağ radarı ve yazıcı sayacı hiçbir yerde tutulmaz ("güncellenmeli" / "kapalı" görünür)
+                            if (!yoneticiIsaretlendi && d["yonetici"] == "0" && (p.Ip == "127.0.0.1" || p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase))
+                                && !kopya.Any(x => x != p && x.Acik && x.SonDurum != null && x.SonDurum["yonetici"] == "1"))
+                            {
+                                yoneticiIsaretlendi = true;
+                                try { if (Baglanti.Gonder(p.Ip, new Mesaj("AYAR") { ["yonetici"] = "1" }, 3000).Tamam) Kaydet(p.Baslik + ": yönetim bilgisayarı olarak işaretlendi (internet karnesi, ağ ve yazıcı sayacı burada tutulur)", 1); } catch { }
+                            }
                             // Açılış ve kapanış ayarları (tek ekrandan) her bilgisayara; kapalı olanlara açılınca
                             if (plan != null) AcKapEsitle(acKap, plan, p, d);
                             // Toplantı modu, bekleyen duyurular (açılan bilgisayarlara)
@@ -1414,6 +1423,7 @@ namespace Sem.Yonetici
                         b = new GrupBaslik(grup.Key);
                         b.SecTiklandi += (s, e) => GrupSec(((GrupBaslik)s).Kod);
                         b.AdDegisti += (bb, ad) => Guvenli(() => GrupAdiDegistir(bb.Kod, ad));
+                        b.SurukleBasladi += bb => { bb.DoDragDrop(new DataObject(GrupVerisi, bb.Kod), DragDropEffects.Move); HedefGrupVurgula(null); };
                         BirakmaHedefi(b);
                         basliklar[grup.Key] = b; izgara.Controls.Add(b);
                     }
@@ -2396,6 +2406,8 @@ namespace Sem.Yonetici
 
         // ------------------------------------------------------------------ Sürükle-bırak: dosya gönderme ve grup değiştirme
         static readonly string KartVerisi = typeof(PcKart).FullName;
+        volatile bool yoneticiIsaretlendi;
+        const string GrupVerisi = "SemGrupSirasi";
 
         void BirakmaHedefi(Control c)
         {
@@ -2409,7 +2421,14 @@ namespace Sem.Yonetici
         void SurukleUzerinde(DragEventArgs e)
         {
             SurukleKaydir(e.Y);
-            if (e.Data.GetDataPresent(KartVerisi))
+            if (e.Data.GetDataPresent(GrupVerisi))
+            {
+                var kod = HedefGrup(e.X, e.Y); var tasinan = e.Data.GetData(GrupVerisi) as string;
+                bool olur = kod != null && kod != tasinan;
+                HedefGrupVurgula(olur ? kod : null);
+                e.Effect = olur ? DragDropEffects.Move : DragDropEffects.None;
+            }
+            else if (e.Data.GetDataPresent(KartVerisi))
             {
                 var kod = HedefGrup(e.X, e.Y);
                 HedefGrupVurgula(kod);
@@ -2460,6 +2479,14 @@ namespace Sem.Yonetici
         void Birak(DragEventArgs e)
         {
             HedefGrupVurgula(null);
+            if (e.Data.GetDataPresent(GrupVerisi))
+            {
+                var tasinan = e.Data.GetData(GrupVerisi) as string; var kod = HedefGrup(e.X, e.Y);
+                if (tasinan == null || kod == null || !Gruplar.Tasi(tasinan, kod)) return;
+                ListeyiCiz();
+                Tost(Gruplar.Ad(tasinan) + " grubu taşındı");
+                return;
+            }
             if (e.Data.GetDataPresent(KartVerisi))
             {
                 var kart = e.Data.GetData(KartVerisi) as PcKart;

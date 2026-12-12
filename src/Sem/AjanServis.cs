@@ -1122,6 +1122,8 @@ namespace Sem.Ajan
                         if (m.Alan.ContainsKey("klasik_menu")) ayar.KlasikMenu = m["klasik_menu"] == "1";
                         if (m.Alan.ContainsKey("tus_gosterge")) ayar.TusGosterge = m["tus_gosterge"] == "1";
                         if (m.Alan.ContainsKey("alt_q")) ayar.AltQ = m["alt_q"] == "1";
+                        // Panelin çalıştığı bilgisayar (Müdür): internet karnesi, ağ radarı, yazıcı sayacı burada tutulur
+                        if (m.Alan.ContainsKey("yonetici")) ayar.Yonetici = m["yonetici"] == "1";
                         if (m.Alan.ContainsKey("yazici_kilit")) { ayar.YaziciKilit = m["yazici_kilit"] == "1"; sonYaziciKontrol = DateTime.MinValue; }
                         if (m["yazici_ip"] != "" && IPAddress.TryParse(m["yazici_ip"], out _)) ayar.YaziciIp = m["yazici_ip"];
                         ayar.Yaz(); uyariGosterildi = false;
