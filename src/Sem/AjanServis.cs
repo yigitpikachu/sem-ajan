@@ -1280,6 +1280,7 @@ namespace Sem.Ajan
             {
                 r["radar_yeni"] = AgRadari.YeniOzet(); r["toner_uyari"] = TonerIzleme.Uyari;
                 r["internet"] = InternetKarnesi.Acik ? "1" : "0|" + Satir.Zaman(InternetKarnesi.KesikSince);
+                r["internet_olcum"] = InternetKarnesi.SonOlcum == DateTime.MinValue ? "" : Satir.Zaman(InternetKarnesi.SonOlcum); // panel ölçülmeden "bağlı" demesin
             }
             lock (okunan) r["okunan"] = string.Join(";", okunan.Skip(Math.Max(0, okunan.Count - 50)));
             return r;

@@ -389,7 +389,12 @@ namespace Sem.Yonetici
             Icerik.Controls.AddRange(new Control[] { sekme, rapor, hepsiTanidik, liste.Kutu, durum });
             sekme.Degisti += (s, e) => Ciz();
             rapor.Click += (s, e) => RaporAc();
-            hepsiTanidik.Click += (s, e) => Degistir("tamam", "hepsi", "");
+            hepsiTanidik.Click += (s, e) =>
+            {
+                int n = cihazlar?.Count(x => x.Length >= 7 && x[6] == "y") ?? 0;
+                if (MK.Sor(Sahip, "Hepsi tanıdık mı?", n + " yeni cihaz tanıdık sayılacak; artık \"yeni\" diye uyarılmayacak.\nTanımadığınız bir cihaz varsa önce ona tıklayıp ad verin.", "Hepsi tanıdık") != true) return;
+                Degistir("tamam", "hepsi", "");
+            };
             Shown += (s, e) => { if (yonetici == null) { liste.Temizle(); liste.Ekle(new BosPanel(Ik.Kopuk, "Müdür bilgisayarı kapalı", "İnternet kesintileri, hız testleri ve ağdaki cihazlar Müdür bilgisayarında tutulur. Açılınca burada görünür.") { Width = liste.Genislik }, 240); liste.Bitir(); return; } durum.Text = "Yükleniyor…"; Task.Run(Yukle); };
         }
 
@@ -413,6 +418,7 @@ namespace Sem.Yonetici
             bool ag = sekme.Secili == 1;
             rapor.Visible = !ag; hepsiTanidik.Visible = ag && cihazlar != null && cihazlar.Any(x => x.Length >= 7 && x[6] == "y");
             if (karne == null) return;
+            durum.ForeColor = Renk.Yazi3;
             liste.Temizle();
             if (ag) CihazlariCiz(); else KarneyiCiz();
             liste.Bitir();
@@ -424,7 +430,19 @@ namespace Sem.Yonetici
             var simdi = karne.FirstOrDefault(x => x[0] == "S");
             DateTime ks;
             if (simdi != null && Izleme.Zaman(simdi[1], out ks)) liste.Metin("İnternet şu an kesik (" + ks.ToString("HH:mm") + "'den beri)", Renk.HataKoyu, 11f, true, 26);
-            else liste.Metin("İnternet şu an bağlı", Renk.YesilKoyu, 11f, true, 26);
+            else
+            {
+                // Ölçüm yoksa "bağlı" denmez: Müdür bilgisayarı son ölçüm zamanını DURUM'da bildirir
+                var sd = yonetici.SonDurum;
+                DateTime so;
+                if (sd != null && sd.Alan.ContainsKey("internet_olcum"))
+                {
+                    if (Izleme.Zaman(sd["internet_olcum"], out so) && (DateTime.Now - so).TotalMinutes < 10)
+                        liste.Metin("İnternet bağlı · son ölçüm " + so.ToString("HH:mm"), Renk.YesilKoyu, 11f, true, 26);
+                    else liste.Metin(sd["internet_olcum"] == "" ? "İnternet henüz ölçülmedi (Sem açıldıktan 1 dakika sonra ölçülür)" : "İnternet ölçümü güncel değil (son: " + sd["internet_olcum"] + ")", Renk.Yazi2, 11f, true, 26);
+                }
+                else liste.Metin("İnternet durumu bilinmiyor (Müdür bilgisayarındaki Sem güncellenmeli)", Renk.Yazi2, 11f, true, 26);
+            }
             var ay = DateTime.Today.ToString("yyyy-MM");
             var gun = karne.Where(x => x[0] == "G" && x.Length >= 4 && x[1].StartsWith(ay)).ToList();
             long olcum = gun.Sum(x => long.Parse(x[2])), ok = gun.Sum(x => long.Parse(x[3]));
@@ -479,8 +497,15 @@ namespace Sem.Yonetici
         {
             Task.Run(() =>
             {
-                try { Baglanti.Gonder(yonetici.Ip, new Mesaj("RADAR_DEGISTIR") { ["islem"] = islem, ["mac"] = mac, ["ad"] = ad }, 10000); } catch { }
+                string hata = null;
+                try
+                {
+                    var c = Baglanti.Gonder(yonetici.Ip, new Mesaj("RADAR_DEGISTIR") { ["islem"] = islem, ["mac"] = mac, ["ad"] = ad }, 10000);
+                    if (!c.Tamam) hata = c["aciklama"].StartsWith("Bilinmeyen") ? "Müdür bilgisayarındaki Sem güncellenmeli" : c["aciklama"];
+                }
+                catch (Exception e) { hata = e.Message; }
                 Yukle();
+                if (hata != null) Ui(() => { durum.ForeColor = Renk.HataKoyu; durum.Text = "Kaydedilemedi: " + hata; });
             });
         }
 

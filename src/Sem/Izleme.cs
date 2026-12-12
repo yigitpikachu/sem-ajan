@@ -1,4 +1,4 @@
-// Baskı defteri, yazıcı sayacı/toner, internet karnesi, ağ radarı ve sorun bildirimleri (ajan tarafı).
+﻿// Baskı defteri, yazıcı sayacı/toner, internet karnesi, ağ radarı ve sorun bildirimleri (ajan tarafı).
 // Ağır işler yalnızca yönetici bilgisayarında ve seyrek çalışır: dakikada bir ping, 5 dakikada bir ağ taraması,
 // 3 saatte bir yazıcı sayacı, günde bir hız testi.
 using System;
@@ -288,6 +288,7 @@ namespace Sem.Ajan
         static int ardisik, calisiyor, testDeneme; static bool yuklendi, gatewayVar = true;
         static string testGunu = "", denemeGunu = "";
         public static bool Acik = true;
+        public static DateTime SonOlcum = DateTime.MinValue; // son ping ölçümü (henüz ölçülmediyse MinValue)
         public static DateTime KesikSince = DateTime.MinValue;
 
         static void Yukle()
@@ -333,6 +334,7 @@ namespace Sem.Ajan
                     // Bilgisayar uyuduysa ya da kapandıysa aradaki süre kesinti sayılmaz
                     if (onceki != DateTime.MinValue && (DateTime.Now - onceki).TotalMinutes > 3) { ardisik = 0; kesintiBas = DateTime.MinValue; }
                     bool ok = Ping("1.1.1.1", 2000) || Ping("8.8.8.8", 2000) || Ping("208.67.222.222", 2000);
+                    SonOlcum = DateTime.Now;
                     var gun = DateTime.Today.ToString("yyyy-MM-dd");
                     lock (k)
                     {

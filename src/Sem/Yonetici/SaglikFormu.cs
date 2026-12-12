@@ -385,7 +385,7 @@ namespace Sem.Yonetici
             sk.Alt = Yazi.Etiket("", 9.25f, false, Renk.Yazi2, false); sk.Alt.SetBounds(Tema.S(44), Tema.S(36), sk.Rozet.Left - Tema.S(52), Tema.S(20)); sk.Alt.AutoEllipsis = true; sk.Alt.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             Action ac = () =>
             {
-                if (!p.Acik) return;
+                if (!p.Acik) { durum.Text = p.Baslik + " kapalı; teşhis için açık olmalı."; return; }
                 using (var f = new TeshisForm(p, pcler, kaydet)) f.ShowDialog(Sahip);
                 Task.Run(() => { SaglikTarama.Tara(p); Ui(() => { Guncelle(p); degisti?.Invoke(); }); });
             };

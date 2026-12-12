@@ -948,7 +948,7 @@ namespace Sem.Yonetici
                 if (ayarlar.Onizleme) m.Ekle("Ekranı göster", Ik.Kamera, () => Guvenli(() => EkranGoster(secili[0])))
                                        .Ekle("Uzaktan kontrol", Ik.Pencere, () => Guvenli(() => UzakKontrol(secili[0])));
                 m.Ekle("Bilgiler", Ik.Bilgi, () => Guvenli(() => Bilgiler(secili[0])));
-                m.Ekle("Teşhis ve hızlandır", Ik.Kalp, () => Guvenli(() => { List<Pc> h; lock (pcKilit) h = pcler.ToList(); using (var f = new TeshisForm(secili[0], h, (s, t) => Kaydet(s, t))) f.ShowDialog(this); }));
+                m.Ekle("Teşhis ve hızlandır", Ik.Kalp, () => Guvenli(() => { if (!secili[0].Acik) { MK.Bilgi(this, "Bilgisayar kapalı", secili[0].Baslik + " kapalı. Teşhis için bilgisayar açık olmalı; \"Uyandır\" ile açmayı deneyebilirsiniz.", true); return; } List<Pc> h; lock (pcKilit) h = pcler.ToList(); using (var f = new TeshisForm(secili[0], h, (s, t) => Kaydet(s, t))) f.ShowDialog(this); }));
                 m.Ekle("Adı ve grubu düzenle", Ik.Duzenle, () => Guvenli(() => Duzenle(secili[0]))).Ayrac();
             }
             else if (secili.Count > 1) m.Ekle("Grubunu değiştir", Ik.Etiket, () => Guvenli(GrupDegistir)).Ayrac();
@@ -1410,6 +1410,7 @@ namespace Sem.Yonetici
                 if (yapilan > 0) parca.Add(yapilan + " bilgisayarda yapıldı");
                 if (bekleyen > 0) parca.Add(bekleyen + " bilgisayarda oturum açılınca");
                 if (hatalar.Count > 0) parca.Add(hatalar.Count + " hata (" + string.Join(", ", hatalar) + ")");
+                if (parca.Count == 0) parca.Add("gönderilecek bilgisayar kalmadı");
                 Tost(islem + ": " + string.Join(", ", parca) + atlaNot + (hatalar.Count > 0 ? ". Ayrıntı için tıklayın." : ""));
                 if (atlanan.Count > 0) Kaydet(islem + ": " + atlanan.Count + " kapalı bilgisayar atlandı (" + string.Join(", ", atlanan.Select(p => p.Baslik)) + ")", 0);
                 IsGrubuHazir(grup, basladi);

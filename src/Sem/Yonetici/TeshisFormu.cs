@@ -659,6 +659,7 @@ namespace Sem.Yonetici
             try
             {
                 Mesaj m;
+                if (!pc.Acik) { Ui(() => ozet.Text = pc.Baslik + " kapalı. Teşhis için bilgisayar açık olmalı."); return; }
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 // Ajan yavaş bilgileri önbellekten verir; servis yeni başladıysa ilk toplama 40 sn'yi bulabilir
                 try { m = Baglanti.Gonder(pc.Ip, new Mesaj("PERF_VERI"), 60000); }
@@ -667,21 +668,32 @@ namespace Sem.Yonetici
                 if (!m.Tamam) { Ui(() => ozet.Text = SaglikTarama.HataMetni(m["aciklama"]) == "Sem güncellenmeli" ? "Bu bilgisayardaki Sem güncellenmeli." : m["aciklama"]); return; }
                 SaglikTarama.SaatIsle(pc, m, sw.ElapsedMilliseconds);
                 var l = PerfOlcum.Coz(m.Veri);
+                var bulgular = Teshis.Incele(m, l, sonIkiz, ikizM, ikizL);
+                SaglikTarama.Isaretle(pc, bulgular);
+                List<IslemKaydi> il = null;
+                try { var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEMLER"), 15000); if (r.Tamam) il = IslemKaydi.Coz(r.Veri); } catch { }
+                // Önce bu bilgisayarın bilgileri çizilir; karşılaştırma arkadan gelir (diğer bilgisayarları beklemeden)
+                Ui(() => { if (il != null) islemler = il; Ciz(m, l, bulgular, sonIkiz); });
                 // Aynı işlemcili başka bir açık bilgisayarla karşılaştır (pencere başına bir kez)
                 if (!ikizBakildi)
                 {
                     ikizBakildi = true;
                     var adaylar = digerleri.Where(p => p.Acik && p.Ad != pc.Ad).ToList();
+                    if (adaylar.Count == 0) return;
+                    Ui(() => durum.Text = "Aynı işlemcili bilgisayarlarla karşılaştırılıyor (" + adaylar.Count + " bilgisayar)…");
                     var sonuclar = new System.Collections.Concurrent.ConcurrentBag<(Pc p, Mesaj m)>();
                     Parallel.ForEach(adaylar, new ParallelOptions { MaxDegreeOfParallelism = 4 }, p => { try { var c = Baglanti.Gonder(p.Ip, new Mesaj("PERF_VERI") { ["hafif"] = "1" }, 30000); if (c.Tamam && c["islemci"] == m["islemci"] && m["islemci"] != "") sonuclar.Add((p, c)); } catch { } });
                     var en = sonuclar.Select(x => (x.p, x.m, l: PerfOlcum.Coz(x.m.Veri))).OrderByDescending(x => x.l.Count).FirstOrDefault();
-                    if (en.p != null) { sonIkiz = en.p.Baslik; ikizM = en.m; ikizL = en.l; }
+                    if (en.p != null)
+                    {
+                        sonIkiz = en.p.Baslik; ikizM = en.m; ikizL = en.l;
+                        var b2 = Teshis.Incele(m, l, sonIkiz, ikizM, ikizL);
+                        SaglikTarama.Isaretle(pc, b2);
+                        var ikiz = sonIkiz;
+                        Ui(() => Ciz(m, l, b2, ikiz));
+                    }
+                    else Ui(() => durum.Text = "Aynı işlemcili açık bilgisayar yok; karşılaştırma yapılmadı.");
                 }
-                var bulgular = Teshis.Incele(m, l, sonIkiz, ikizM, ikizL);
-                SaglikTarama.Isaretle(pc, bulgular);
-                List<IslemKaydi> il = null;
-                try { var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEMLER"), 15000); if (r.Tamam) il = IslemKaydi.Coz(r.Veri); } catch { }
-                Ui(() => { if (il != null) islemler = il; Ciz(m, l, bulgular, sonIkiz); });
             }
             finally { yukleniyor = 0; }
         }
