@@ -198,7 +198,7 @@ namespace Sem.Rapor
         /// <summary>Alan etiketinde kesilir (ad soyadın arkasından gelen "BABA ADI", "DOĞUM TARİHİ" gibi).</summary>
         static readonly HashSet<string> Durak = new HashSet<string>
         {
-            "BABA", "BABASI", "BABASININ", "ANNE", "ANNESI", "ANNESININ", "VELI", "VELISI", "VASI", "DOGUM", "DOG", "TARIHI", "TARIH", "YERI", "ADRES", "ADRESI", "TC", "KIMLIK", "NUMARASI", "NO",
+            "BABA", "BABASI", "BABASININ", "ANNE", "ANNESI", "ANNESININ", "VELISI", "VASI", "DOGUM", "DOG", "TARIHI", "TARIH", "YERI", "ADRES", "ADRESI", "TC", "KIMLIK", "NUMARASI", "NO",
             "CINSIYET", "CINSIYETI", "SINIFI", "SINIF", "YAS", "YASI", "TEL", "TELEFON", "BASVURU", "KAN", "GRUBU", "UYRUGU", "ERKEK", "KIZ", "KADIN", "PROTOKOL", "DOSYA", "ADI", "SOYADI", "AD", "SOYAD",
         };
         /// <summary>Bunlardan biri geçiyorsa okunan şey ad değil kurum adıdır (hasta/öğrenci adı yerine "… HASTANESİ").</summary>
