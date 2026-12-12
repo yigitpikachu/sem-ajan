@@ -138,6 +138,10 @@ namespace Sem.Ajan
                 var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => PaylasAc());
                 var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => KlasorAc(kokKlasor));
                 var ayirac = m.Ayrac();
+                // Raporlar erişimi verilen bilgisayarlarda masaüstü kısayolunun yanında burada da (kısayol silinse de bulunur)
+                var raporlar = m.Ekle("Raporlar", Ik.Belge, (s, e) => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } });
+                raporlar.Visible = RaporErisimiVar();
+                m.Opening += (s, e) => raporlar.Visible = RaporErisimiVar();
                 m.Ekle("Sorun bildir…", Ik.Uyari, (s, e) => SorunAc());
                 paylasimOgeleri = new ToolStripItem[] { gonder, klasor, ayirac };
                 tepsi.ContextMenuStrip = m;
@@ -145,6 +149,11 @@ namespace Sem.Ajan
             }
             foreach (var o in paylasimOgeleri) o.Visible = acik;
             tepsi.Text = acik ? "Sem Paylaş: dosya gönder" : "Sem: sorun bildir";
+        }
+
+        static bool RaporErisimiVar()
+        {
+            try { var f = Rapor.RaporArsivi.KisayolDosya; return File.Exists(f) && File.ReadAllText(f).Trim() != ""; } catch { return false; }
         }
 
         /// <summary>Ekran görüntüsü pencere açılmadan önce alınır (pencerenin kendisi görünmesin).</summary>

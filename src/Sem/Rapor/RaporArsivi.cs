@@ -511,21 +511,21 @@ namespace Sem.Rapor
             // Rapor olmayan dosyalar (etkinlik fotoğrafı, duyuru PDF'i, RAM formları) atlananlar listesine yazılır, tepki konmaz
             if (!zorlaKontrol && !b.RaporaBenziyor && ocrHata == "" && sorun == "")
             {
-                AtlananEkle(p, "rapor değil" + (b.RedNedeni != "" ? ": " + b.RedNedeni : ""), hash);
+                AtlananEkle(p, "rapor değil" + (b.RedNedeni != "" ? ": " + b.RedNedeni : ""), hash, null, metin);
                 atlanan++;
                 return;
             }
             // Taranmış PDF'in resmi okunamadı (JBIG2 vb.): sessizce geçilmez, okunamayanlara yazılır
             if (!zorlaKontrol && !b.RaporaBenziyor && (sorun != "" || ocrHata != "") && (ilk.Pdf || raporIzi))
             {
-                AtlananEkle(p, "okunamadı: " + (sorun != "" ? sorun : ocrHata), hash, pdf);
+                AtlananEkle(p, "okunamadı: " + (sorun != "" ? sorun : ocrHata), hash, pdf, metin);
                 Olay("Okunamayan dosya: " + (ilk.DosyaAdi != "" ? ilk.DosyaAdi : "fotoğraf") + " (" + (sorun != "" ? sorun : ocrHata) + ") · Atlananlar listesinden kontrole alınabilir", 2);
                 if (ilk.Pdf) { if (canli) await tg.Tepki(ilk.Id, "👀"); else await EskiyeTepki(ilk.Id, "👀"); }
                 return;
             }
             if (!zorlaKontrol && !b.RaporaBenziyor)
             {
-                AtlananEkle(p, "rapor değil", hash);
+                AtlananEkle(p, "rapor değil", hash, null, metin);
                 atlanan++;
                 return;
             }
@@ -592,7 +592,7 @@ namespace Sem.Rapor
         }
 
         /// <summary>Atlananlar listesine yazar (rapor değil / okunamadı / büyük dosya). Dosya verilirse 30 gün saklanır (kontrole alınabilsin).</summary>
-        static void AtlananEkle(List<TgOge> p, string neden, string hash, byte[] dosya = null)
+        static void AtlananEkle(List<TgOge> p, string neden, string hash, byte[] dosya = null, string metin = null)
         {
             var ilk = p[0];
             var k = new RaporKayit
@@ -601,10 +601,19 @@ namespace Sem.Rapor
                 Eklendi = Simdi(), Silindi = DateTime.Today.ToString("yyyy-MM-dd"), Gonderen = ilk.Gonderen ?? "", DosyaAdi = ilk.DosyaAdi ?? "",
                 MesajTarihi = ilk.Tarih == default(DateTime) ? "" : ilk.Tarih.ToString("yyyy-MM-dd HH:mm"), Foto = !ilk.Pdf,
             };
+            k.Metin = MetinOzeti(metin);
             if (dosya != null)
                 try { Directory.CreateDirectory(AtlananKlasor); File.WriteAllBytes(Path.Combine(AtlananKlasor, k.Id + ".pdf"), dosya); k.Dosya = k.Id + ".pdf"; } catch { }
             lock (kilit) dizin.Add(k);
             DizinKaydet();
+        }
+
+        /// <summary>Atlanan dosyanın ilk satırları (açmadan ne olduğu anlaşılsın): boşluklar sadeleşir, en çok 220 karakter.</summary>
+        static string MetinOzeti(string metin)
+        {
+            if (string.IsNullOrWhiteSpace(metin)) return "";
+            var t = System.Text.RegularExpressions.Regex.Replace(metin, @"\s+", " ").Trim();
+            return t.Length > 220 ? t.Substring(0, 220).TrimEnd() + "…" : t;
         }
 
         /// <summary>Eski (geçmişten alınan) rapora yalnız tepki: yanıt yazılmaz. Telegram'ın sınırına takılmamak için aralıklı.</summary>
@@ -1067,13 +1076,13 @@ namespace Sem.Rapor
                 {
                     ["id"] = k.Id, ["durum"] = k.Durum, ["tur"] = k.Tur, ["alt"] = k.AltTur, ["ad"] = k.Ad, ["tc"] = k.Tc, ["no"] = k.No,
                     ["tarih"] = k.Tarih, ["bitis"] = k.Bitis, ["surekli"] = k.Surekli, ["dosya"] = k.Dosya, ["eklendi"] = k.Eklendi,
-                    ["gonderen"] = k.Gonderen, ["neden"] = k.Neden, ["metin"] = k.Durum == "kontrol" ? k.Metin : "",
+                    ["gonderen"] = k.Gonderen, ["neden"] = k.Neden, ["metin"] = k.Durum == "kontrol" || k.Atlanan ? k.Metin : "",
                     ["isaret"] = gorme ? "" : k.Isaret, ["egitim"] = k.Tc != "" && egitim.TryGetValue(k.Tc, out var e) ? e : (k.Tc != "" && liste.Count > 0 ? "Yeni öğrenci" : ""),
                 }).ToList(),
                 ["atlananlar"] = atl.Select(k => new Dictionary<string, object>
                 {
                     ["id"] = k.Id, ["neden"] = k.Neden, ["gonderen"] = k.Gonderen, ["dosya"] = k.DosyaAdi, ["tarih"] = k.MesajTarihi != "" ? k.MesajTarihi : k.Eklendi,
-                    ["yoksay"] = k.YokSay, ["foto"] = k.Foto, ["var"] = k.Dosya != "" && File.Exists(Path.Combine(AtlananKlasor, k.Dosya)),
+                    ["yoksay"] = k.YokSay, ["foto"] = k.Foto, ["metin"] = gorme ? "" : (k.Metin ?? ""), ["var"] = k.Dosya != "" && File.Exists(Path.Combine(AtlananKlasor, k.Dosya)),
                 }).ToList(),
                 ["ogrenciler"] = yetki != "tam" ? new List<Dictionary<string, object>>() : liste.Select(o => new Dictionary<string, object> { ["tc"] = o.Tc, ["ad"] = o.TamAd, ["no"] = o.No, ["egitim"] = o.Egitim }).ToList(),
                 ["olaylar"] = ol,

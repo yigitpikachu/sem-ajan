@@ -32,9 +32,15 @@ namespace Sem.Yonetici
             Encoding.UTF8.GetString(veri ?? new byte[0]).Split('\n').Where(x => x.Trim() != "").Select(x => x.Split('|')).ToList();
 
         /// <summary>Yazıcı ve internet işlerini yapan bilgisayar (Müdür): önce bu bilgisayar.</summary>
-        public static Pc YoneticiBul(IEnumerable<Pc> pcler) =>
-            pcler.Where(p => p.Acik && p.SonDurum != null && p.SonDurum["yonetici"] == "1")
-                 .OrderBy(p => p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? 0 : 1).FirstOrDefault();
+        /// Panel ilk taramayı bitirmeden (SonDurum yokken) ya da işaret okunamadığında panelin çalıştığı bilgisayar esas alınır:
+        /// panel Müdür bilgisayarında açık olduğuna göre o bilgisayar açıktır ("Müdür kapalı" denmesin).
+        public static Pc YoneticiBul(IEnumerable<Pc> pcler)
+        {
+            var l = pcler.ToList();
+            bool Ben(Pc p) => p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) || p.Ip == "127.0.0.1";
+            return l.Where(p => p.Acik && p.SonDurum != null && p.SonDurum["yonetici"] == "1").OrderBy(p => Ben(p) ? 0 : 1).FirstOrDefault()
+                ?? l.Where(p => Ben(p) && (p.Acik || p.SonDurum == null)).Select(p => p.SonDurum == null ? new Pc { Ad = p.Ad, Ip = "127.0.0.1", Acik = true } : p).FirstOrDefault();
+        }
 
         // ------------------------------------------------------------ Sorun bildirimleri (panelde saklanır)
         public static string SorunKlasor => Path.Combine(Depo.Klasor, "sorun");

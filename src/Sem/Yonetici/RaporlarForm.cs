@@ -37,7 +37,7 @@ namespace Sem.Yonetici
     }
 
     /// <summary>Atlanan dosya (rapor değil / okunamadı / çok büyük).</summary>
-    class RAtlanan { public string Id, Neden, Gonderen, Dosya, Tarih; public bool YokSay, Foto, Var; }
+    class RAtlanan { public string Id, Neden, Gonderen, Dosya, Tarih, Metin = ""; public bool YokSay, Foto, Var; }
 
     class RDurum
     {
@@ -138,7 +138,7 @@ namespace Sem.Yonetici
             };
             IEnumerable<Dictionary<string, object>> L(string a) => j.TryGetValue(a, out var v) && v is System.Collections.IEnumerable e2 ? e2.OfType<Dictionary<string, object>>() : Enumerable.Empty<Dictionary<string, object>>();
             foreach (var o in L("atlananlar"))
-                r.Atlananlar.Add(new RAtlanan { Id = S(o, "id"), Neden = S(o, "neden"), Gonderen = S(o, "gonderen"), Dosya = S(o, "dosya"), Tarih = S(o, "tarih"), YokSay = B(o, "yoksay"), Foto = B(o, "foto"), Var = B(o, "var") });
+                r.Atlananlar.Add(new RAtlanan { Id = S(o, "id"), Neden = S(o, "neden"), Gonderen = S(o, "gonderen"), Dosya = S(o, "dosya"), Tarih = S(o, "tarih"), YokSay = B(o, "yoksay"), Foto = B(o, "foto"), Var = B(o, "var"), Metin = S(o, "metin") });
             foreach (var o in L("ogrenciler")) r.Ogrenciler.Add((S(o, "tc"), S(o, "ad"), S(o, "no"), S(o, "egitim")));
             if (j.TryGetValue("denetimSorun", out var ds) && ds is System.Collections.IEnumerable dse)
                 foreach (var x in dse.OfType<string>()) { var p = x.Split(new[] { '|' }, 2); if (p.Length == 2) r.DenetimSorun.Add((p[0], p[1])); }
@@ -237,6 +237,9 @@ namespace Sem.Yonetici
     {
         public Color Nokta = Color.Empty;
         public string Ikon = "", Alt = "", Sag = "", Sag2 = "";
+        /// <summary>İsteğe bağlı 3. satır: dosyanın ilk satırları (atlananlarda açmadan ne olduğu görünsün). En çok 2 satır.</summary>
+        public string Ozet { get => ozet; set { ozet = value ?? ""; Height = Tema.S(ozet == "" ? (Alt == "" ? 40 : 52) : 106); Invalidate(); } }
+        string ozet = "";
         public Color SagRenk = Renk.Yazi3;
         public bool Secili;
         bool uzerinde;
@@ -287,7 +290,20 @@ namespace Sem.Yonetici
                 sagG += Tema.S(16);
             }
             float w = Width - x - Tema.S(14) - sagG;
-            if (Alt == "") Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, 0, w, Height));
+            if (ozet != "")
+            {
+                float yy = Tema.S(10);
+                Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, yy, w, Tema.S(20))); yy += Tema.S(20);
+                Tema.YaziCiz(g, Alt, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(x, yy, w, Tema.S(18))); yy += Tema.S(22);
+                // Önizleme: ince kenarlı kutu içinde, gri, 2 satır
+                var kut = new RectangleF(x, yy, w, Height - yy - Tema.S(8));
+                Tema.Doldur(g, kut, Tema.S(6), Secili ? Color.White : Renk.Alan);
+                var f = Tema.Yazi(Tema.Pt.Ikincil);
+                using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisWord })
+                using (var b = new SolidBrush(Renk.Yazi2))
+                    g.DrawString(ozet, f, b, RectangleF.Inflate(kut, -Tema.S(8), -Tema.S(4)), sf);
+            }
+            else if (Alt == "") Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, 0, w, Height));
             else
             {
                 float orta = Height / 2f;
@@ -1506,7 +1522,8 @@ namespace Sem.Yonetici
             {
                 var ad = a.Dosya != "" ? a.Dosya : a.Foto ? "Fotoğraf" : "Dosya";
                 var s = new RaporSatiri(ad + (a.YokSay ? "  · yok sayıldı" : ""), a.Neden + " · " + (a.Gonderen != "" ? a.Gonderen + " · " : "") + RaporIstemci.KisaZaman(a.Tarih), "")
-                { Ikon = a.Foto ? Ik.Resim : Ik.Belge, Width = w, Location = new Point(0, yy), Nokta = a.Neden.StartsWith("okunamadı") ? Renk.Turuncu : Color.Empty };
+                { Ikon = a.Foto ? Ik.Resim : Ik.Belge, Width = w, Location = new Point(0, yy), Nokta = a.Neden.StartsWith("okunamadı") ? Renk.Turuncu : Color.Empty,
+                  Ozet = a.Metin != "" ? "“" + a.Metin + "”" : a.Foto || a.Neden.StartsWith("okunamadı") ? "Metin okunamadı · içeriğe bakmak için tıklayıp Dosyayı aç" : "" };
                 s.Click += (o, e) => IslemMenu(a);
                 kutu.Controls.Add(s); yy += s.Height + Tema.S(4);
             }

@@ -534,6 +534,7 @@ namespace Sem.Ajan
                         if (!BizimSurecMi(p, out istemci))
                         {
                             Gunluk.Yaz("Ekran kanalı: tanınmayan süreç bağlandı, reddedildi (" + istemci + ")");
+                            EskiEkraniKapat(p, istemci);
                             Thread.Sleep(500);
                             continue;
                         }
@@ -596,6 +597,28 @@ namespace Sem.Ajan
         [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
         /// <summary>Kanala bağlanan sürecin yolu: hizmetle aynı Sem.exe mi.</summary>
+        /// <summary>
+        /// Güncellemede çalışan exe "Sem.exe.eski" adını alır; güncellemeden önce açılmış ekran süreci o adla bağlanmaya çalışır,
+        /// reddedilir ama "tek ekran" kilidini tuttuğu için yenisi de açılamaz ("Ekranda açık oturum yok", telefondan gelen dosya reddedilir).
+        /// Kurulum klasöründeki eski Sem sürecini kapatır; bekçi 30 sn içinde yenisini açar.
+        /// </summary>
+        void EskiEkraniKapat(PipeStream p, string yol)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(yol) || !Path.IsPathRooted(yol)) return;
+                var ad = Path.GetFileName(yol);
+                bool eski = string.Equals(Path.GetDirectoryName(Path.GetFullPath(yol)), Path.GetFullPath(AjanAyar.KurulumKlasoru).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+                            && ad.StartsWith("Sem.exe", StringComparison.OrdinalIgnoreCase) && ad.EndsWith(".eski", StringComparison.OrdinalIgnoreCase);
+                if (!eski) return;
+                uint pid; if (!GetNamedPipeClientProcessId(p.SafePipeHandle, out pid)) return;
+                using (var sur = Process.GetProcessById((int)pid)) { sur.Kill(); sur.WaitForExit(5000); }
+                sonEkranBaslatma = DateTime.MinValue;
+                Gunluk.Yaz("Ekran kanalı: güncellemeden kalan eski ekran süreci kapatıldı, yenisi açılıyor");
+            }
+            catch (Exception e) { Gunluk.Yaz("Eski ekran süreci kapatılamadı: " + e.Message); }
+        }
+
         internal static bool BizimSurecMi(PipeStream p, out string yol)
         {
             yol = "?";

@@ -115,7 +115,10 @@ namespace Sem.Arayuz
             l.Add(("47-raporlar-atlananlar", () =>
             {
                 var d = SahteRaporDurumu();
-                d.Atlananlar.Add(new RAtlanan { Id = "a1", Neden = "Rapor değil", Gonderen = "Ela", Dosya = "toplanti-tutanagi.pdf", Tarih = Zaman(-1, 15), Var = true });
+                d.Atlananlar.Add(new RAtlanan { Id = "a1", Neden = "Rapor değil", Gonderen = "Ela", Dosya = "toplanti-tutanagi.pdf", Tarih = Zaman(-1, 15), Var = true,
+                    Metin = "ÖZEL EĞİTİM UYGULAMA MERKEZİ ZÜMRE ÖĞRETMENLER TOPLANTI TUTANAĞI Toplantı tarihi: 10.12.2026 Gündem: 1. Açılış ve yoklama 2. Bireyselleştirilmiş eğitim programlarının değerlendirilmesi 3. Dilek ve temenniler" });
+                d.Atlananlar.Add(new RAtlanan { Id = "a4", Neden = "Rapor değil: RAM formu (rapor değil)", Gonderen = "Ela", Dosya = "ram-istek.pdf", Tarih = Zaman(-1, 11), Var = true,
+                    Metin = "T.C. MİLLİ EĞİTİM BAKANLIĞI REHBERLİK VE ARAŞTIRMA MERKEZİ EĞİTSEL DEĞERLENDİRME İSTEK FORMU Öğrencinin Adı Soyadı: Yusuf Çelik Okulu: …" });
                 d.Atlananlar.Add(new RAtlanan { Id = "a2", Neden = "Okunamadı", Gonderen = "Sümeyye", Dosya = "IMG_2041.jpg", Tarih = Zaman(-2, 9), Foto = true, Var = true });
                 d.Atlananlar.Add(new RAtlanan { Id = "a3", Neden = "Çok büyük (42 MB)", Gonderen = "Mücahit", Dosya = "tarama.pdf", Tarih = Zaman(-6, 11), Var = true });
                 return Pencere(new RaporAtlananForm(null, d, (a, b) => { }));
