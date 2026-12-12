@@ -300,6 +300,7 @@ namespace Sem.Yonetici
         public string Id = Guid.NewGuid().ToString("N").Substring(0, 12), Baslik = "", Metin = "";
         public DateTime Zaman = DateTime.Now;
         public List<string> Ulasan = new List<string>();
+        public List<string> Hedef = new List<string>(); // gönderilmek istenen bütün bilgisayarlar (o an kapalı olanlar dahil)
         public Dictionary<string, DateTime> Okuyan = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
     }
 
@@ -326,6 +327,7 @@ namespace Sem.Yonetici
                     k.Ulasan = p[4].Split(',').Where(x => x != "").ToList();
                     foreach (var o in p[5].Split(';').Select(x => x.Split('=')).Where(x => x.Length == 2))
                         if (DateTime.TryParse(o[1], out z)) k.Okuyan[o[0]] = z;
+                    if (p.Length >= 7) k.Hedef = p[6].Split(',').Where(x => x != "").ToList();
                     liste.Add(k);
                 }
             }
@@ -338,7 +340,7 @@ namespace Sem.Yonetici
             {
                 Depo.GuvenliYaz(Dosya, liste.Select(k => string.Join("\t", new[] {
                     k.Id, k.Zaman.ToString("s"), k.Baslik, k.Metin, string.Join(",", k.Ulasan),
-                    string.Join(";", k.Okuyan.Select(o => o.Key + "=" + o.Value.ToString("s"))) }.Select(Uri.EscapeDataString))));
+                    string.Join(";", k.Okuyan.Select(o => o.Key + "=" + o.Value.ToString("s"))), string.Join(",", k.Hedef) }.Select(Uri.EscapeDataString))));
             }
             catch { }
         }

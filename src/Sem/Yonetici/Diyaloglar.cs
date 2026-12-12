@@ -1128,7 +1128,8 @@ namespace Sem.Yonetici
             int y = Tema.S(24) + mh + Tema.S(16);
             var ust = Yazi.UstBaslik("Okuma durumu", Renk.Yazi3); ust.Location = new Point(0, y); Icerik.Controls.Add(ust);
             y += Tema.S(24);
-            var satirlar = k.Ulasan.OrderBy(a => k.Okuyan.ContainsKey(a) ? 0 : 1).ThenBy(gorunenAd).ToList();
+            // Ulaşmayanlar (gönderirken kapalıydı) da listelenir, "tekrar gönder" onlara da gider
+            var satirlar = k.Ulasan.Union(k.Hedef, StringComparer.OrdinalIgnoreCase).OrderBy(a => k.Okuyan.ContainsKey(a) ? 0 : k.Ulasan.Contains(a) ? 1 : 2).ThenBy(gorunenAd).ToList();
             var kart = new KartPanel { Location = new Point(0, y), Size = new Size(g, Math.Max(1, satirlar.Count) * Tema.S(40) + Tema.S(12)), BackColor = Renk.Zemin, Golge = false };
             int sy = Tema.S(6);
             if (satirlar.Count == 0)
@@ -1137,7 +1138,7 @@ namespace Sem.Yonetici
             }
             foreach (var a in satirlar)
             {
-                DateTime z; bool okudu = k.Okuyan.TryGetValue(a, out z);
+                DateTime z; bool okudu = k.Okuyan.TryGetValue(a, out z); bool ulasti = k.Ulasan.Contains(a);
                 var satir = new Panel { Location = new Point(Tema.S(8), sy), Size = new Size(g - Tema.S(16), Tema.S(40)), BackColor = Renk.Yuzey };
                 string ad = gorunenAd(a);
                 satir.Paint += (s, e) =>
@@ -1145,7 +1146,7 @@ namespace Sem.Yonetici
                     var gg = e.Graphics; Tema.Kaliteli(gg);
                     Tema.IkonCiz(gg, okudu ? Ik.TikDaire : Ik.Saat, 11f, okudu ? Renk.Yesil : Renk.Yazi3, new RectangleF(0, 0, Tema.S(32), satir.Height));
                     Tema.YaziCiz(gg, ad, Tema.Yazi(10f), Renk.Yazi, new RectangleF(Tema.S(36), 0, satir.Width - Tema.S(200), satir.Height));
-                    Tema.YaziCiz(gg, okudu ? "Okudu  ·  " + (z.Date == k.Zaman.Date ? z.ToString("HH:mm") : z.ToString("dd.MM HH:mm")) : "Henüz okumadı", Tema.Yazi(9f), okudu ? Renk.YesilKoyu : Renk.Yazi3,
+                    Tema.YaziCiz(gg, okudu ? "Okudu  ·  " + (z.Date == k.Zaman.Date ? z.ToString("HH:mm") : z.ToString("dd.MM HH:mm")) : ulasti ? "Henüz okumadı" : "Ulaşmadı (kapalıydı)", Tema.Yazi(9f), okudu ? Renk.YesilKoyu : Renk.Yazi3,
                         new RectangleF(satir.Width - Tema.S(170), 0, Tema.S(160), satir.Height), StringAlignment.Far);
                 };
                 kart.Controls.Add(satir); sy += Tema.S(40);
@@ -1153,7 +1154,7 @@ namespace Sem.Yonetici
             Icerik.Controls.Add(kart);
             y += kart.Height + Tema.S(20);
 
-            bool okumayanVar = k.Ulasan.Any(a => !k.Okuyan.ContainsKey(a));
+            bool okumayanVar = satirlar.Any(a => !k.Okuyan.ContainsKey(a));
             var kapat = new Buton("Kapat", "", ButonTuru.Birincil) { Width = Tema.S(110) };
             kapat.Location = new Point(g - kapat.Width, y);
             kapat.Click += (s, e) => Close();
@@ -1208,12 +1209,14 @@ namespace Sem.Yonetici
                 Controls.Add(b); y0 += Tema.S(46); return b;
             };
             var d1 = dugme("Duyuru gönder", Ik.Megafon, ButonTuru.Ikincil);
-            var d2 = dugme("Bugün kapanmasın", Ik.Duraklat, ButonTuru.Ikincil);
+            // Bütün açık bilgisayarları etkiler: basılı tutarak onaylanır, kaç bilgisayar olduğu yazar (sonra "Geri al" bildirimi çıkar)
+            var d2 = dugme("Bugün kapanmasın · " + acik + " PC (basılı tutun)", Ik.Duraklat, ButonTuru.Ikincil);
+            d2.BasiliTut = true; d2.Enabled = acik > 0;
             var d3 = dugme("Hepsini kilitle  (basılı tutun)", Ik.Kilit, ButonTuru.Ikincil);
             d3.BasiliTut = true; d3.ForeColorOzel = Renk.Hata;
             var d4 = dugme("Paneli aç", Ik.Ac, ButonTuru.Birincil);
             d1.Click += (s, e) => { Close(); duyuru(); };
-            d2.Click += (s, e) => { Close(); bugunKapanmasin(); };
+            d2.Onaylandi += (s, e) => { Close(); bugunKapanmasin(); };
             d3.Onaylandi += (s, e) => { Close(); kilitle(); };
             d4.Click += (s, e) => { Close(); paneliAc(); };
             ClientSize = new Size(ClientSize.Width, y0 + Tema.S(10));

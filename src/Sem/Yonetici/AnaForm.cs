@@ -15,7 +15,7 @@ using MK = Sem.Arayuz.MesajKutusu;
 
 namespace Sem.Yonetici
 {
-    public class AnaForm : Form
+    public partial class AnaForm : Form
     {
         readonly List<Pc> pcler = Depo.ListeOku();
         readonly object pcKilit = new object();
@@ -433,7 +433,15 @@ namespace Sem.Yonetici
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; KoseleriAyarla(); }
         bool boyutlaniyor;
         IEnumerable<Control> BoyutPanelleri() => new Control[] { yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, izgara }.Where(c => c != null);
-        protected override void OnResize(EventArgs e) { base.OnResize(e); KoseleriAyarla(); }
+        bool Gorunur => Visible && WindowState != FormWindowState.Minimized;
+        FormWindowState oncekiDurum = FormWindowState.Normal;
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e); KoseleriAyarla();
+            // Simge durumundan dönünce gizliyken atlanan çizim yapılır
+            if (oncekiDurum == FormWindowState.Minimized && WindowState != FormWindowState.Minimized && basladi) { ListeyiCiz(); if (sayfaDuyuru.Visible) DuyurulariCiz(); }
+            oncekiDurum = WindowState;
+        }
         protected override void OnLocationChanged(EventArgs e) { base.OnLocationChanged(e); if (IsHandleCreated) MaximizedBounds = Screen.FromControl(this).WorkingArea; }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -511,8 +519,8 @@ namespace Sem.Yonetici
             int acik = kopya.Count(p => p.Acik);
             var f = new TepsiPanel(acik, kopya.Count, ozKapanma.Deger,
                 () => Guvenli(() => { if (!Yetki()) return; var h = AcikHedefler(); if (h.Count == 0) Tost("Açık bilgisayar yok."); else DuyuruGonder(h); }),
-                () => Guvenli(() => { if (!Yetki()) return; BugunKapanmasin(AcikHedefler(true)); }),
-                () => Guvenli(() => { if (!Yetki()) return; var h = AcikHedefler(); if (h.Count == 0) Tost("Kilitlenecek açık bilgisayar yok."); else Uygula("Hepsini kilitle", h, p => new Mesaj("KILITLE")); }),
+                () => Guvenli(() => { if (!Yetki()) return; BugunKapanmasin(AcikHedefler(true), true); }),
+                () => Guvenli(() => { if (!Yetki()) return; var h = AcikHedefler(); if (h.Count == 0) Tost("Kilitlenecek açık bilgisayar yok."); else if (SurenIslem("Kilitle")) Uygula("Hepsini kilitle", h, p => new Mesaj("KILITLE"), bitti: () => SurenBitti("Kilitle")); }),
                 () => Guvenli(PaneliAc));
             f.Show();
         }
@@ -520,7 +528,8 @@ namespace Sem.Yonetici
         /// <summary>Açık olan bilgisayarlar; istenirse bu bilgisayar da dahil.</summary>
         List<Pc> AcikHedefler(bool buDahil = false)
         {
-            lock (pcKilit) return pcler.Where(p => p.Acik && (buDahil || !p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase))).ToList();
+            List<Pc> tum; lock (pcKilit) tum = pcler.Where(p => buDahil || !p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).ToList();
+            return HedefKaydet(tum.Where(p => p.Acik).ToList(), tum.Where(p => !p.Acik).ToList());
         }
 
         DateTime sonSurumDenetimi = DateTime.MinValue;
@@ -1059,11 +1068,16 @@ namespace Sem.Yonetici
                             p.SonDurum = d; p.Acik = true; p.Hata = ""; p.SonGorulme = DateTime.Now;
                             if (d["mac"] != "") p.Mac = d["mac"];
                             // Arka planda süren işlerin (yazıcı, program kurulumu) sonucu Etkinlik'e düşsün
+                            // Yeni sürümler işleri "isler" alanında kimlikle bildirir; "son" yalnız iş olmayan kayıtlar için (ör. yazıcı sabitleme)
+                            bool isListesi = d.Alan.ContainsKey("isler");
                             if (d["son"] != p.SonIslem)
                             {
-                                if (!ilk && d["son"] != "" && !d["son"].EndsWith("sürüyor")) Kaydet(p.Baslik + ": " + d["son"], d["son"].Contains("HATA") ? 2 : 1);
-                                p.SonIslem = d["son"];
+                                var son = d["son"];
+                                bool isKaydi = isListesi && d["isler"].Split('\n').Select(x => x.Split('\t')).Any(x => x.Length > 1 && x[1] != "" && son.Contains(" " + x[1] + ": "));
+                                if (!ilk && son != "" && !son.EndsWith("sürüyor") && !son.EndsWith("sırada") && !isKaydi) Kaydet(p.Baslik + ": " + son, son.Contains("HATA") ? 2 : 1);
+                                p.SonIslem = son;
                             }
+                            if (isListesi) IslerIsle(p, d["isler"]);
                             if (DuyuruGecmisi.OkunanlariIsle(p.Ad, d["okunan"])) duyuruDegisti = true;
                             // Verilen ad, grup ve simge bilgisayara da yazılsın (paylaşımda ve duvar kâğıdında görünür).
                             if (d.Alan.ContainsKey("gorunen") && (d["gorunen"] != p.GorunenAd || d["grup"] != p.Grup || d["simge"] != p.Simge || (d.Alan.ContainsKey("grup_ad") && d["grup_ad"] != Gruplar.Ad(p.Grup))))
@@ -1132,6 +1146,7 @@ namespace Sem.Yonetici
                         catch (Exception e) { PanelKaydi("durum işleme (" + p.Ad + "): " + e.GetType().Name + ": " + e.Message + " @ " + (e.StackTrace ?? "").Split('\n').FirstOrDefault()?.Trim()); }
                     });
                     lock (pcKilit) Depo.ListeYaz(pcler);
+                    GorulenKaydet(); TakipTemizle();
                     SabahPlaniTazele(kopya);
                 }
                 finally
@@ -1141,6 +1156,8 @@ namespace Sem.Yonetici
                     {
                         BeginInvoke((Action)(() =>
                         {
+                            // Pencere gizli ya da simge durumundayken kartlar çizilmez (açılınca PaneliAc/OnResize çizer)
+                            if (!Gorunur) return;
                             ListeyiCiz();
                             if (duyuruDegisti && sayfaDuyuru.Visible) DuyurulariCiz();
                             bool bekleyen; lock (pcKilit) bekleyen = pcler.Any(p => p.Acik && p.Onizleme == null && p.OnizlemeHata == "");
@@ -1316,6 +1333,8 @@ namespace Sem.Yonetici
         {
             if (InvokeRequired) { BeginInvoke((Action)(() => Kaydet(s, tur))); return; }
             kayit.Items.Insert(0, new KayitListesi.Oge { Zaman = DateTime.Now, Metin = s, Tur = tur });
+            // En çok 500 kayıt: eskiler sondan atılır (uzun açık kalan panelde liste şişmesin)
+            if (kayit.Items.Count > 500) { kayit.BeginUpdate(); while (kayit.Items.Count > 450) kayit.Items.RemoveAt(kayit.Items.Count - 1); kayit.EndUpdate(); }
             if (!sayfaKayit.Visible && tur == 2) { menuKayit.Rozet = "!"; menuKayit.Invalidate(); }
         }
 
@@ -1327,33 +1346,54 @@ namespace Sem.Yonetici
             if (sadeceAcik)
             {
                 var kapali = l.Where(p => !p.Acik).ToList();
-                if (kapali.Count > 0) Kaydet("Kapalı olduğu için atlandı: " + string.Join(", ", kapali.Select(p => p.Baslik)), 2);
                 l = l.Where(p => p.Acik).ToList();
                 if (l.Count == 0) { MK.Bilgi(this, "Bilgisayarlar kapalı", "Seçtiğiniz bilgisayarların hepsi kapalı.", true); return null; }
+                return HedefKaydet(l, kapali);
             }
-            return l;
+            return HedefKaydet(l, null);
         }
 
-        /// <summary>Komutu bilgisayarlara aynı anda gönderir; sonucu tost olarak ve Etkinlik sayfasında gösterir.</summary>
-        void Uygula(string islem, List<Pc> hedef, Func<Pc, Mesaj> uret, int zamanAsimiMs = 8000, Action<Pc> basarili = null)
+        /// <summary>Komutu bilgisayarlara aynı anda gönderir; sonucu tost olarak ve Etkinlik sayfasında gösterir.
+        /// Bilgisayar işi arka plana aldıysa ("is" kimliği) "başladı" denir, bitince ayrıca bildirilir.</summary>
+        void Uygula(string islem, List<Pc> hedef, Func<Pc, Mesaj> uret, int zamanAsimiMs = 8000, Action<Pc> basarili = null, int paralel = 16, Action bitti = null)
         {
             if (hedef == null || hedef.Count == 0) return;
+            var atlanan = Atlananlar(hedef); sonHedefListe = null;
+            var atlaNot = AtlananNotu(atlanan.Count);
             Kaydet(islem + "  →  " + string.Join(", ", hedef.Select(p => p.Baslik)));
-            Tost(islem + ": " + hedef.Count + " bilgisayara gönderiliyor…");
+            Tost(islem + ": " + hedef.Count + " bilgisayara gönderiliyor…" + atlaNot);
+            var grup = new IsGrubu { Islem = islem };
             Task.Run(() =>
             {
-                int ok = 0; var hatalar = new List<string>();
-                Parallel.ForEach(hedef, p =>
+                int ok = 0, basladi = 0, bekleyen = 0; var hatalar = new List<string>();
+                Parallel.ForEach(hedef, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, paralel) }, p =>
                 {
                     try
                     {
-                        var c = Baglanti.Gonder(p.Ip, uret(p), zamanAsimiMs);
-                        Kaydet(p.Baslik + ": " + c["aciklama"], c.Tamam ? 1 : 2);
-                        if (c.Tamam) { Interlocked.Increment(ref ok); basarili?.Invoke(p); } else lock (hatalar) hatalar.Add(p.Baslik);
+                        var c = uret(p) is Mesaj m ? Baglanti.Gonder(p.Ip, m, zamanAsimiMs) : null;
+                        if (c == null) return;
+                        Kaydet(p.Baslik + ": " + c["aciklama"], c.Tamam ? (c["is"] != "" ? 0 : 1) : 2);
+                        if (c.Tamam)
+                        {
+                            Interlocked.Increment(ref ok);
+                            if (c["is"] != "") { Interlocked.Increment(ref basladi); IsTakibeAl(grup, p, c["is"]); }
+                            else if (c["bekliyor"] == "1") Interlocked.Increment(ref bekleyen);
+                            basarili?.Invoke(p);
+                        }
+                        else lock (hatalar) hatalar.Add(p.Baslik);
                     }
                     catch (Exception e) { Kaydet(p.Baslik + ": " + e.Message, 2); lock (hatalar) hatalar.Add(p.Baslik); }
                 });
-                Tost(hatalar.Count == 0 ? $"{islem}: {ok} bilgisayarda tamamlandı" : $"{islem}: {ok} tamam, {hatalar.Count} hata ({string.Join(", ", hatalar)}). Ayrıntı için tıklayın.");
+                var parca = new List<string>();
+                int yapilan = ok - basladi - bekleyen;
+                if (basladi > 0) parca.Add("başladı (" + basladi + "), bitince bildirilecek");
+                if (yapilan > 0) parca.Add(yapilan + " bilgisayarda yapıldı");
+                if (bekleyen > 0) parca.Add(bekleyen + " bilgisayarda oturum açılınca");
+                if (hatalar.Count > 0) parca.Add(hatalar.Count + " hata (" + string.Join(", ", hatalar) + ")");
+                Tost(islem + ": " + string.Join(", ", parca) + atlaNot + (hatalar.Count > 0 ? ". Ayrıntı için tıklayın." : ""));
+                if (atlanan.Count > 0) Kaydet(islem + ": " + atlanan.Count + " kapalı bilgisayar atlandı (" + string.Join(", ", atlanan.Select(p => p.Baslik)) + ")", 0);
+                IsGrubuHazir(grup, basladi);
+                try { bitti?.Invoke(); } catch { }
                 Thread.Sleep(1500);
                 try { BeginInvoke((Action)Yenile); } catch { }
             });
@@ -1368,20 +1408,42 @@ namespace Sem.Yonetici
 
         void DuyuruGonder(List<Pc> h)
         {
+            if (surenIslemler.Contains("Duyuru")) { Tost("Önceki duyuru gönderiliyor, biraz bekleyin…"); return; }
+            var atlanan = Atlananlar(h);
             using (var f = new DuyuruYazForm(h.Count))
             {
                 if (!Visible) { f.StartPosition = FormStartPosition.CenterScreen; f.TopMost = true; f.ShowInTaskbar = true; }
                 if ((Visible ? f.ShowDialog(this) : f.ShowDialog()) != DialogResult.OK) return;
                 var k = new DuyuruKaydi { Baslik = f.Baslik, Metin = f.Metin };
+                k.Hedef = h.Concat(atlanan).Select(p => p.Ad).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (ayarlar.Duyurular) DuyuruGecmisi.Ekle(k);
+                HedefKaydet(h, atlanan);
                 DuyuruYolla(k, h);
             }
         }
 
         void DuyuruYolla(DuyuruKaydi k, List<Pc> h)
         {
+            if (h.Count == 0 || !SurenIslem("Duyuru")) return;
             Uygula("Duyuru", h, p => { var x = new Mesaj("DUYURU"); x["baslik"] = k.Baslik; x["metin"] = k.Metin; x["id"] = k.Id; return x; }, 8000,
-                p => { DuyuruGecmisi.Ulasti(k.Id, p.Ad); try { BeginInvoke((Action)(() => { if (sayfaDuyuru.Visible) DuyurulariCiz(); })); } catch { } });
+                p => { DuyuruGecmisi.Ulasti(k.Id, p.Ad); try { BeginInvoke((Action)(() => { if (sayfaDuyuru.Visible) DuyurulariCiz(); })); } catch { } },
+                bitti: () => SurenBitti("Duyuru"));
+        }
+
+        // ------------------------------------------------------------------ Süren işlem koruması
+        // Kilitle/Duyuru gibi işlemler cevap gelene kadar ikinci kez gönderilmez; varsa ilgili düğme soluk görünür.
+        readonly HashSet<string> surenIslemler = new HashSet<string>();
+
+        bool SurenIslem(string ad)
+        {
+            if (!surenIslemler.Add(ad)) { Tost(ad + " gönderiliyor, cevap bekleniyor…"); return false; }
+            foreach (var b in islemDugmeleri) if (Equals(b.Tag, ad)) b.Enabled = false;
+            return true;
+        }
+
+        void SurenBitti(string ad)
+        {
+            try { BeginInvoke((Action)(() => { surenIslemler.Remove(ad); foreach (var b in islemDugmeleri) if (Equals(b.Tag, ad)) b.Enabled = true; })); } catch { }
         }
 
         void DuyurulariCiz()
@@ -1401,30 +1463,109 @@ namespace Sem.Yonetici
             using (var f = new DuyuruDetayForm(k, GorunenAd))
             {
                 if (f.ShowDialog(this) != DialogResult.OK || !f.TekrarGonder) return;
-                List<Pc> h; lock (pcKilit) h = pcler.Where(p => p.Acik && k.Ulasan.Contains(p.Ad) && !k.Okuyan.ContainsKey(p.Ad)).ToList();
+                // Okumayanlar: ulaştığı hâlde okumayanlar ve gönderirken kapalı olup ulaşmayanlar
+                Func<Pc, bool> hedefte = p => (k.Ulasan.Contains(p.Ad) || k.Hedef.Contains(p.Ad, StringComparer.OrdinalIgnoreCase)) && !k.Okuyan.ContainsKey(p.Ad);
+                List<Pc> h, kapali; lock (pcKilit) { h = pcler.Where(p => p.Acik && hedefte(p)).ToList(); kapali = pcler.Where(p => !p.Acik && hedefte(p)).ToList(); }
                 if (h.Count == 0) { Tost("Okumayan bilgisayarların hepsi şu an kapalı."); return; }
+                HedefKaydet(h, kapali);
                 DuyuruYolla(k, h);
             }
         }
 
+        /// <summary>Dosya ve klasör gönderir. Dosyalar sırayla gider (bir anda tek dosya bellekte; Müdür bilgisayarı zayıf),
+        /// her dosya en çok 4 bilgisayara aynı anda; bilgisayarda yalnız son dosyada tek bildirim kartı çıkar.</summary>
         void DosyaGonder(string[] dosyalar)
         {
             var h = Hedefler(); if (h == null) return;
+            var atlanan = Atlananlar(h);
             if (dosyalar == null)
             {
-                using (var o = new OpenFileDialog { Multiselect = true, Title = "Gönderilecek dosyaları seçin" })
-                    if (o.ShowDialog(this) != DialogResult.OK) return; else dosyalar = o.FileNames;
+                int sec = MK.Secim(this, "Dosya gönder", "Ne gönderilsin?",
+                    ("Dosya seç…", "Bir ya da birden çok dosya", Ik.Belge),
+                    ("Klasör seç…", "Klasör, içindekilerle birlikte (alt klasörler korunur)", Ik.Klasor));
+                if (sec < 0) return;
+                if (sec == 0)
+                    using (var o = new OpenFileDialog { Multiselect = true, Title = "Gönderilecek dosyaları seçin" })
+                        if (o.ShowDialog(this) != DialogResult.OK) return; else dosyalar = o.FileNames;
+                else
+                    using (var o = new FolderBrowserDialog { Description = "Gönderilecek klasörü seçin" })
+                        if (o.ShowDialog(this) != DialogResult.OK) return; else dosyalar = new[] { o.SelectedPath };
             }
-            dosyalar = dosyalar.Where(File.Exists).ToArray();
-            if (dosyalar.Length == 0) { Tost("Klasör gönderilemez, lütfen dosya seçin."); return; }
-            if (MK.Sor(this, "Dosya gönderilsin mi?", dosyalar.Length + " dosya, " + h.Count + " bilgisayarın masaüstündeki \"Sem Gelen Dosyalar\" klasörüne gönderilecek.\n\n" + string.Join("\n", dosyalar.Take(5).Select(Path.GetFileName)) + (dosyalar.Length > 5 ? "\n…" : ""), "Gönder") != true) return;
-            foreach (var f in dosyalar)
+            // (tam yol, Sem Dosyalar içindeki alt klasör)
+            var liste = new List<(string Yol, string Alt)>();
+            try
             {
-                if (new FileInfo(f).Length > Sabitler.MaxCerceve - 1024 * 1024) { Kaydet(Path.GetFileName(f) + ": çok büyük (en fazla 400 MB)", 2); continue; }
-                var veri = File.ReadAllBytes(f);
-                var ad = Path.GetFileName(f);
-                Uygula("Dosya: " + ad, h, p => { var m = new Mesaj("DOSYA_GONDER") { Veri = veri }; m["ad"] = ad; return m; }, 120000);
+                foreach (var d in dosyalar)
+                {
+                    if (File.Exists(d)) liste.Add((d, ""));
+                    else if (Directory.Exists(d))
+                    {
+                        var kok = Path.GetDirectoryName(d.TrimEnd('\\')) ?? "";
+                        foreach (var f in Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories))
+                        {
+                            if ((File.GetAttributes(f) & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+                            var dir = Path.GetDirectoryName(f) ?? "";
+                            liste.Add((f, dir.Length > kok.Length ? dir.Substring(kok.Length).Trim('\\') : ""));
+                            if (liste.Count > 2000) break;
+                        }
+                    }
+                }
             }
+            catch (Exception e) { MK.Bilgi(this, "Klasör okunamadı", e.Message, true); return; }
+            if (liste.Count == 0) { Tost("Gönderilecek dosya yok."); return; }
+            if (liste.Count > 2000) { MK.Bilgi(this, "Çok fazla dosya", "En çok 2000 dosya gönderilebilir. Klasörü küçültün ya da zip yapıp gönderin.", true); return; }
+            long toplamBoyut = liste.Sum(x => new FileInfo(x.Yol).Length);
+            var buyuk = liste.Where(x => new FileInfo(x.Yol).Length > Sabitler.MaxCerceve - 1024 * 1024).ToList();
+            var klasorAdlari = liste.Where(x => x.Alt != "").Select(x => x.Alt.Split('\\')[0]).Distinct().ToList();
+            var ozet = liste.Count + " dosya (" + (toplamBoyut / (1024.0 * 1024.0)).ToString("0.#") + " MB)" + (klasorAdlari.Count > 0 ? ", klasör: " + string.Join(", ", klasorAdlari) : "");
+            if (MK.Sor(this, "Dosya gönderilsin mi?", ozet + "\n" + h.Count + " bilgisayarın masaüstündeki \"Sem Dosyalar\" klasörüne gönderilecek." + AtlananNotu(atlanan.Count) +
+                "\n\n" + string.Join("\n", liste.Take(5).Select(x => Path.Combine(x.Alt, Path.GetFileName(x.Yol)))) + (liste.Count > 5 ? "\n…" : "") +
+                (buyuk.Count > 0 ? "\n\n" + buyuk.Count + " dosya 400 MB'tan büyük olduğu için gönderilmeyecek." : ""), "Gönder") != true) return;
+            foreach (var b in buyuk) Kaydet(Path.GetFileName(b.Yol) + ": çok büyük (en fazla 400 MB)", 2);
+            liste = liste.Except(buyuk).ToList();
+            if (liste.Count == 0) return;
+            if (!SurenIslem("Dosya gönder")) return;
+            Kaydet("Dosya gönder (" + liste.Count + ")  →  " + string.Join(", ", h.Select(p => p.Baslik)));
+            Tost("Dosyalar gönderiliyor: " + liste.Count + " dosya, " + h.Count + " bilgisayar…" + AtlananNotu(atlanan.Count));
+            Task.Run(() =>
+            {
+                var hatalar = h.ToDictionary(p => p, p => new List<string>());
+                var son = DateTime.Now;
+                try
+                {
+                    for (int i = 0; i < liste.Count; i++)
+                    {
+                        var (yol, alt) = liste[i];
+                        var ad = Path.GetFileName(yol);
+                        byte[] veri;
+                        try { veri = File.ReadAllBytes(yol); }
+                        catch (Exception e) { Kaydet(ad + ": okunamadı (" + e.Message + ")", 2); continue; }
+                        bool sonDosya = i == liste.Count - 1;
+                        Parallel.ForEach(h, new ParallelOptions { MaxDegreeOfParallelism = 4 }, p =>
+                        {
+                            try
+                            {
+                                var m = new Mesaj("DOSYA_GONDER") { Veri = veri }; m["ad"] = ad; m["alt"] = alt;
+                                if (sonDosya) m["toplam"] = liste.Count.ToString(); else m["sessiz"] = "1";
+                                var c = Baglanti.Gonder(p.Ip, m, 120000);
+                                if (!c.Tamam) lock (hatalar) hatalar[p].Add(ad + ": " + c["aciklama"]);
+                            }
+                            catch (Exception e) { lock (hatalar) hatalar[p].Add(ad + ": " + e.Message); }
+                        });
+                        // İlerleme en çok 3 saniyede bir
+                        if (!sonDosya && liste.Count > 1 && (DateTime.Now - son).TotalSeconds >= 3) { son = DateTime.Now; Tost("Dosyalar gönderiliyor: " + (i + 1) + "/" + liste.Count + " (" + ad + ")"); }
+                    }
+                }
+                finally { SurenBitti("Dosya gönder"); }
+                int tamam = 0;
+                foreach (var kv in hatalar)
+                {
+                    if (kv.Value.Count == 0) { tamam++; Kaydet(kv.Key.Baslik + ": " + liste.Count + " dosya Sem Dosyalar'a kondu", 1); }
+                    else Kaydet(kv.Key.Baslik + ": " + kv.Value.Count + " dosya gönderilemedi (" + string.Join("; ", kv.Value.Take(3)) + (kv.Value.Count > 3 ? "; …" : "") + ")", 2);
+                }
+                var hatali = hatalar.Where(x => x.Value.Count > 0).Select(x => x.Key.Baslik).ToList();
+                Tost("Dosya gönder: " + tamam + " bilgisayarda yapıldı" + (hatali.Count > 0 ? ", " + hatali.Count + " hata (" + string.Join(", ", hatali) + ")" : "") + AtlananNotu(atlanan.Count) + (hatali.Count > 0 ? ". Ayrıntı için tıklayın." : ""));
+            });
         }
 
         void DosyaAl()
@@ -1434,15 +1575,32 @@ namespace Sem.Yonetici
         }
 
         /// <summary>Basılı tutularak onaylanır: ekranda 1 dakikalık geri sayım çıkar, sonra kapanır.</summary>
+        /// <summary>Kapat/yeniden başlat hedefleri: "Tümünü seç" yapılınca bu (Müdür) bilgisayar çıkarılır;
+        /// yalnız bu bilgisayar seçiliyse ayrıca onay istenir.</summary>
+        List<Pc> GucHedefleri(bool yeniden)
+        {
+            var h = Hedefler(); if (h == null) return null;
+            var bu = h.Where(BuPc).ToList();
+            if (bu.Count == 0) return h;
+            if (bu.Count < h.Count)
+            {
+                Kaydet("Bu bilgisayar (" + bu[0].Baslik + ") " + (yeniden ? "yeniden başlatılmadı" : "kapatılmadı") + ": yönetim ekranının açık olduğu bilgisayar toplu işlemden çıkarılır", 0);
+                return HedefKaydet(h.Where(p => !BuPc(p)).ToList(), Atlananlar(h));
+            }
+            if (MK.Sor(this, yeniden ? "Bu bilgisayar yeniden başlatılsın mı?" : "Bu bilgisayar kapatılsın mı?",
+                "Seçili bilgisayar, şu an kullandığınız bilgisayar (" + bu[0].Baslik + "). Yönetim ekranı da kapanır.", yeniden ? "Yeniden başlat" : "Kapat", true) != true) return null;
+            return h;
+        }
+
         void Kapat(bool yeniden, int gecikme)
         {
-            var h = Hedefler(); if (h == null) return;
+            var h = GucHedefleri(yeniden); if (h == null) return;
             Uygula(yeniden ? "Yeniden başlat (1 dk sonra)" : "Kapat (1 dk sonra)", h, p => { var m = new Mesaj("KAPAT"); m["tip"] = yeniden ? "yeniden" : "kapat"; m["gecikme"] = gecikme.ToString(); return m; });
         }
 
         void HemenKapat()
         {
-            var h = Hedefler(); if (h == null) return;
+            var h = GucHedefleri(false); if (h == null) return;
             if (MK.Sor(this, "Hemen kapatılsın mı?", string.Join(", ", h.Select(p => p.Baslik)) + "\n\nUyarı gösterilmez, açık dosyalar kaydedilmeden kapanır.", "Hemen kapat", true) != true) return;
             Uygula("Hemen kapat", h, p => { var m = new Mesaj("KAPAT"); m["tip"] = "kapat"; m["gecikme"] = "0"; return m; });
         }
@@ -1456,18 +1614,33 @@ namespace Sem.Yonetici
         void Kilitle()
         {
             var h = Hedefler(); if (h == null) return;
-            Uygula("Kilitle", h, p => new Mesaj("KILITLE"));
+            if (!SurenIslem("Kilitle")) return;
+            Uygula("Kilitle", h, p => new Mesaj("KILITLE"), bitti: () => SurenBitti("Kilitle"));
         }
 
         void Uyandir()
         {
             var h = Hedefler(false); if (h == null) return;
-            foreach (var p in h)
+            var kapali = h.Where(p => !p.Acik).ToList();
+            if (kapali.Count == 0) { Tost("Seçili bilgisayarların hepsi zaten açık."); return; }
+            Task.Run(() =>
             {
-                try { Baglanti.Uyandir(p.Mac); Kaydet(p.Baslik + ": açma sinyali gönderildi", 1); }
-                catch (Exception e) { Kaydet(p.Baslik + ": " + e.Message, 2); }
-            }
-            Tost("Açma sinyali gönderildi. Bilgisayarın ayarlarında Wake-on-LAN açıksa 1-2 dakikada açılır.");
+                var gonderilen = new List<Pc>(); var macsiz = new List<string>();
+                foreach (var p in kapali)
+                {
+                    try { Baglanti.Uyandir(p.Mac); gonderilen.Add(p); Kaydet(p.Baslik + ": açma sinyali gönderildi", 0); }
+                    catch (Exception e) { macsiz.Add(p.Baslik); Kaydet(p.Baslik + ": " + e.Message + " (bilgisayar bir kez açıkken panelde görünmeli)", 2); }
+                }
+                if (gonderilen.Count == 0) { Tost("Açma sinyali gönderilemedi: " + string.Join(", ", macsiz) + " için MAC adresi bilinmiyor."); return; }
+                Tost("Açma sinyali " + gonderilen.Count + " bilgisayara gönderildi" + (macsiz.Count > 0 ? " · " + macsiz.Count + " için MAC bilinmiyor (" + string.Join(", ", macsiz) + ")" : "") + ". 3 dakika sonra sonucu bildirilecek.");
+                // 3 dakika sonra: hangileri açıldı (durum taraması 10 saniyede bir sürüyor)
+                Thread.Sleep(TimeSpan.FromMinutes(3));
+                var acilan = gonderilen.Where(p => p.Acik).Select(p => p.Baslik).ToList();
+                var acilmayan = gonderilen.Where(p => !p.Acik).Select(p => p.Baslik).ToList();
+                var metin = "Uyandır: " + (acilan.Count > 0 ? acilan.Count + " açıldı" : "hiçbiri açılmadı") +
+                    (acilmayan.Count > 0 ? (acilan.Count > 0 ? ", " + acilmayan.Count + " açılmadı (" : " (") + string.Join(", ", acilmayan) + "; Wake-on-LAN kapalı olabilir)" : "");
+                Kaydet(metin, acilmayan.Count > 0 ? 2 : 1); Tost(metin);
+            });
         }
 
         static bool YoneticiPc(Pc p) =>
@@ -1562,11 +1735,28 @@ namespace Sem.Yonetici
             else Uygula("Normal saatinde kapansın", h, p => { var m = new Mesaj("BUGUN_KAPATMA"); m["deger"] = "0"; return m; });
         }
 
-        void BugunKapanmasin(List<Pc> h)
+        /// <summary>Tek istek: bugünkü otomatik kapanma ve bekleyen yönetici kapatması birlikte iptal edilir.
+        /// geriAl: işlem bitince "Geri al" bildirimi çıkar (saatin yanındaki hızlı panelden).</summary>
+        void BugunKapanmasin(List<Pc> h, bool geriAl = false)
         {
             if (h.Count == 0) { Tost("Açık bilgisayar yok."); return; }
-            Uygula("Bugün kapanmasın", h, p => { var m = new Mesaj("BUGUN_KAPATMA"); m["deger"] = "1"; return m; });
-            Uygula("Bekleyen kapatmayı iptal", h, p => new Mesaj("KAPAT_IPTAL"));
+            var liste = h;
+            Uygula("Bugün kapanmasın", h, p => { var m = new Mesaj("BUGUN_KAPATMA"); m["deger"] = "1"; m["iptal"] = "1"; return m; }, bitti: !geriAl ? (Action)null : () =>
+            {
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        try
+                        {
+                            new Sem.Ajan.BildirimForm("Bugün kapanmayacak", liste.Count + " bilgisayar bugün otomatik kapanmayacak. Geri almak için tıklayın.", Ik.Duraklat, Renk.Turuncu,
+                                () => Guvenli(() => { HedefKaydet(null, null); Uygula("Kapanma geri açıldı", liste, p => { var m = new Mesaj("BUGUN_KAPATMA"); m["deger"] = "0"; return m; }); })).Show();
+                        }
+                        catch { }
+                    }));
+                }
+                catch { }
+            });
         }
 
         void DuvarKagidi()
@@ -1690,11 +1880,31 @@ namespace Sem.Yonetici
                 f.ShowDialog(this);
                 if (f.Sonuc == null) return;
                 if (f.Sonuc.Value.dosyadan) { DosyadanKur(h); return; }
-                foreach (var (id, ad, hedefler) in f.Isler)
+                // Bilgisayar başına tek istek (PROGRAM_TOPLU): bilgisayar programları sırayla kurar, panel bekleme yapmaz
+                var isler = f.Isler.ToList();
+                if (isler.Count == 0) return;
+                bool kaldir = f.Kaldir, gn = f.Sonuc.Value.guncelle;
+                string kod = kaldir ? "kaldir" : gn ? "guncelle" : "kur";
+                var tum = isler.SelectMany(x => x.hedefler).GroupBy(p => p.Ad, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+                HedefKaydet(tum, Atlananlar(h));
+                Func<string, string, Mesaj> tekMesaj = (id, ad) =>
                 {
-                    if (f.Kaldir) Uygula("Kaldır: " + ad, hedefler, p => { var m = new Mesaj("PROGRAM_KALDIR"); m["ad"] = ad; return m; });
-                    else { var gn = f.Sonuc.Value.guncelle; Uygula((gn ? "Güncelle: " : "Kur: ") + ad, hedefler, p => { var m = new Mesaj("PROGRAM_WINGET"); m["id"] = id; m["ad"] = ad; m["islem"] = gn ? "guncelle" : "kur"; return m; }); }
-                }
+                    if (kaldir) { var m = new Mesaj("PROGRAM_KALDIR"); m["ad"] = ad; return m; }
+                    var w = new Mesaj("PROGRAM_WINGET"); w["id"] = id; w["ad"] = ad; w["islem"] = gn ? "guncelle" : "kur"; return w;
+                };
+                Uygula((kaldir ? "Kaldır" : gn ? "Güncelle" : "Kur") + ": " + (isler.Count == 1 ? isler[0].ad : isler.Count + " program"), tum, p =>
+                {
+                    var l = isler.Where(x => x.hedefler.Any(y => y.Ad.Equals(p.Ad, StringComparison.OrdinalIgnoreCase))).ToList();
+                    if (l.Count == 1) return tekMesaj(l[0].id, l[0].ad);
+                    if (p.SonDurum != null && p.SonDurum.Alan.ContainsKey("isler"))
+                    {
+                        var m = new Mesaj("PROGRAM_TOPLU"); m["liste"] = string.Join("\n", l.Select(x => kod + "\t" + x.id + "\t" + x.ad.Replace("\t", " ").Replace("\n", " "))); return m;
+                    }
+                    // Eski sürüm: komutlar bu bilgisayara sırayla gider (bilgisayar zaten kendi sırasına alır)
+                    for (int i = 0; i < l.Count - 1; i++)
+                        try { var c = Baglanti.Gonder(p.Ip, tekMesaj(l[i].id, l[i].ad), 8000); Kaydet(p.Baslik + ": " + c["aciklama"], c.Tamam ? 0 : 2); } catch (Exception e) { Kaydet(p.Baslik + ": " + e.Message, 2); }
+                    return tekMesaj(l[l.Count - 1].id, l[l.Count - 1].ad);
+                });
             }
         }
 

@@ -955,6 +955,43 @@ namespace Sem.Ajan
                     return Basladi((islem == "upgrade" ? "Güncelleme" : "Kurulum") + (sirada ? " sıraya alındı (önceki iş bitince başlayacak)" : " başladı") + ", sonucu Etkinlik sayfasında görünecek", isId);
                 }
 
+                case "PROGRAM_TOPLU":
+                {
+                    // Birden çok kurma/güncelleme/kaldırma tek istekte: tek iş olarak sırayla yapılır.
+                    // Satır: islem (kur/guncelle/kaldir) \t paket kimliği \t ad
+                    var liste = m["liste"].Split('\n').Select(x => x.Split('\t')).Where(x => x.Length >= 3 && x[2].Trim() != "").ToList();
+                    if (liste.Count == 0) return Mesaj.Hata("Program listesi boş");
+                    if (liste.Any(x => x[0] != "kaldir" && !System.Text.RegularExpressions.Regex.IsMatch(x[1], @"^[A-Za-z0-9.\-_+]+$"))) return Mesaj.Hata("Geçersiz paket");
+                    if (liste.Any(x => x[0] != "kaldir") && Programlar.Winget() == null) return Mesaj.Hata("Bu bilgisayarda winget (Uygulama Yükleyicisi) yok");
+                    bool sirada = wingetSirasi.CurrentCount == 0;
+                    var isId = Arkaplan("Programlar (" + liste.Count + ")", () =>
+                    {
+                        var sonuclar = new List<string>(); int hata = 0;
+                        foreach (var x in liste)
+                        {
+                            string s;
+                            try { s = x[0] == "kaldir" ? Programlar.Kaldir(x[2]) : Programlar.WingetCalistir(x[0] == "guncelle" ? "upgrade" : "install", x[1]); }
+                            catch (Exception e) { s = "HATA: " + e.Message; }
+                            if ((s ?? "").StartsWith("HATA")) { hata++; s = s.Substring(4).TrimStart(':', ' '); sonuclar.Add(x[2] + ": hata, " + s); }
+                            else sonuclar.Add(x[2] + ": " + s);
+                        }
+                        return (hata == liste.Count ? "HATA: " : "") + string.Join("; ", sonuclar);
+                    }, wingetSirasi);
+                    return Basladi(liste.Count + " program işlemi " + (sirada ? "sıraya alındı" : "başladı") + ", sonucu Etkinlik sayfasında görünecek", isId);
+                }
+
+                case "SORUN_COZULDU":
+                {
+                    // Yönetici bildirilen sorunu gördü ya da çözdü: bildiren öğretmenin ekranında kısa bildirim
+                    bool goruldu = m["durum"] == "goruldu";
+                    var metin = goruldu ? "Bildirdiğiniz sorun görüldü, ilgileniliyor" : "Bildirdiğiniz sorun çözüldü";
+                    if (m["not"] != "") metin += ": " + Kisalt(m["not"], 120);
+                    if (EkranaGonder("DUYURU", metin, "Sorun bildirimi", "sorun" + DateTime.Now.Ticks)) return Mesaj.Basari("Bildirim ekrana geldi");
+                    DuyuruBiriktir(metin, "Sorun bildirimi", "sorun" + DateTime.Now.Ticks);
+                    var r = Mesaj.Basari("Oturum açılınca gösterilecek"); r["bekliyor"] = "1";
+                    return r;
+                }
+
                 case "SABAH_PLANI":
                     lock (kilit)
                     {
@@ -1020,13 +1057,19 @@ namespace Sem.Ajan
                 }
 
                 case "BUGUN_KAPATMA":
+                {
+                    // "iptal=1": yöneticinin verdiği bekleyen kapatma da iptal edilir (tek istekte; önceden ayrı KAPAT_IPTAL gidiyordu)
+                    bool elleIptal = false;
                     lock (kilit)
                     {
                         ayar.BugunKapatmaTarihi = m["deger"] == "1" ? DateTime.Now.ToString("yyyy-MM-dd") : "";
+                        if (m["deger"] == "1" && m["iptal"] == "1") { elleIptal = elleHedef != null; elleHedef = null; bakimBekleme = null; }
                         ayar.Yaz(); uyariGosterildi = false;
+                        if (elleIptal) KapanmaDurumunuKaydet();
                     }
                     EkranaGonder("UYARI_KAPAT");
-                    return Mesaj.Basari(m["deger"] == "1" ? "Bugün otomatik kapanmayacak" : "Bugün normal saatinde kapanacak");
+                    return Mesaj.Basari(m["deger"] == "1" ? "Bugün otomatik kapanmayacak" + (elleIptal ? ", bekleyen kapatma da iptal edildi" : "") : "Bugün normal saatinde kapanacak");
+                }
 
                 case "AYAR":
                     lock (kilit)
@@ -1084,9 +1127,19 @@ namespace Sem.Ajan
                         return Mesaj.Basari(Path.GetFileName(yer) + " kondu");
                     }
                     var klasor = Klasorler.Gelen("Yönetici");
-                    var hedef = Klasorler.Benzersiz(klasor, m["ad"]);
+                    // "alt": klasör gönderiminde göreli alt klasör (ör. "Etkinlikler\\Nisan"); her parça temizlenir, Sem Dosyalar dışına çıkamaz
+                    var alt = string.Join("\\", m["alt"].Split('\\', '/').Where(x => x.Trim() != "" && x.Trim() != "." && x.Trim() != "..").Select(Klasorler.TemizAd));
+                    var yer2 = alt != "" ? Path.Combine(klasor, alt) : klasor;
+                    Directory.CreateDirectory(yer2);
+                    var hedef = Klasorler.Benzersiz(yer2, m["ad"]);
                     File.WriteAllBytes(hedef, m.Veri);
-                    EkranaGonder("GELDI", "Yönetici", "1", klasor, Path.GetFileName(hedef));
+                    // Çok dosyalı gönderimde yalnız son dosyada tek kart çıkar ("sessiz=1" olanlarda çıkmaz)
+                    if (m["sessiz"] != "1")
+                    {
+                        int toplam; if (!int.TryParse(m["toplam"], out toplam) || toplam < 1) toplam = 1;
+                        var kartKlasor = alt != "" ? Path.Combine(klasor, alt.Split('\\')[0]) : klasor;
+                        EkranaGonder("GELDI", "Yönetici", toplam.ToString(), kartKlasor, toplam == 1 ? Path.GetFileName(hedef) : "");
+                    }
                     return Mesaj.Basari("Dosya masaüstündeki Sem Dosyalar klasörüne kondu");
                 }
 
