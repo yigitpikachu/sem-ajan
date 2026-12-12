@@ -624,4 +624,15 @@ namespace Sem.Yonetici
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
         }
     }
+
+    /// <summary>Zamanlayıcılar için: denetim ekranda görünmüyorsa (pencere gizli, simge durumunda ya da sayfa kapalı) iş yapılmaz.</summary>
+    static class Gorunurluk
+    {
+        public static bool Gizli(Control c)
+        {
+            if (c == null || c.IsDisposed || !c.Visible) return true;
+            var f = c.TopLevelControl as Form;
+            return f == null || !f.Visible || f.WindowState == FormWindowState.Minimized;
+        }
+    }
 }

@@ -1,4 +1,4 @@
-// Rapor arşivi (ÇÖZGER / RAM): veri, bağlantı (panel ya da Raporlar penceresi), ortak görünüm (arama + tablo),
+﻿// Rapor arşivi (ÇÖZGER / RAM): veri, bağlantı (panel ya da Raporlar penceresi), ortak görünüm (arama + tablo),
 // panel sayfası, "Sem Raporlar" penceresi, kurulum sihirbazı, kontrol / düzeltme penceresi.
 using System;
 using System.Collections.Generic;
@@ -643,7 +643,7 @@ namespace Sem.Yonetici
             Controls.Add(InceKaydirma.Sar(tablo)); Controls.Add(bilgi); Controls.Add(geriAl);
             RaporIstemci.GeciciTemizle();
             Resize += (s, e) => Diz();
-            zaman.Tick += (s, e) => Al();
+            zaman.Tick += (s, e) => { if (!Gorunurluk.Gizli(this)) Al(); }; // pencere simge durumundayken sorulmaz
             HandleCreated += (s, e) => { Diz(); Al(); zaman.Start(); };
         }
 
@@ -862,21 +862,22 @@ namespace Sem.Yonetici
         void Menu(RKayit k)
         {
             var m = new AcilirMenu();
+            bool yonetir = d != null && d.Yonetir; // yenileme başarısız olduysa d boş olabilir
             if (k.ListeSatiri)
             {
                 if (k.Tc != "") m.Ekle("TC'yi kopyala", Ik.Kopyala, () => Kopyala(k.Tc, "TC kopyalandı: " + k.Tc));
                 if (k.No != "") m.Ekle("Rapor no'yu kopyala", Ik.Kopyala, () => Kopyala(k.No, "Rapor no kopyalandı: " + k.No));
                 m.ImlecteGoster(FindForm()); return;
             }
-            if (k.Durum == "kontrol") { if (d.Yonetir) m.Ekle("Kontrol et…", Ik.Goz, () => KontrolEt(k)); m.Ekle("Dosyayı aç", Ik.Ac, () => Ac(k, true)); }
+            if (k.Durum == "kontrol") { if (yonetir) m.Ekle("Kontrol et…", Ik.Goz, () => KontrolEt(k)); m.Ekle("Dosyayı aç", Ik.Ac, () => Ac(k, true)); }
             else
             {
                 m.Ekle("Aç", Ik.Ac, () => Ac(k)).Ekle("Yazdır", Ik.YaziciIk, () => Yazdir(k)).Ekle("Masaüstüne kaydet", Ik.Indir, () => Kaydet(k));
                 if (ogrenciTc == "") m.Ekle("Öğrencinin bütün raporları", Ik.Gecmis, () => OgrenciAc(k));
                 if (k.Tc != "") m.Ekle("TC'yi kopyala", Ik.Kopyala, () => Kopyala(k.Tc, "TC kopyalandı: " + k.Tc));
                 if (k.Tur == "RAM" && k.No != "") m.Ekle("Rapor no'yu kopyala", Ik.Kopyala, () => Kopyala(k.No, "Rapor no kopyalandı: " + k.No));
-                if (d.Yonetir && k.Isaret != "" && k.Durum == "guncel") m.Ayrac().Ekle("İncelendi (" + k.Isaret + ")", Ik.Tik, () => Incelendi(k));
-                if (d.Yonetir) m.Ayrac().Ekle("Düzelt…", Ik.Duzenle, () => KontrolEt(k)).Ekle("Arşivden kaldır", Ik.Sil, () => Kaldir(k), true);
+                if (yonetir && k.Isaret != "" && k.Durum == "guncel") m.Ayrac().Ekle("İncelendi (" + k.Isaret + ")", Ik.Tik, () => Incelendi(k));
+                if (yonetir) m.Ayrac().Ekle("Düzelt…", Ik.Duzenle, () => KontrolEt(k)).Ekle("Arşivden kaldır", Ik.Sil, () => Kaldir(k), true);
             }
             m.ImlecteGoster(FindForm());
         }

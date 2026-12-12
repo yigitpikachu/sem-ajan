@@ -644,7 +644,7 @@ namespace Sem.Yonetici
             Icerik.Controls.AddRange(new Control[] { ozet, grafik, liste.Kutu, durum });
             Shown += (s, e) => Task.Run(Yukle);
             // Süren işlem varken 3 sn'de bir durum sorulur; pencere kapanınca işlem bilgisayarda sürer
-            canli.Tick += (s, e) => { if (!soruluyor && islemler.Any(x => x.Suruyor)) { soruluyor = true; Task.Run(() => { try { IslemleriAl(); } finally { soruluyor = false; } }); } };
+            canli.Tick += (s, e) => { if (!Gorunurluk.Gizli(this) && !soruluyor && islemler.Any(x => x.Suruyor)) { soruluyor = true; Task.Run(() => { try { IslemleriAl(); } finally { soruluyor = false; } }); } };
             canli.Start(); FormClosed += (s, e) => canli.Dispose();
         }
 

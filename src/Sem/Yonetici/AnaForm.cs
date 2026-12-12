@@ -55,6 +55,12 @@ namespace Sem.Yonetici
             this.tepsiModu = tepsiModu; gorunurIzin = !tepsiModu;
             Text = "Sem Ajan";
             StartPosition = FormStartPosition.CenterScreen; ClientSize = Tema.S(1240, 800); MinimumSize = Tema.S(860, 680);
+            // Küçük ekranlarda (1366×768, %125 ölçek) pencere çalışma alanına sığsın; en küçük boyut da ekranı aşmasın
+            {
+                var alan = Screen.PrimaryScreen.WorkingArea;
+                MinimumSize = new Size(Math.Min(MinimumSize.Width, alan.Width - 20), Math.Min(MinimumSize.Height, alan.Height - 20));
+                ClientSize = new Size(Math.Min(ClientSize.Width, alan.Width - 40), Math.Min(ClientSize.Height, alan.Height - 40));
+            }
             BackColor = Renk.Zemin; Font = Tema.Yazi(10f); DoubleBuffered = true;
             // Kenarlıksız, yuvarlak köşeli pencere: kendi küçült/büyüt/kapat düğmeleri, kenardan boyutlandırma
             FormBorderStyle = FormBorderStyle.None; Padding = new Padding(1);
@@ -698,7 +704,13 @@ namespace Sem.Yonetici
             var x = ozet.Split(';'); if (x.Length < 7) return;
             int kontrol, yaklasan, gecen, arsiv;
             int.TryParse(x[1], out kontrol); int.TryParse(x[2], out yaklasan); int.TryParse(x[3], out gecen); int.TryParse(x[4], out arsiv);
-            if (ayarlar.RaporPc == "") { ayarlar.RaporPc = p.Ad; ayarlar.Yaz(); }
+            if (ayarlar.RaporPc == "")
+            {
+                // Ayarlar yalnız arayüz iş parçacığında değişir (Yenile'nin iş parçacığından yazılmaz)
+                var ad = p.Ad;
+                try { BeginInvoke((Action)(() => { if (ayarlar.RaporPc == "") { ayarlar.RaporPc = ad; ayarlar.Yaz(); } })); } catch { }
+                return;
+            }
             else if (ayarlar.RaporPc != p.Ad)
             {
                 // Seçili rapor bilgisayarı başkası (taşındı ya da yedekten kuruldu): bu eski kopya durur, iki yerden alınmaz
@@ -993,10 +1005,10 @@ namespace Sem.Yonetici
             var yeni = d["radar_yeni"].Split(',').Where(x => x != "").ToList();
             int eklenen = 0;
             lock (bildirilenCihaz) foreach (var m in yeni) if (bildirilenCihaz.Add(m) && !radarIlk) eklenen++;
-            if (radarIlk) { radarIlk = false; if (yeni.Count > 0) Kaydet("Ağda tanınmayan " + yeni.Count + " cihaz var (Diğer > İnternet ve ağ)", 0); }
-            else if (eklenen > 0) { Kaydet("Ağa yeni bir cihaz bağlandı (Diğer > İnternet ve ağ)", 2); Tost("Ağa yeni bir cihaz bağlandı. Diğer > İnternet ve ağ'dan bakabilirsiniz."); }
+            if (radarIlk) { radarIlk = false; if (yeni.Count > 0) Kaydet("Ağda tanınmayan " + yeni.Count + " cihaz var (sol menüde İnternet ve ağ)", 0); }
+            else if (eklenen > 0) { Kaydet("Ağa yeni bir cihaz bağlandı (sol menüde İnternet ve ağ)", 2); Tost("Ağa yeni bir cihaz bağlandı. Sol menüdeki İnternet ve ağ sayfasından bakabilirsiniz."); }
             var tu = d["toner_uyari"]; var bugun = DateTime.Today.ToString("yyyy-MM-dd");
-            if (tu != "" && tonerUyariGunu != bugun) { tonerUyariGunu = bugun; Kaydet(tu + " (Diğer > Baskı ve toner)", 2); Tost(tu + ". Yedek toner hazırlayın."); }
+            if (tu != "" && tonerUyariGunu != bugun) { tonerUyariGunu = bugun; Kaydet(tu + " (sol menüde Yazıcı)", 2); Tost(tu + ". Yedek toner hazırlayın."); }
         }
 
         // ------------------------------------------------------------------ Giriş
@@ -1186,7 +1198,7 @@ namespace Sem.Yonetici
                         {
                             var m = new Mesaj("EKRAN_RESMI"); m["genislik"] = Tema.S(480).ToString();
                             var c = Baglanti.Gonder(p.Ip, m, 9000);
-                            if (c.Tamam) using (var ms = new MemoryStream(c.Veri)) img = new Bitmap(Image.FromStream(ms));
+                            if (c.Tamam) using (var ms = new MemoryStream(c.Veri)) using (var kaynak = Image.FromStream(ms)) img = new Bitmap(kaynak);
                             else hata = c["aciklama"].StartsWith("Bilinmeyen") ? "Önizleme için güncelleme gerekli" : c["aciklama"];
                         }
                         catch (Exception e) { hata = e.Message; }

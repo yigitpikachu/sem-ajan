@@ -200,7 +200,7 @@ namespace Sem.Yonetici
             AraclariKur();
             Shown += (s, e) => { Ciz(); Yenile(false); };
             // Süren işlem varken satırlar 5 sn'de bir güncellenir
-            canli.Tick += (s, e) => CanliGuncelle(); canli.Start(); FormClosed += (s, e) => canli.Dispose();
+            canli.Tick += (s, e) => { if (!Gorunurluk.Gizli(this)) CanliGuncelle(); }; canli.Start(); FormClosed += (s, e) => canli.Dispose();
         }
 
         void Ui(Action a) { try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); } catch { } }
@@ -215,7 +215,7 @@ namespace Sem.Yonetici
                 b.Click += (s, e) => tik();
                 arac.Controls.Add(b); aracSirasi.Add(b); return b;
             }
-            B("Hepsini yeniden tara", Ik.Esitle, ButonTuru.Birincil, () => Yenile(true));
+            taraDugme = B("Hepsini yeniden tara", Ik.Esitle, ButonTuru.Birincil, () => Yenile(true));
             B("Tümünü seç", Ik.Tik, ButonTuru.Ikincil, () => { var acik = pcler.Where(p => p.Acik).Select(p => p.Ad).ToList(); if (acik.All(secili.Contains)) secili.Clear(); else foreach (var a in acik) secili.Add(a); foreach (var sk in satirlar.Values) sk.Daire.Invalidate(); });
             var l = Yazi.Etiket("Seçilenlere:", 9.5f, true, Renk.Yazi2, false); l.Size = new Size(Tema.S(92), Tema.S(24)); l.TextAlign = ContentAlignment.MiddleLeft;
             arac.Controls.Add(l); aracSirasi.Add(null); aracSirasi.Add(l);
@@ -247,14 +247,19 @@ namespace Sem.Yonetici
             if (liste.Kutu.Top != ust) liste.Kutu.SetBounds(0, ust, liste.Kutu.Width, Icerik.ClientSize.Height - ust - Tema.S(36));
         }
 
+        Buton taraDugme;
+        bool topluSuruyor, yenileSuruyor; // aynı işlem cevap gelmeden ikinci kez başlatılmaz
+
         void Toplu(string islem)
         {
+            if (topluSuruyor) { durum.Text = "Önceki işlem başlatılıyor, biraz bekleyin…"; return; }
             var hedef = pcler.Where(p => p.Acik && secili.Contains(p.Ad)).ToList();
             if (hedef.Count == 0) { MK.Bilgi(this, "Bilgisayar seçin", "Önce listeden bir ya da daha fazla açık bilgisayarı seçin (satırın solundaki daireye tıklayın)."); return; }
             string metin; TeshisForm.Onayli.TryGetValue(islem, out metin);
             if (islem == "sicaklik") metin = "Seçilen bilgisayarlara açık kaynaklı LibreHardwareMonitor'un imzalı sürücüsü (PawnIO) kurulur; işlemci sıcaklığı ve fan devri ölçülmeye başlar. Her bilgisayarda Geri al ile kaldırılabilir.";
             if (MK.Sor(this, IslemKaydi.Adi(islem, "") + " · " + hedef.Count + " bilgisayar", (metin ?? "İşlem seçilen bilgisayarlarda başlatılır.") + "\n\nİlerleme bu listede ve her bilgisayarın Teşhis'inde görünür.", "Başlat") != true) return;
             durum.Text = hedef.Count + " bilgisayarda başlatılıyor…";
+            topluSuruyor = true;
             Task.Run(() =>
             {
                 int ok = 0; var hatalar = new ConcurrentBag<string>();
@@ -270,6 +275,7 @@ namespace Sem.Yonetici
                 });
                 Ui(() =>
                 {
+                    topluSuruyor = false;
                     durum.Text = ok + " bilgisayarda başladı" + (hatalar.Count > 0 ? " · olmayanlar: " + string.Join(", ", hatalar) : "") + ".";
                     Ciz();
                 });
@@ -314,6 +320,8 @@ namespace Sem.Yonetici
         {
             var hedef = pcler.Where(p => p.Acik && (hepsi || !SaglikTarama.Son.TryGetValue(p.Ad, out var d) || (DateTime.Now - d.Zaman).TotalMinutes > 30)).ToList();
             if (hedef.Count == 0) { durum.Text = SonTaramaMetni(); return; }
+            if (yenileSuruyor) { durum.Text = "Tarama sürüyor, bitmesini bekleyin…"; return; }
+            yenileSuruyor = true; if (taraDugme != null) taraDugme.Enabled = false;
             foreach (var p in hedef) taraniyor.Add(p.Ad);
             Ciz();
             durum.Text = hedef.Count + " bilgisayar taranıyor…";
@@ -325,7 +333,7 @@ namespace Sem.Yonetici
                     foreach (var b in SaglikTarama.YeniCiddi(p, d)) kaydet?.Invoke(p.Baslik + ": " + b, 2);
                     Ui(() => { taraniyor.Remove(p.Ad); Guncelle(p); });
                 });
-                Ui(() => { durum.Text = SonTaramaMetni(); degisti?.Invoke(); });
+                Ui(() => { yenileSuruyor = false; if (taraDugme != null) taraDugme.Enabled = true; durum.Text = SonTaramaMetni(); degisti?.Invoke(); });
             });
         }
 

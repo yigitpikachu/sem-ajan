@@ -1067,10 +1067,11 @@ namespace Sem.Yonetici
             kapat.Click += (s, e) => Close();
             kaydet.Click += (s, e) => Kaydet();
             Icerik.Controls.AddRange(new Control[] { kart, durum, kaydet, kapat });
-            if (pc.Onizleme != null) resim.Image = (Image)pc.Onizleme.Clone();
+            if (pc.Onizleme != null) resim.Image = son = (Image)pc.Onizleme.Clone(); // "son" kapanınca/yenisi gelince atılır
 
             zaman = new Timer { Interval = 2500 };
-            zaman.Tick += (s, e) => Iste();
+            // Pencere (ya da yönetim ekranı) simge durumundayken görüntü istenmez
+            zaman.Tick += (s, e) => { if (Visible && WindowState != FormWindowState.Minimized && (Owner == null || Owner.WindowState != FormWindowState.Minimized)) Iste(); };
             Shown += (s, e) => { Iste(); zaman.Start(); };
             FormClosed += (s, e) => { zaman.Dispose(); son?.Dispose(); };
         }
@@ -1086,7 +1087,7 @@ namespace Sem.Yonetici
                 {
                     var m = new Mesaj("EKRAN_RESMI"); m["genislik"] = "1280"; m["goster"] = "1"; // açıkça büyütüldü: kullanıcıya köşede işaret çıkar
                     var c = Baglanti.Gonder(pc.Ip, m, 10000);
-                    if (c.Tamam) using (var ms = new MemoryStream(c.Veri)) img = new Bitmap(Image.FromStream(ms)); else hata = c["aciklama"];
+                    if (c.Tamam) using (var ms = new MemoryStream(c.Veri)) using (var kaynak = Image.FromStream(ms)) img = new Bitmap(kaynak); else hata = c["aciklama"];
                 }
                 catch (Exception e) { hata = e.Message; }
                 istekte = false;
