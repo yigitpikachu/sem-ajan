@@ -99,9 +99,16 @@ namespace Sem.Rapor
             var cl = Istemci();
             await cl.ConnectAsync();
             if (cl.UserId == 0) return false;
-            try { await cl.LoginUserIfNeeded(); return true; }
-            catch { return false; }
+            // LoginUserIfNeeded kullanılmaz: telefon numarası verilmezse oturumu kapatıp yeniden girişe çalışıyordu
+            try
+            {
+                var u = await cl.Users_GetUsers(InputUser.Self);
+                ben = u.Length > 0 ? u[0] as User : null;
+                return ben != null;
+            }
+            catch (RpcException e) when (e.Code == 401 || e.Message.StartsWith("AUTH_KEY") || e.Message.StartsWith("SESSION") || e.Message.StartsWith("USER_DEACTIVATED")) { return false; }
         }
+        User ben;
 
         /// <summary>Giriş adımı: ilk çağrıda telefon, sonra kod ya da iki adımlı şifre. Dönen: "kod", "sifre" ya da "" (tamam).</summary>
         public async Task<string> GirisAdimi(string bilgi, bool telefonMu)
@@ -122,7 +129,7 @@ namespace Sem.Rapor
         {
             get
             {
-                var u = c?.User;
+                var u = ben ?? c?.User;
                 if (u == null) return "";
                 var ad = (u.first_name + " " + u.last_name).Trim();
                 return ad != "" ? ad : u.phone ?? "";
