@@ -23,7 +23,7 @@ namespace Sem.Ajan
         static PerformanceCounter cpu, hiz, disk;
         static Dictionary<int, (string ad, TimeSpan t)> oncekiSure = new Dictionary<int, (string, TimeSpan)>();
         static DateTime oncekiZaman = DateTime.MinValue;
-        static int yavasArdisik;
+        static readonly Queue<(int c, int h, int ram, int sic)> sonOlcumler = new Queue<(int, int, int, int)>();
         static bool sayacKuruldu;
         public static string Uyari = "";
 
@@ -48,7 +48,17 @@ namespace Sem.Ajan
         public static void Tik()
         {
             // İlk çağrıda sayaçlar kurulur; ilk ölçüm 30 sn sonra (sayaç ortalaması o aralıktan)
-            if (!sayacKuruldu) { sayacKuruldu = true; son = DateTime.Now.AddMinutes(-4.5); ThreadPool.QueueUserWorkItem(_ => { try { Sayaclar(); } catch { } }); return; }
+            if (!sayacKuruldu)
+            {
+                sayacKuruldu = true; son = DateTime.Now.AddMinutes(-4.5);
+                // Servis yeni başladı: önceki çalışmadan "sürüyor" kalan işlemler yarıda kalmıştır
+                try { YaridaKalanlariIsaretle(); } catch { }
+                // Yavaş bilgiler (ping, güncelleme geçmişi, SMART...) açılıştan 2 dakika sonra toplanır
+                yavasZaman = DateTime.Now.AddMinutes(-YavasDk + 2);
+                ThreadPool.QueueUserWorkItem(_ => { try { Sayaclar(); } catch { } });
+                return;
+            }
+            if ((DateTime.Now - yavasZaman).TotalMinutes >= YavasDk) YavasTazele();
             if ((DateTime.Now - son).TotalMinutes < 5 || Interlocked.Exchange(ref calisiyor, 1) == 1) return;
             son = DateTime.Now;
             new Thread(() => { try { Olc(); } catch (Exception e) { Gunluk.Yaz("Performans: " + e.Message); } finally { calisiyor = 0; } }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }.Start();
@@ -134,18 +144,29 @@ namespace Sem.Ajan
                 var l = File.ReadAllLines(Dosya);
                 if (l.Length > 700) File.WriteAllLines(Dosya, l.Skip(l.Length - 576));
             }
-            // Yavaşlama uyarısı: işlem yükü varken işlemci hızı düşükse ya da RAM doluysa (art arda 2 ölçüm)
-            bool yavas = (c >= 25 && h >= 0 && h < 55) || ramYuzde >= 93 || (sic >= 90);
-            yavasArdisik = yavas ? yavasArdisik + 1 : 0;
-            if (yavasArdisik >= 2)
+            // Yavaşlama uyarısı (son 1 saat): işlemci gerçekten çalışırken (yük ≥ %50, en az 5 ölçüm) hızının ortancası
+            // %55'in altındaysa; ya da art arda 3 ölçüm 95° ve üstü ya da RAM %95 ve üstü. Boşta düşük hız sayılmaz.
+            int ci = (int)Math.Round(c), hi = h < 0 ? -1 : (int)Math.Round(h);
+            List<int> yuk; List<(int c, int h, int ram, int sic)> son3;
+            lock (sonOlcumler)
+            {
+                sonOlcumler.Enqueue((ci, hi, ramYuzde, sic));
+                while (sonOlcumler.Count > 12) sonOlcumler.Dequeue();
+                yuk = sonOlcumler.Where(x => x.c >= 50 && x.h >= 0).Select(x => x.h).OrderBy(x => x).ToList();
+                son3 = sonOlcumler.Reverse().Take(3).ToList();
+            }
+            bool hizDusuk = yuk.Count >= 5 && yuk[yuk.Count / 2] < 55;
+            bool sicak = son3.Count == 3 && son3.All(x => x.sic >= 95);
+            bool ramDolu = son3.Count == 3 && son3.All(x => x.ram >= 95);
+            if (hizDusuk || sicak || ramDolu)
             {
                 var neden = new List<string>();
-                if (c >= 25 && h >= 0 && h < 55) neden.Add("işlemci " + (mhz > 0 ? (mhz / 1000.0).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")) + " GHz'e" : "%" + (int)h + " hıza") + " düştü");
-                if (sic >= 90) neden.Add("sıcaklık " + sic + "°");
-                if (ramYuzde >= 93) neden.Add("RAM %" + ramYuzde + " dolu (en çok: " + ustRam + ")");
+                if (hizDusuk) neden.Add("işlemci yük altında " + (mx > 0 ? (mx * yuk[yuk.Count / 2] / 100 / 1000.0).ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("tr-TR")) + " GHz'de" : "%" + yuk[yuk.Count / 2] + " hızda") + " kalıyor");
+                if (sicak) neden.Add("işlemci 15 dakikadır " + sic + "°");
+                if (ramDolu) neden.Add("RAM %" + ramYuzde + " dolu (en çok: " + ustRam + ")");
                 Uyari = Satir.Zaman(DateTime.Now) + "|" + string.Join(", ", neden);
             }
-            else if (yavasArdisik == 0) Uyari = "";
+            else Uyari = "";
         }
 
         // ------------------------------------------------------------ Teşhis için bilgiler
@@ -161,15 +182,7 @@ namespace Sem.Ajan
             return n;
         }
 
-        public static string GucPlani()
-        {
-            try
-            {
-                var p = new ProcessStartInfo("powercfg.exe", "/getactivescheme") { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true, StandardOutputEncoding = Encoding.Default };
-                using (var x = Process.Start(p)) { var o = x.StandardOutput.ReadToEnd(); x.WaitForExit(5000); return o.Trim(); }
-            }
-            catch { return ""; }
-        }
+        public static string GucPlani() { try { return Calistir("powercfg.exe", "/getactivescheme", 10000); } catch { return ""; } }
 
         public static bool HizliBaslatma()
         {
@@ -177,27 +190,19 @@ namespace Sem.Ajan
             catch { return false; }
         }
 
-        /// <summary>Sistem diskinin (C:) sağlığı: yalnızca disk sürücüsünün kendi hata olayları (başka kaynakların
-        /// aynı numaralı olayları sayılmaz, takılıp çıkarılan USB bellekler hariç), SMART ve Windows güvenilirlik sayaçları.</summary>
-        static void DiskSagligi(Mesaj r, string zaman)
+        /// <summary>Sistem diskinin (C:) hata olayları, yalnızca disk sürücüsünün kendisinden (başka kaynakların aynı
+        /// numaralı olayları ve USB diskler sayılmaz). Gerçek hata (7, 51, Ntfs 55) kaç farklı günde görüldüğüyle,
+        /// 153 (yeniden denendi, çoğunlukla zararsız) ayrı sayılır.</summary>
+        static void DiskOlaylari(Mesaj r, int sistemDisk, string zaman)
         {
-            int sistemDisk = -1;
-            try
-            {
-                using (var s = new ManagementObjectSearcher("ASSOCIATORS OF {Win32_LogicalDisk.DeviceID='C:'} WHERE AssocClass=Win32_LogicalDiskToPartition"))
-                    foreach (ManagementObject o in s.Get()) { sistemDisk = Convert.ToInt32(o["DiskIndex"]); break; }
-            }
-            catch { }
-            r["sistem_disk"] = sistemDisk.ToString();
-            // disk 7 bozuk kesim, 51 sayfalama sırasında hata, 153 işlem yeniden denendi; Ntfs 55 dosya sistemi bozuk;
-            // depolama denetleyicisi 129 yanıt vermedi (sıfırlandı)
+            string sistemHarf = Path.GetPathRoot(Environment.SystemDirectory).Substring(0, 1).ToUpperInvariant();
             var sorgu = "*[System[((Provider[@Name='disk'] and (EventID=7 or EventID=51 or EventID=153)) or (Provider[@Name='Ntfs' or @Name='Microsoft-Windows-Ntfs'] and EventID=55) or " +
                         "(Provider[@Name='storahci' or @Name='stornvme' or @Name='iaStorA' or @Name='iaStorAC' or @Name='iaStorAVC' or @Name='iaStorV' or @Name='amdsata' or @Name='amd_sata'] and EventID=129))" + zaman + "]]";
-            int hata = 0, sifirlama = 0; var detay = new List<string>();
+            int hata = 0, y153 = 0, sifirlama = 0; var gunler = new HashSet<DateTime>(); var detay = new List<string>();
             try
             {
                 using (var rd = new EventLogReader(new EventLogQuery("System", PathType.LogName, sorgu) { ReverseDirection = true }))
-                    for (var e = rd.ReadEvent(); e != null && hata + sifirlama < 500; e = rd.ReadEvent())
+                    for (var e = rd.ReadEvent(); e != null && hata + y153 + sifirlama < 1000; e = rd.ReadEvent())
                         using (e)
                         {
                             string kaynak = e.ProviderName ?? "";
@@ -208,93 +213,100 @@ namespace Sem.Ajan
                                 var m = System.Text.RegularExpressions.Regex.Match(aygit, @"Harddisk(\d+)");
                                 if (sistemDisk >= 0 && m.Success && m.Groups[1].Value != sistemDisk.ToString()) continue;
                             }
-                            bool sifir = e.Id == 129;
-                            if (sifir) sifirlama++; else hata++;
-                            if (detay.Count < 5)
-                                detay.Add((e.TimeCreated ?? DateTime.Now).ToString("yyyy-MM-dd HH:mm") + "," + (sifir ? "129" : kaynak.Contains("tfs") ? "ntfs55" : e.Id.ToString()));
+                            else if (kaynak.Contains("tfs"))
+                            {
+                                // Ntfs 55: başka sürücü harfi (USB bellek) ise sayılmaz
+                                string metin = ""; try { metin = string.Join(" ", e.Properties.Select(p => Convert.ToString(p.Value))); } catch { }
+                                var m = System.Text.RegularExpressions.Regex.Match(metin, @"\b([A-Za-z]):");
+                                if (m.Success && m.Groups[1].Value.ToUpperInvariant() != sistemHarf) continue;
+                            }
+                            var z = e.TimeCreated ?? DateTime.Now;
+                            string kod = e.Id == 129 ? "129" : kaynak.Contains("tfs") ? "ntfs55" : e.Id.ToString();
+                            if (kod == "129") sifirlama++;
+                            else if (kod == "153") y153++;
+                            else { hata++; gunler.Add(z.Date); }
+                            if (detay.Count < 5 && kod != "153") detay.Add(z.ToString("yyyy-MM-dd HH:mm") + "," + kod);
                         }
             }
             catch { }
-            r["olay_disk"] = hata.ToString(); r["olay_disk_sifir"] = sifirlama.ToString(); r["olay_disk_detay"] = string.Join(";", detay);
-            // SMART: disk kendi arızasını öngörüyor mu
-            try
-            {
-                using (var s = new ManagementObjectSearcher(@"root\WMI", "SELECT PredictFailure FROM MSStorageDriver_FailurePredictStatus"))
-                    foreach (ManagementObject o in s.Get()) if (Convert.ToBoolean(o["PredictFailure"])) r["smart_uyari"] = "1";
-            }
-            catch { }
-            // Güvenilirlik sayaçları (sistem diski): çalışma saati, sıcaklık, düzeltilemeyen hata, aşınma
-            try
-            {
-                using (var s = new ManagementObjectSearcher(@"root\Microsoft\Windows\Storage", "SELECT DeviceId, PowerOnHours, Temperature, ReadErrorsUncorrected, WriteErrorsUncorrected, Wear FROM MSFT_StorageReliabilityCounter"))
-                    foreach (ManagementObject o in s.Get())
-                    {
-                        if (sistemDisk >= 0 && Convert.ToString(o["DeviceId"]) != sistemDisk.ToString()) continue;
-                        string V(string ad) { try { var v = o[ad]; return v == null ? "" : Convert.ToString(v); } catch { return ""; } }
-                        r["disk_saat"] = V("PowerOnHours"); r["disk_isi"] = V("Temperature"); r["disk_asinma"] = V("Wear");
-                        long a, b; long.TryParse(V("ReadErrorsUncorrected"), out a); long.TryParse(V("WriteErrorsUncorrected"), out b);
-                        if (V("ReadErrorsUncorrected") != "" || V("WriteErrorsUncorrected") != "") r["disk_duzeltilemeyen"] = (a + b).ToString();
-                        break;
-                    }
-            }
-            catch { }
+            r["olay_disk"] = hata.ToString(); r["olay_disk_gun"] = gunler.Count.ToString(); r["olay_disk153"] = y153.ToString();
+            r["olay_disk_sifir"] = sifirlama.ToString(); r["olay_disk_detay"] = string.Join(";", detay);
+        }
+
+        /// <summary>WHEA: düzeltilemeyen (seviye 1-2) sayısı ve düzeltilmiş (seviye 3) hataların en kalabalık günü.</summary>
+        static void Whea(Mesaj r, string zaman)
+        {
+            r["olay_whea"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (Level=1 or Level=2)" + zaman + "]]").ToString();
+            var gun = new Dictionary<DateTime, int>();
+            foreach (var e in Olaylar("System", "*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (Level=3 or Level=4)" + zaman + "]]", 1500))
+                using (e) { var d = (e.TimeCreated ?? DateTime.Now).Date; gun.TryGetValue(d, out var n); gun[d] = n + 1; }
+            r["olay_whea_duz"] = gun.Values.Sum().ToString(); r["olay_whea_duz_gun"] = (gun.Count > 0 ? gun.Values.Max() : 0).ToString();
         }
 
         public static Mesaj Veri(bool tam = true)
         {
+            var sure = Stopwatch.StartNew();
             var r = Mesaj.Basari();
-            long hafta = 7L * 86400000;
-            string zaman = " and TimeCreated[timediff(@SystemTime) <= " + hafta + "]";
+            string zaman = Zaman(7);
             try
             {
                 using (var s = new ManagementObjectSearcher("SELECT Name, MaxClockSpeed, NumberOfCores FROM Win32_Processor"))
                     foreach (ManagementObject o in s.Get()) { r["islemci"] = Convert.ToString(o["Name"]).Trim(); r["max_mhz"] = Convert.ToString(o["MaxClockSpeed"]); r["cekirdek"] = Convert.ToString(o["NumberOfCores"]); }
             }
             catch { }
-            try
+            if (tam)
             {
-                var taraklar = new List<string>(); long toplam = 0;
-                using (var s = new ManagementObjectSearcher("SELECT Capacity, Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
-                    foreach (ManagementObject o in s.Get())
-                    {
-                        long cap = Convert.ToInt64(o["Capacity"]); toplam += cap;
-                        var hz = Convert.ToString(o["ConfiguredClockSpeed"] ?? o["Speed"]);
-                        taraklar.Add(cap / 1073741824 + " GB" + (hz != "" && hz != "0" ? " " + hz + " MHz" : ""));
-                    }
-                r["ram_tarak"] = taraklar.Count.ToString(); r["ram_detay"] = string.Join(" + ", taraklar); r["ram_gb"] = (toplam / 1073741824.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-                using (var s = new ManagementObjectSearcher("SELECT TotalVisibleMemorySize, LastBootUpTime FROM Win32_OperatingSystem"))
-                    foreach (ManagementObject o in s.Get())
-                    {
-                        r["ram_gorunen_gb"] = (Convert.ToInt64(o["TotalVisibleMemorySize"]) / 1048576.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-                        var b = ManagementDateTimeConverter.ToDateTime(Convert.ToString(o["LastBootUpTime"]));
-                        r["acilis"] = Satir.Zaman(b);
-                    }
+                try
+                {
+                    var taraklar = new List<string>(); long toplam = 0;
+                    using (var s = new ManagementObjectSearcher("SELECT Capacity, Speed, ConfiguredClockSpeed FROM Win32_PhysicalMemory"))
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            long cap = Convert.ToInt64(o["Capacity"]); toplam += cap;
+                            var hz = Convert.ToString(o["ConfiguredClockSpeed"] ?? o["Speed"]);
+                            taraklar.Add(cap / 1073741824 + " GB" + (hz != "" && hz != "0" ? " " + hz + " MHz" : ""));
+                        }
+                    r["ram_tarak"] = taraklar.Count.ToString(); r["ram_detay"] = string.Join(" + ", taraklar); r["ram_gb"] = (toplam / 1073741824.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                    using (var s = new ManagementObjectSearcher("SELECT TotalVisibleMemorySize, LastBootUpTime FROM Win32_OperatingSystem"))
+                        foreach (ManagementObject o in s.Get())
+                        {
+                            r["ram_gorunen_gb"] = (Convert.ToInt64(o["TotalVisibleMemorySize"]) / 1048576.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                            var b = ManagementDateTimeConverter.ToDateTime(Convert.ToString(o["LastBootUpTime"]));
+                            r["acilis"] = Satir.Zaman(b);
+                        }
+                }
+                catch { }
+                r["guc"] = GucPlani();
+                r["hizli_baslatma"] = HizliBaslatma() ? "1" : "0";
+                try
+                {
+                    var c = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
+                    r["disk_bos_gb"] = (c.AvailableFreeSpace / 1073741824.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                    r["disk_yuzde"] = ((int)(c.AvailableFreeSpace * 100.0 / Math.Max(1, c.TotalSize))).ToString();
+                }
+                catch { }
+                // Son 7 günün olayları
+                r["olay_kisma"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-Kernel-Processor-Power'] and (EventID=37)" + zaman + "]]").ToString();
+                try { Whea(r, zaman); } catch { }
+                r["olay_guc41"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=41)" + zaman + "]]").ToString();
+                r["olay_sicaklik"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=86 or EventID=88)" + zaman + "]]").ToString();
+                // Yavaş bilgiler (disk SMART, ping, güncelleme, lisans...) arka planda 30 dakikada bir toplanır; burada hazır değer kullanılır
+                try { YavasEkle(r); } catch { }
+                int sistemDisk = Envanter.SistemDiskNo(); r["sistem_disk"] = sistemDisk.ToString();
+                try { DiskOlaylari(r, sistemDisk, zaman); } catch { }
+                try { Kontrol(r); } catch { }
+                try
+                {
+                    // Sıcaklık: 5 dakikalık ölçümün son değeri (okuma ayrı süreçte yapıldığı için burada beklenmez)
+                    r["sicaklik_surucu"] = Sensor.SurucuVar() ? "1" : "0";
+                    foreach (var kv in Sensor.SonDeger()) r["sn_" + kv.Key] = kv.Value;
+                }
+                catch { }
             }
-            catch { }
-            r["guc"] = GucPlani();
-            r["hizli_baslatma"] = HizliBaslatma() ? "1" : "0";
-            try
-            {
-                var c = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory));
-                r["disk_bos_gb"] = (c.AvailableFreeSpace / 1073741824.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-                r["disk_yuzde"] = ((int)(c.AvailableFreeSpace * 100.0 / Math.Max(1, c.TotalSize))).ToString();
-            }
-            catch { }
-            try { var dl = Envanter.Diskler(); r["disk_tur"] = string.Join(", ", dl.Select(x => x.Tur + (x.Saglik != "" ? " " + x.Saglik : ""))); } catch { }
-            // Son 7 günün olayları
-            r["olay_kisma"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-Kernel-Processor-Power'] and (EventID=37)" + zaman + "]]").ToString();
-            r["olay_whea"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (Level=1 or Level=2 or Level=3)" + zaman + "]]").ToString();
-            r["olay_guc41"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=41)" + zaman + "]]").ToString();
-            DiskSagligi(r, zaman);
-            r["olay_sicaklik"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=86 or EventID=88)" + zaman + "]]").ToString();
-            if (tam) try { Kontrol(r); } catch { }
-            if (tam) try
-            {
-                r["sicaklik_surucu"] = Sensor.SurucuVar() ? "1" : "0";
-                foreach (var kv in Sensor.Oku()) r["sn_" + kv.Key] = kv.Value;
-            }
-            catch { }
             lock (k) r.Veri = File.Exists(Dosya) ? File.ReadAllBytes(Dosya) : new byte[0];
+            // Saat en son yazılır: panel gecikmeyi (gidiş-dönüş - işlem süresi) düşerek karşılaştırır
+            r["islem_ms"] = sure.ElapsedMilliseconds.ToString();
+            r["saat_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
             return r;
         }
 
@@ -302,17 +314,37 @@ namespace Sem.Ajan
         const string YuksekPerformans = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
         static readonly string[] Korunan = { "system", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "svchost", "explorer", "dwm", "sem", "msmpeng", "spoolsv", "fontdrvhost", "registry", "memory compression", "audiodg", "searchindexer", "taskhostw", "sihost", "ctfmon" };
 
-        static string Calistir(string exe, string arg, int ms = 60000)
+        static string Calistir(string exe, string arg, int ms = 60000) => Komut(exe, arg, ms).metin;
+
+        /// <summary>Komutu çalıştırır; çıktı arka planda okunur, süre dolarsa işlem (alt işlemleriyle) sonlandırılır.</summary>
+        static (int kod, string metin, bool asim) Komut(string exe, string arg, int ms, Encoding enc = null)
         {
-            var p = new ProcessStartInfo(exe, arg) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, StandardOutputEncoding = Encoding.Default };
-            using (var x = Process.Start(p)) { var o = x.StandardOutput.ReadToEnd() + x.StandardError.ReadToEnd(); x.WaitForExit(ms); return o.Trim(); }
+            var p = new ProcessStartInfo(exe, arg) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, StandardOutputEncoding = enc ?? Encoding.Default };
+            using (var x = Process.Start(p))
+            {
+                var o = x.StandardOutput.ReadToEndAsync(); var e = x.StandardError.ReadToEndAsync();
+                string Al(System.Threading.Tasks.Task<string> t, int bekle) { try { return t.Wait(bekle) ? t.Result : ""; } catch { return ""; } }
+                if (!x.WaitForExit(ms))
+                {
+                    AgacOldur(x);
+                    return (-1, (Al(o, 2000) + Al(e, 500)).Trim(), true);
+                }
+                return (x.ExitCode, (Al(o, 10000) + Al(e, 2000)).Trim(), false);
+            }
+        }
+
+        /// <summary>İşlemi ve başlattığı alt işlemleri sonlandırır.</summary>
+        static void AgacOldur(Process x)
+        {
+            try { using (var k = Process.Start(new ProcessStartInfo("taskkill.exe", "/T /F /PID " + x.Id) { UseShellExecute = false, CreateNoWindow = true })) k.WaitForExit(15000); } catch { }
+            try { if (!x.HasExited) x.Kill(); } catch { }
         }
 
         // ------------------------------------------------------------ İşlem kaydı
         // Çöz ile başlatılan her işlem islemler.txt'ye yazılır; panel sonradan açıldığında da
         // durumu (sürüyor / bitti / hata), ilerlemesi ve sonucu görülür.
         // Satır: id|baslangic|bitis|islem|ad|durum(s,t,h,y)|ilerleme(%)|asama|sonuc|ek
-        class Kayit { public string Id, Bas, Bit = "", Islem, Ad = "", Durum = "s", Ilerleme = "", Asama = "", Sonuc = "", Ek = ""; public int Taban, Agirlik = 100; public string AsamaAd = ""; }
+        class Kayit { public string Id, Bas, Bit = "", Islem, Ad = "", Durum = "s", Ilerleme = "", Asama = "", Sonuc = "", Ek = ""; public int Taban, Agirlik = 100, EnCok = -1; public string AsamaAd = ""; }
         static string IslemDosya => Path.Combine(AjanAyar.Klasor, "islemler.txt");
         static readonly object ik = new object();
         static readonly HashSet<string> suren = new HashSet<string>();
@@ -358,6 +390,16 @@ namespace Sem.Ajan
             r.Bit = Simdi(); r.Durum = ok ? "t" : "h"; r.Sonuc = sonuc; r.Ek = ek; if (ok) r.Ilerleme = "100";
             Yaz(r); lock (ik) suren.Remove(r.Id);
             Gunluk.Yaz("İşlem " + r.Islem + ": " + sonuc);
+            // Onarım sonrası taramada eski (önbellekteki) değerler görünmesin
+            YavasGecersiz();
+        }
+
+        /// <summary>Servis başlarken çağrılır: önceki çalışmadan "sürüyor" kalan kayıtlar yarıda kalmıştır.</summary>
+        static void YaridaKalanlariIsaretle()
+        {
+            lock (ik)
+                foreach (var x in KayitlariOku().Where(x => x.Durum == "s" && !suren.Contains(x.Id)))
+                { x.Durum = "y"; x.Bit = Simdi(); x.Sonuc = "Yarıda kaldı (bilgisayar kapandı ya da Sem yeniden başladı)"; Yaz(x); }
         }
 
         /// <summary>İşlem listesi (panel Teşhis'te gösterir). Servis yeniden başladıysa yarıda kalanlar işaretlenir.</summary>
@@ -491,42 +533,30 @@ namespace Sem.Ajan
 
         static (bool ok, string sonuc, string ek) DiskTaraIc(Kayit r, string onek)
         {
-            // chkdsk /scan: disk kullanılırken salt tarama yapar. İlerlemeyi satır satır okuyup kaydeder.
+            // chkdsk /scan: disk kullanılırken salt tarama yapar. İlerlemeyi satır satır okuyup kaydeder; 3 saatte bitmezse durdurulur.
             Encoding oem; try { oem = Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage); } catch { oem = Encoding.Default; }
-            var psi = new ProcessStartInfo("chkdsk.exe", "C: /scan") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true, StandardOutputEncoding = oem };
             var asamaRx = new System.Text.RegularExpressions.Regex(@"^\s*(Stage|Aşama|A.ama)\s*(\d)\s*:\s*(.+)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             var topRx = new System.Text.RegularExpressions.Regex(@"(Total|Toplam)\s*:\s*%?\s*(\d{1,3})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            var tum = new StringBuilder(); var satir = new StringBuilder();
             var sonYaz = DateTime.MinValue;
             r.AsamaAd = onek + "Disk taraması başlıyor"; r.Asama = r.AsamaAd; Ilerle(r, "0"); Yaz(r);
-            using (var x = Process.Start(psi))
+            var x = Izle("chkdsk.exe", "C: /scan", oem, s =>
             {
-                x.PriorityClass = ProcessPriorityClass.BelowNormal;
-                int ch;
-                while ((ch = x.StandardOutput.Read()) >= 0)
-                {
-                    if (ch != '\r' && ch != '\n') { satir.Append((char)ch); continue; }
-                    var s = satir.ToString().Trim(); satir.Clear();
-                    if (s == "") continue;
-                    tum.AppendLine(s);
-                    var a = asamaRx.Match(s);
-                    if (a.Success) { r.AsamaAd = onek + "Disk · bölüm " + a.Groups[2].Value + "/3: " + a.Groups[3].Value.Trim().TrimEnd('.', ' '); r.Asama = r.AsamaAd; }
-                    var t = topRx.Match(s);
-                    if (t.Success) Ilerle(r, t.Groups[2].Value);
-                    if (a.Success || (DateTime.Now - sonYaz).TotalSeconds > 3) { sonYaz = DateTime.Now; Yaz(r); }
-                }
-                x.WaitForExit(3 * 60 * 60 * 1000);
-                // chkdsk çıkış kodu: 0 temiz, 1 hata bulunup düzeltildi, 2 temizlik yapıldı, 3 hata var (onarım gerekli)
-                int kod = x.HasExited ? x.ExitCode : -1;
-                var son = tum.ToString().Split('\n').Select(y => y.Trim()).Where(y => y != "" && !topRx.IsMatch(y)).ToList();
-                var ozet = string.Join(" ", son.Skip(Math.Max(0, son.Count - 2)));
-                DetayEkle(r, "Disk taraması (chkdsk C: /scan)", new[] { "Sonuç kodu " + kod + (kod == 0 ? " (temiz)" : kod == 1 ? " (hata bulunup düzeltildi)" : kod == 3 ? " (hata var, onarım gerekli)" : "") }
-                    .Concat(son.Where(y => !asamaRx.IsMatch(y) && YuzdeVarMi(y) == false).Skip(Math.Max(0, son.Count - 25)).Select(y => "- " + y)));
-                if (kod == 0 || kod == 2) return (true, "Disk temiz, sorun bulunmadı.", "");
-                if (kod == 1) return (true, "Hatalar bulundu ve düzeltildi.", "");
-                if (kod == 3) return (false, "Diskte hata bulundu, onarım gerekiyor. " + ozet, "diskonar");
-                return (false, "Tarama tamamlanamadı. " + ozet, "");
-            }
+                var a = asamaRx.Match(s);
+                if (a.Success) { r.AsamaAd = onek + "Disk · bölüm " + a.Groups[2].Value + "/3: " + a.Groups[3].Value.Trim().TrimEnd('.', ' '); r.Asama = r.AsamaAd; }
+                var t = topRx.Match(s);
+                if (t.Success) Ilerle(r, t.Groups[2].Value);
+                if (a.Success || (DateTime.Now - sonYaz).TotalSeconds > 3) { sonYaz = DateTime.Now; Yaz(r); }
+            }, 180);
+            // chkdsk çıkış kodu: 0 temiz, 1 hata bulunup düzeltildi, 2 temizlik yapıldı, 3 hata var (onarım gerekli)
+            int kod = x.kod;
+            var son = x.metin.Split('\n').Select(y => y.Trim()).Where(y => y != "" && !topRx.IsMatch(y)).ToList();
+            var ozet = string.Join(" ", son.Skip(Math.Max(0, son.Count - 2)));
+            DetayEkle(r, "Disk taraması (chkdsk C: /scan)", new[] { "Sonuç kodu " + kod + (kod == 0 ? " (temiz)" : kod == 1 ? " (hata bulunup düzeltildi)" : kod == 3 ? " (hata var, onarım gerekli)" : "") }
+                .Concat(son.Where(y => !asamaRx.IsMatch(y) && YuzdeVarMi(y) == false).Skip(Math.Max(0, son.Count - 25)).Select(y => "- " + y)));
+            if (kod == 0 || kod == 2) return (true, "Disk temiz, sorun bulunmadı.", "");
+            if (kod == 1) return (true, "Hatalar bulundu ve düzeltildi.", "");
+            if (kod == 3) return (false, "Diskte hata bulundu, onarım gerekiyor. " + ozet, "diskonar");
+            return (false, "Tarama tamamlanamadı. " + ozet, "");
         }
     }
 }

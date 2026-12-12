@@ -64,7 +64,7 @@ namespace Sem.Ajan
                 if (ozet != PawnSha256) { File.Delete(dosya); return (false, "İndirilen sürücü doğrulanamadı, kurulmadı"); }
                 using (var p = Process.Start(new ProcessStartInfo(dosya, "-install -silent") { UseShellExecute = false, CreateNoWindow = true }))
                 {
-                    p.WaitForExit(120000);
+                    if (!p.WaitForExit(120000)) { try { p.Kill(); } catch { } }
                     if (!SurucuVar()) return (false, "Sürücü kurulamadı (kod " + (p.HasExited ? p.ExitCode.ToString() : "?") + ")");
                 }
                 return (true, "Sıcaklık sürücüsü (PawnIO " + PawnSurum + ") kuruldu");
@@ -80,7 +80,7 @@ namespace Sem.Ajan
                 string kaldir;
                 using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO")) kaldir = Convert.ToString(k?.GetValue("QuietUninstallString")) ?? "";
                 if (kaldir == "") return (true, "Sürücü zaten kurulu değil");
-                using (var p = Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + kaldir + "\"") { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(120000);
+                using (var p = Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + kaldir + "\"") { UseShellExecute = false, CreateNoWindow = true })) if (!p.WaitForExit(120000)) { try { p.Kill(); } catch { } }
                 return SurucuVar() ? (false, "Sürücü kaldırılamadı") : (true, "Sıcaklık sürücüsü kaldırıldı");
             }
             catch (Exception e) { return (false, e.Message); }
@@ -88,6 +88,14 @@ namespace Sem.Ajan
 
         static DateTime sonOkuma = DateTime.MinValue; static Dictionary<string, string> son = new Dictionary<string, string>();
         static readonly object k = new object();
+
+        /// <summary>Son okunan değerler (beklemeden; 5 dakikalık ölçüm tazeler). Hiç okunmadıysa boş.</summary>
+        public static Dictionary<string, string> SonDeger()
+        {
+            var d = son;
+            if (sonOkuma == DateTime.MinValue || (DateTime.Now - sonOkuma).TotalMinutes > 15) return new Dictionary<string, string>();
+            return new Dictionary<string, string>(d);
+        }
 
         /// <summary>Ayrı süreçte okur (en fazla dakikada bir; arada son değer kullanılır). Sürücü yoksa boş döner.</summary>
         public static Dictionary<string, string> Oku()
