@@ -62,6 +62,19 @@ namespace Sem.Rapor
                 case "RAPOR_GRUPLAR": return !panel ? Mesaj.Hata(PanelYok) : Gruplar();
                 case "RAPOR_GRUP": if (!panel) return Mesaj.Hata(PanelYok); ayar.PanelAd = pc; return GrupSec(m);
                 case "RAPOR_KAPAT": return !panel ? Mesaj.Hata(PanelYok) : Kapat(m["cikis"] == "1");
+                // Rapor bilgisayarının kendisi izinli bilgisayarlara kısayolu dağıtır: hedef yalnız gönderenin kendi adresi olabilir
+                // (bir bilgisayar başkasını yalnız kendine yönlendirebilir); panelden gelen kısayol isteği ulaşmasa da kısayol gelir.
+                case "RAPOR_KISAYOL_HOST":
+                    {
+                        if (kimden == "" || pc == "") return Mesaj.Hata("Gönderen bilinmiyor");
+                        var sev = m["seviye"];
+                        if (sev != "gor" && sev != "yonet") return Mesaj.Hata("Geçersiz izin");
+                        var hedef = kimden + "|" + pc + "|" + sev;
+                        if (KisayolHedef() == hedef) return Mesaj.Basari();
+                        try { Kisayol(hedef); } catch (Exception e) { return Mesaj.Hata(e.Message); }
+                        Gunluk("Raporlar kısayolu rapor bilgisayarından geldi: " + hedef);
+                        return Mesaj.Basari();
+                    }
                 case "RAPOR_KISAYOL":
                     if (!panel) { Gunluk("Kısayol isteği reddedildi: gönderen " + kim + ", kayıtlı panel " + (ayar.PanelAd ?? "")); return Mesaj.Hata(PanelYok); }
                     try { Kisayol(m["hedef"]); } catch (Exception e) { return Mesaj.Hata(e.Message); }

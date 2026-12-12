@@ -813,7 +813,9 @@ namespace Sem.Yonetici
                 string h;
                 try { var c = Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_KISAYOL") { ["hedef"] = hedef }, 8000); h = c.Tamam ? "" : c["aciklama"]; }
                 catch (Exception e) { h = e.Message; }
-                if (h != "") Ajan.Gunluk.Yaz("Raporlar kısayolu (" + p.Ad + "): " + h);
+                // Hata Etkinlik'e bir kez yazılır (aynı hata tekrar yazılmaz): neden gelmediği panelden görünsün
+                string once; lock (kisayolHatasi) { kisayolHatasi.TryGetValue(p.Ad, out once); kisayolHatasi[p.Ad] = h; }
+                if (h != "" && h != once) Kaydet(p.Baslik + ": Raporlar kısayolu konamadı (" + h + "). Rapor bilgisayarı da 10 dakikada bir dener.", 2);
             }
         }
 
@@ -2407,6 +2409,7 @@ namespace Sem.Yonetici
         // ------------------------------------------------------------------ Sürükle-bırak: dosya gönderme ve grup değiştirme
         static readonly string KartVerisi = typeof(PcKart).FullName;
         volatile bool yoneticiIsaretlendi;
+        readonly Dictionary<string, string> kisayolHatasi = new Dictionary<string, string>();
         const string GrupVerisi = "SemGrupSirasi";
 
         void BirakmaHedefi(Control c)

@@ -256,6 +256,7 @@ namespace Sem.Rapor
                     try { SahiplikBildir(); } catch (Exception e) { Gunluk("Sahiplik: " + e.Message); }
                     try { SureleriYenidenOku(); } catch (Exception e) { Gunluk("Süre yeniden okuma: " + e.Message); }
                     try { SuresiDolanlariEskiyeAl(); } catch (Exception e) { Gunluk("Süresi dolan: " + e.Message); }
+                    try { KisayollariDagit(); } catch (Exception e) { Gunluk("Kısayol dağıtımı: " + e.Message); }
                 }
                 if (yedekIste || (DateTime.Now - sonYedekDeneme).TotalMinutes >= 10)
                 {
@@ -268,6 +269,37 @@ namespace Sem.Rapor
         }
 
         class GirisGerekli : Exception { }
+
+        /// <summary>
+        /// İzin verilen (Görüntüle / Yönet) bilgisayarlara "Raporlar" kısayolunu rapor bilgisayarı da gönderir (10 dakikada bir, ağda bulunanlara).
+        /// Panelin gönderdiği kısayol bir sebeple ulaşmasa bile kısayol ve tepsi menüsündeki "Raporlar" gelir. Bu bilgisayarın kendisi de izinliyse kısayol burada da kurulur.
+        /// </summary>
+        static DateTime sonDagitim = DateTime.MinValue;
+        static void KisayollariDagit()
+        {
+            if (!ayar.Acik || (DateTime.Now - sonDagitim).TotalMinutes < 10) return;
+            sonDagitim = DateTime.Now;
+            var izin = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in (ayar.Izinler ?? "").Split(';')) { var p = x.Split('='); if (p.Length == 2 && (p[1] == "gor" || p[1] == "yonet")) izin[p[0].Trim()] = p[1]; }
+            if (izin.Count == 0) return;
+            if (izin.TryGetValue(Environment.MachineName, out var ben))
+            {
+                var h = "127.0.0.1|" + Environment.MachineName + "|" + ben;
+                if (KisayolHedef() == "") try { Kisayol(h); } catch (Exception e) { Gunluk("Kendi kısayolu: " + e.Message); }
+            }
+            var anahtar = AjanAyar.Oku().Anahtar;
+            if (anahtar == null) return;
+            foreach (var k in Kesif.Sor(1500))
+            {
+                if (!izin.TryGetValue(k.Ad ?? "", out var sev) || k.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    var c = Ag.Gonder(k.Ip, anahtar, new Mesaj("RAPOR_KISAYOL_HOST") { ["seviye"] = sev }, 8000);
+                    if (!c.Tamam && !c["aciklama"].StartsWith("Bilinmeyen")) Gunluk("Kısayol " + k.Ad + ": " + c["aciklama"]);
+                }
+                catch (Exception e) { Gunluk("Kısayol " + k.Ad + ": " + e.Message); }
+            }
+        }
 
         /// <summary>Süresi dolan (bitiş günü geçmiş) güncel rapor Eskiler'e alınır; dosyası Eski\&lt;tür&gt; klasörüne taşınır (Osman 1.9.6).</summary>
         static void SuresiDolanlariEskiyeAl()
