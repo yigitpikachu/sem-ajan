@@ -1,4 +1,4 @@
-// Önizleme sahneleri: panel diyalogları ve merkez sayfaları (sahte bilgisayarlar, sahte veriler).
+﻿// Önizleme sahneleri: panel diyalogları ve merkez sayfaları (sahte bilgisayarlar, sahte veriler).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -55,8 +55,8 @@ namespace Sem.Arayuz
             l.Add(("71-gruplar-ve-bilgisayar-ekle", () => YanYana(Pencere(new GruplarForm()), Pencere(Diyalog.MetinFormu("Bilgisayar ekle", "Liste kendiliğinden dolar. Bir bilgisayar görünmüyorsa IP adresini yazın (ör. 192.168.1.25).", "", "Ekle")))));
             l.Add(("72-bilgisayari-duzenle", () => Pencere(new PcDuzenleForm(pc(), false))));
             l.Add(("73-dosya-tarayici", () => Pencere(new DosyaTarayici(pc()))));
-            l.Add(("74-duyurular-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 1)));
-            l.Add(("75-etkinlik-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 2)));
+            l.Add(("74-duyurular-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 1, f => f.OnizlemeDuyurular())));
+            l.Add(("75-etkinlik-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 2, f => f.OnizlemeKayitlar())));
             l.Add(("76-yazici-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 3)));
             l.Add(("77-internet-ve-ag-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 4)));
             l.Add(("78-sorunlar-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 5)));

@@ -361,11 +361,10 @@ namespace Sem.Yonetici
             if (e.Index < 0) return;
             var k = (DuyuruKaydi)Items[e.Index];
             var g = e.Graphics; Tema.Kaliteli(g);
-            var b0 = e.Bounds;
+            var b0 = e.Bounds; b0.Width = Math.Min(b0.Width, Parent?.Width ?? b0.Width); // gizli kaydırma çubuğunun altına taşmasın
             using (var b = new SolidBrush(Renk.Yuzey)) g.FillRectangle(b, b0);
             if ((e.State & DrawItemState.Selected) != 0)
-                using (var yol = Tema.Yuvarlak(new RectangleF(b0.X + Tema.S(6), b0.Y + Tema.S(3), b0.Width - Tema.S(12), b0.Height - Tema.S(6)), Tema.S(10)))
-                using (var b = new SolidBrush(Renk.Hover)) g.FillPath(b, yol);
+                Tema.Doldur(g, new RectangleF(b0.X, b0.Y + Tema.S(2), b0.Width, b0.Height - Tema.S(4)), Tema.S(Olcu.Yaricap), Renk.Secili);
             Tema.IkonCiz(g, Ik.Megafon, 13f, Renk.Yazi2, new RectangleF(b0.X + Tema.S(14), b0.Y, Tema.S(32), b0.Height));
             float x = b0.X + Tema.S(56), sag = Tema.S(220);
             Tema.YaziCiz(g, k.Baslik == "" ? "Duyuru" : k.Baslik, Tema.YaziKalin(10.5f), Renk.Yazi, new RectangleF(x, b0.Y + Tema.S(12), b0.Width - x - sag, Tema.S(24)));
@@ -522,7 +521,7 @@ namespace Sem.Yonetici
             var o = (Oge)Items[e.Index];
             var g = e.Graphics; Tema.Kaliteli(g);
             using (var b = new SolidBrush(Renk.Yuzey)) g.FillRectangle(b, e.Bounds);
-            var b0 = e.Bounds;
+            var b0 = e.Bounds; b0.Width = Math.Min(b0.Width, Parent?.Width ?? b0.Width); // gizli kaydırma çubuğunun altına taşmasın
             Color c = o.Tur == 1 ? Renk.Yesil : o.Tur == 2 ? Renk.Hata : Renk.Mavi;
             string ik = o.Tur == 1 ? Ik.TikDaire : o.Tur == 2 ? Ik.HataDaire : Ik.Bilgi;
             Tema.IkonCiz(g, ik, 12f, c, new RectangleF(b0.X + Tema.S(16), b0.Y, Tema.S(28), b0.Height));

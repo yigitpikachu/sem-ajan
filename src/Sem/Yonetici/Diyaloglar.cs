@@ -928,7 +928,7 @@ namespace Sem.Yonetici
         {
             this.secenekler = secenekler;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent; Height = Tema.S(36); Cursor = Cursors.Hand;
+            BackColor = Color.Transparent; Height = Tema.S(Olcu.Buton); Cursor = Cursors.Hand;
         }
 
         protected override void OnMouseMove(MouseEventArgs e) { int i = alanlar.FindIndex(a => a.Contains(e.Location)); if (i != uzerinde) { uzerinde = i; Invalidate(); } }
@@ -940,7 +940,7 @@ namespace Sem.Yonetici
             var g = e.Graphics; Tema.Kaliteli(g);
             alanlar.Clear();
             float x = 0;
-            var f = Tema.Yazi(9.5f);
+            var f = Tema.Yazi(Tema.Pt.Govde);
                 for (int i = 0; i < secenekler.Length; i++)
                 {
                     var (metin, renk) = secenekler[i];
@@ -948,11 +948,9 @@ namespace Sem.Yonetici
                     float w = Tema.Olc(g, metin, f) + Tema.S(renk == Color.Empty ? 24 : 40);
                     var r = new RectangleF(x, 0.5f, w, Height - 1.5f);
                     alanlar.Add(r);
-                    using (var yol = Tema.Yuvarlak(r, r.Height / 2))
-                    {
-                        using (var b = new SolidBrush(s ? Renk.Acik(renk == Color.Empty ? Renk.Mavi : renk, 34) : i == uzerinde ? Renk.Hover : Renk.Yuzey)) g.FillPath(b, yol);
-                        using (var pen = new Pen(s ? (renk == Color.Empty ? Renk.Mavi : renk) : Renk.CizgiKoyu, s ? Tema.S(1.5f) : 1)) g.DrawPath(pen, yol);
-                    }
+                    // Seçili: vurgu zemini ve koyu yazı; diğerleri gri alan (kenarsız)
+                    Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), s ? Renk.VurguZemin : i == uzerinde ? Renk.Secili : Renk.Alan);
+                    if (s) Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), Color.Transparent, Renk.Mavi);
                     float tx = r.X + Tema.S(12);
                     if (renk != Color.Empty)
                     {

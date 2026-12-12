@@ -1,4 +1,4 @@
-// Önizleme sahneleri: Sağlık sayfası (sahte tarama sonuçları).
+﻿// Önizleme sahneleri: Sağlık sayfası (sahte tarama sonuçları).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -47,6 +47,31 @@ namespace Sem.Yonetici
             IEnumerable<Control> Hepsi(Control c) => c.Controls.Cast<Control>().SelectMany(x => new[] { x }.Concat(Hepsi(x)));
             return Hepsi(this).OfType<T>().FirstOrDefault();
         }
+        internal void OnizlemeDuyurular()
+        {
+            DuyuruKaydi K(string b, string m, int dk, params string[] okuyan)
+            {
+                var k = new DuyuruKaydi { Baslik = b, Metin = m, Zaman = DateTime.Now.AddMinutes(-dk) };
+                k.Hedef.AddRange(new[] { "OGRETMEN", "OGRETMEN-MSI", "IDARE-ELA", "IDARE-SUMEYYE", "KURUCU", "MUCAHIT" });
+                k.Ulasan.AddRange(k.Hedef.Where(h => h != "KURUCU"));
+                foreach (var o in okuyan) k.Okuyan[o] = k.Zaman.AddMinutes(2);
+                return k;
+            }
+            duyurular.Items.Clear();
+            duyurular.Items.Add(K("Toplantı", "Öğretmenler odasında 10 dakika sonra kısa bir toplantı yapılacaktır.", 12, "OGRETMEN", "IDARE-ELA", "IDARE-SUMEYYE"));
+            duyurular.Items.Add(K("Mesai bitiyor", "Mesai bitiyor. Bilgisayarlar birazdan kapanacak, lütfen işlerinizi kaydedin.", 60 * 20, "OGRETMEN", "OGRETMEN-MSI", "IDARE-ELA", "IDARE-SUMEYYE", "MUCAHIT"));
+            duyurular.Items.Add(K("Duyuru", "Yemek hazır, afiyet olsun!", 60 * 26, "MUCAHIT"));
+            if (duyurular.Items.Count > 0) duyurular.SelectedIndex = 0;
+        }
+        internal void OnizlemeKayitlar()
+        {
+            Kaydet("Duyuru gönderildi: Toplantı · 5 bilgisayara ulaştı", 1);
+            Kaydet("İdare (Sümeyye): Disk neredeyse dolu (Bilgisayar sağlığı)", 2);
+            Kaydet("Raporlar: Osman Kaya · RAM arşive eklendi", 0);
+            Kaydet("Öğretmen: geçici dosyalar temizlendi (6,1 GB)", 1);
+            Kaydet("Kurucu kapalı: duyuru açılınca gönderilecek", 0);
+        }
+
         internal void OnizlemeSaglikSec(params string[] adlar) => OnizlemeSayfaFormu<SaglikForm>()?.OnizlemeSec(adlar);
     }
 }

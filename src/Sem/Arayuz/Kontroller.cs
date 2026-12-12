@@ -299,6 +299,21 @@ namespace Sem.Arayuz
 
         protected override void OnClick(EventArgs e) { if (Enabled) Acik = !Acik; base.OnClick(e); }
 
+        /// <summary>Açıklama tek satıra sığmıyorsa satır iki satırlık açıklama kadar uzar (yazı anahtarın altına girmez).</summary>
+        int AciklamaYuksekligi(Graphics g, int yaziG) =>
+            (int)Math.Ceiling(g.MeasureString(Aciklama, Tema.Yazi(Tema.Pt.Ikincil), Math.Max(10, yaziG)).Height);
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (Aciklama == "" || Width < Tema.S(80) || !IsHandleCreated && Parent == null) return;
+            using (var g = CreateGraphics())
+            {
+                int ah = AciklamaYuksekligi(g, Width - Tema.S(46)), tek = (int)Math.Ceiling(g.MeasureString("Ag", Tema.Yazi(Tema.Pt.Ikincil)).Height);
+                int gerek = ah > tek * 1.5 ? Tema.S(30) + ah + Tema.S(10) : 0;
+                if (gerek > Height) Height = gerek;
+            }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
@@ -314,6 +329,14 @@ namespace Sem.Arayuz
                 Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Enabled ? Renk.Yazi : Renk.Yazi3, new RectangleF(0, 0, yaziG, Height));
             else
             {
+                int ah = AciklamaYuksekligi(g, yaziG);
+                float ust = (Height - Tema.S(20) - ah) / 2f;
+                if (ah > Tema.S(22))
+                {
+                    Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Enabled ? Renk.Yazi : Renk.Yazi3, new RectangleF(0, ust, yaziG, Tema.S(20)));
+                    Tema.YaziCiz(g, Aciklama, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(0, ust + Tema.S(20), yaziG, ah + Tema.S(2)), StringAlignment.Near, StringAlignment.Near, false);
+                    return;
+                }
                 float ort = Height / 2f;
                 Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Enabled ? Renk.Yazi : Renk.Yazi3, new RectangleF(0, ort - Tema.S(19), yaziG, Tema.S(20)));
                 Tema.YaziCiz(g, Aciklama, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(0, ort + Tema.S(1), yaziG, Tema.S(18)));
@@ -953,7 +976,12 @@ namespace Sem.Arayuz
             BackColor = Renk.Yuzey; Padding = Tema.Pd(14, 2, 14, 2);
         }
 
-        public T Ekle<T>(T c) where T : Control { c.BackColor = Renk.Yuzey; Controls.Add(c); c.VisibleChanged += (s, e) => Diz(); Diz(); return c; }
+        public T Ekle<T>(T c) where T : Control
+        {
+            c.BackColor = Renk.Yuzey; Controls.Add(c); c.VisibleChanged += (s, e) => Diz();
+            int sonH = c.Height; c.Resize += (s, e) => { if (c.Height != sonH) { sonH = c.Height; Diz(); } };
+            Diz(); return c;
+        }
 
         public void Diz()
         {

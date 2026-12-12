@@ -38,6 +38,7 @@ namespace Sem.Arayuz
                 catch (Exception e) { Console.WriteLine("HATA " + ad + ": " + e); }
             }
             Console.WriteLine(n + " önizleme");
+            Environment.Exit(0); // arka plan iş parçacıkları (ağ denemeleri) beklenmez
             return 0;
         }
 
