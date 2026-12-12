@@ -572,7 +572,13 @@ namespace Sem.Ajan
                 try { var ep = (IPEndPoint)c.Client.RemoteEndPoint; ip = (ep.Address.IsIPv4MappedToIPv6 ? ep.Address.MapToIPv4() : ep.Address).ToString(); } catch { }
                 return paylasim.Isle(m, ip) ?? Mesaj.Hata("Bilinmeyen komut: " + m.Komut);
             }
-            if (m.Komut.StartsWith("RAPOR_")) return Rapor.RaporArsivi.Isle(m, "") ?? Mesaj.Hata("Bilinmeyen komut: " + m.Komut);
+            if (m.Komut.StartsWith("RAPOR_"))
+            {
+                // Rapor yetkisi gönderenin gerçek adresinden bulunur
+                string rip = "?";
+                try { var ep = (IPEndPoint)c.Client.RemoteEndPoint; rip = (ep.Address.IsIPv4MappedToIPv6 ? ep.Address.MapToIPv4() : ep.Address).ToString(); } catch { }
+                return Rapor.RaporArsivi.Isle(m, rip) ?? Mesaj.Hata("Bilinmeyen komut: " + m.Komut);
+            }
             switch (m.Komut)
             {
                 case "DURUM": return Durum(c);

@@ -16,6 +16,8 @@ namespace Sem.Rapor
         public string Gonderen = "";
         public string DosyaAdi = "";
         public bool Pdf, Resim;
+        public long Boyut;         // bayt (çok büyükse indirilmez, atlananlara yazılır)
+        public bool Buyuk;         // 40 MB'tan büyük
         public string Sorgu;       // "rapor osman kaya" yazıldıysa aranan (dosyasız mesaj)
         public object Medya;       // Document ya da Photo
     }
@@ -59,9 +61,37 @@ namespace Sem.Rapor
 
         WTelegram.Client Istemci()
         {
-            if (c == null) { c = new WTelegram.Client(Ayar); c.FloodRetryThreshold = 120; }
+            // Bekleme (FLOOD_WAIT) kütüphanede sessizce değil, Dene() ile durum gösterilerek beklenir
+            if (c == null) { c = new WTelegram.Client(Ayar); c.FloodRetryThreshold = 0; }
             return c;
         }
+
+        /// <summary>Telegram "bekleyin" dediğinde (FLOOD_WAIT) kaç saniye beklendiği; 0 = bekleme bitti.</summary>
+        public Action<int> Bekliyor;
+        /// <summary>Beklerken iş durdurulursa (false) beklemeyi bırakır.</summary>
+        public Func<bool> Devam = () => true;
+
+        /// <summary>Telegram çağrısı: FLOOD_WAIT gelirse süre kadar bekleyip (durumda gösterilerek) en fazla 3 kez yeniden dener.</summary>
+        async Task<T> Dene<T>(Func<Task<T>> f)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { return await f(); }
+                catch (RpcException e) when (e.Message.StartsWith("FLOOD") && i < 3)
+                {
+                    int sn = Math.Max(1, e.X);
+                    RaporArsivi.Gunluk("Telegram " + sn + " sn bekletiyor (" + e.Message + ")");
+                    if (sn > 900) throw; // çok uzun: tur sonra tekrar denenir
+                    Bekliyor?.Invoke(sn);
+                    try
+                    {
+                        for (int k = 0; k < sn + 1; k++) { if (!Devam()) throw new OperationCanceledException(); await Task.Delay(1000); }
+                    }
+                    finally { Bekliyor?.Invoke(0); }
+                }
+            }
+        }
+        async Task Dene(Func<Task> f) => await Dene<bool>(async () => { await f(); return true; });
 
         /// <summary>Oturum dosyasıyla bağlanır. Giriş yapılmamışsa false.</summary>
         public async Task<bool> Baglan()
@@ -77,7 +107,7 @@ namespace Sem.Rapor
         public async Task<string> GirisAdimi(string bilgi, bool telefonMu)
         {
             if (telefonMu) telefon = bilgi;
-            var sonraki = await Istemci().Login(bilgi);
+            var sonraki = await Istemci().Login(bilgi); // giriş sihirbazında bekleme yerine hata gösterilir
             switch (sonraki)
             {
                 case null: return "";
@@ -103,7 +133,7 @@ namespace Sem.Rapor
         public async Task<List<(long id, string ad, int uye)>> Gruplar()
         {
             var l = new List<(long, string, int)>();
-            var hepsi = await Istemci().Messages_GetAllChats();
+            var hepsi = await Dene(() => Istemci().Messages_GetAllChats());
             foreach (var ch in hepsi.chats.Values)
             {
                 if (!ch.IsActive) continue;
@@ -116,7 +146,7 @@ namespace Sem.Rapor
 
         public async Task<string> GrupSec(long id)
         {
-            var hepsi = await Istemci().Messages_GetAllChats();
+            var hepsi = await Dene(() => Istemci().Messages_GetAllChats());
             if (!hepsi.chats.TryGetValue(id, out var ch)) throw new Exception("Grup bulunamadı (hesap gruptan çıkmış olabilir).");
             grup = ch.ToInputPeer();
             return ch.Title;
@@ -130,14 +160,16 @@ namespace Sem.Rapor
         {
             var sonuc = new List<TgOge>();
             int offset = 0, enBuyuk = minId, sayilan = 0;
+            EnYeniTarih = DateTime.MinValue;
             while (true)
             {
-                var r = await Istemci().Messages_GetHistory(grup, offset_id: offset, limit: 100, min_id: minId);
+                var r = await Dene(() => Istemci().Messages_GetHistory(grup, offset_id: offset, limit: 100, min_id: minId));
                 var ms = r.Messages;
                 if (ms.Length == 0) break;
                 foreach (var mb in ms)
                 {
                     enBuyuk = Math.Max(enBuyuk, mb.ID);
+                    if (mb.Date.ToLocalTime() > EnYeniTarih) EnYeniTarih = mb.Date.ToLocalTime();
                     if (!(mb is Message m)) continue;
                     var o = Oge(m, r);
                     if (o != null) sonuc.Add(o);
@@ -152,11 +184,26 @@ namespace Sem.Rapor
             return (sonuc, enBuyuk);
         }
 
+        /// <summary>Son Mesajlar() çağrısında görülen en yeni mesajın sunucu zamanı (albüm bitti mi kararı için).</summary>
+        public DateTime EnYeniTarih = DateTime.MinValue;
+
         /// <summary>Gruptaki en son mesajın numarası.</summary>
         public async Task<int> SonMesajNo()
         {
-            var r = await Istemci().Messages_GetHistory(grup, limit: 1);
+            var r = await Dene(() => Istemci().Messages_GetHistory(grup, limit: 1));
             return r.Messages.Length > 0 ? r.Messages[0].ID : 0;
+        }
+
+        /// <summary>Numarası bilinen mesajları yeniden alır (yeniden deneme, "kontrole al"). zorla: büyük dosya da alınır.</summary>
+        public async Task<List<TgOge>> MesajlarAl(IEnumerable<int> idler, bool zorla = false)
+        {
+            var dizi = idler.Distinct().Select(i => (InputMessage)new InputMessageID { id = i }).ToArray();
+            if (dizi.Length == 0) return new List<TgOge>();
+            var r = await Dene(() => Istemci().GetMessages(grup, dizi));
+            var l = new List<TgOge>();
+            foreach (var mb in r.Messages)
+                if (mb is Message m) { var o = Oge(m, r); if (o != null && o.Sorgu == null && (!o.Buyuk || zorla)) l.Add(o); }
+            return l.OrderBy(x => x.Id).ToList();
         }
 
         static TgOge Oge(Message m, Messages_MessagesBase r)
@@ -177,7 +224,8 @@ namespace Sem.Rapor
                 if (mime == "application/pdf" || uz == ".pdf") o.Pdf = true;
                 else if (mime == "image/jpeg" || mime == "image/png" || uz == ".jpg" || uz == ".jpeg" || uz == ".png") o.Resim = true;
                 else return null;
-                if (d.size > 40L * 1024 * 1024) return null;
+                o.Boyut = d.size;
+                o.Buyuk = d.size > 40L * 1024 * 1024; // indirilmez; atlananlar listesine yazılır
                 o.Medya = d;
                 return o;
             }
@@ -196,8 +244,8 @@ namespace Sem.Rapor
         {
             using (var ms = new MemoryStream())
             {
-                if (o.Medya is Document d) await Istemci().DownloadFileAsync(d, ms);
-                else if (o.Medya is Photo p) await Istemci().DownloadFileAsync(p, ms);
+                if (o.Medya is Document d) await Dene(async () => { ms.SetLength(0); await Istemci().DownloadFileAsync(d, ms); });
+                else if (o.Medya is Photo p) await Dene(async () => { ms.SetLength(0); await Istemci().DownloadFileAsync(p, ms); });
                 return ms.ToArray();
             }
         }
@@ -205,7 +253,7 @@ namespace Sem.Rapor
         /// <summary>Mesaja tepki bırakır (izin verilen tepkilerden: 👍 kaydedildi, 👀 kontrol bekliyor).</summary>
         public async Task Tepki(int mesaj, string emoji)
         {
-            try { await Istemci().Messages_SendReaction(grup, mesaj, reaction: new Reaction[] { new ReactionEmoji { emoticon = emoji } }); }
+            try { await Dene(() => Istemci().Messages_SendReaction(grup, mesaj, reaction: new Reaction[] { new ReactionEmoji { emoticon = emoji } })); }
             catch (Exception e) { RaporArsivi.Gunluk("Tepki bırakılamadı: " + e.Message); }
         }
 
@@ -214,14 +262,14 @@ namespace Sem.Rapor
         {
             using (var ms = new MemoryStream(veri))
             {
-                var yuklenen = await Istemci().UploadFileAsync(ms, dosyaAdi);
-                await Istemci().SendMediaAsync(grup, aciklama, yuklenen, "application/pdf", mesaj);
+                var yuklenen = await Dene(() => { ms.Position = 0; return Istemci().UploadFileAsync(ms, dosyaAdi); });
+                await Dene(() => Istemci().SendMediaAsync(grup, aciklama, yuklenen, "application/pdf", mesaj));
             }
         }
 
         public async Task Yanitla(int mesaj, string metin)
         {
-            try { await Istemci().SendMessageAsync(grup, metin, reply_to_msg_id: mesaj); }
+            try { await Dene(() => Istemci().SendMessageAsync(grup, metin, reply_to_msg_id: mesaj)); }
             catch (Exception e) { RaporArsivi.Gunluk("Yanıt yazılamadı: " + e.Message); }
         }
 
