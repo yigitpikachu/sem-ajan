@@ -1362,7 +1362,10 @@ namespace Sem.Yonetici
         void KontrolEt(RKayit k)
         {
             if (kanal == null || d == null || !d.Yonetir) return;
-            var adlar = d.Kayitlar.Where(x => x.Durum == "guncel" || x.Durum == "eski").Select(x => (x.Ad, x.Tc)).Distinct().ToList();
+            // Öğrenci listesindekiler de önerilir (hiç raporu olmayan öğrenci de çıksın; Osman 1.9.9); listedeki yazım önce gelir
+            var adlar = d.Ogrenciler.Select(o => (o.ad, o.tc))
+                .Concat(d.Kayitlar.Where(x => x.Durum == "guncel" || x.Durum == "eski").Select(x => (x.Ad, x.Tc)))
+                .Where(x => !string.IsNullOrWhiteSpace(x.Item1)).Distinct().ToList();
             using (var f = new RaporKontrolForm(kanal, k, adlar))
                 if (f.ShowDialog(TopLevelControl ?? FindForm()) == DialogResult.OK)
                 {
