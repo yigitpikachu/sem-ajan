@@ -73,5 +73,45 @@ namespace Sem.Yonetici
         }
 
         internal void OnizlemeSaglikSec(params string[] adlar) => OnizlemeSayfaFormu<SaglikForm>()?.OnizlemeSec(adlar);
+
+        internal static Sem.Arayuz.ModernForm OnizlemeSabah()
+        {
+            var o = new SabahOzeti();
+            o.Satirlar.Add(("7 bilgisayardan 6'sı açık; Kurucu açılmadı", 2));
+            o.Satirlar.Add(("Yazıcı hazır · toner %38", 1));
+            o.Satirlar.Add(("İnternet bağlı", 1));
+            o.Satirlar.Add(("Son hız testi 11 Ara 09:05: indirme 48,2 · yükleme 9,6 Mbit/sn", 0));
+            o.Satirlar.Add(("Bilgisayar sağlığı: 1 bilgisayarda sorun var", 2));
+            o.Satirlar.Add(("Akşam bakımı: 6 bilgisayarda yapıldı", 1));
+            o.Satirlar.Add(("   İdare (Ela): temizlik 1,2 GB, virüs taraması temiz, 2 güncelleme", 0));
+            o.Satirlar.Add(("   Öğretmen: temizlik 640 MB, virüs taraması temiz", 0));
+            o.Satirlar.Add(("Gece yedeği (12 Ara 02:00): 6 bilgisayar, 214 dosya, 1,8 GB", 1));
+            return SabahFormu(o);
+        }
+
+        internal Sem.Arayuz.ModernForm OnizlemeTekrar()
+        {
+            var l = new List<Tekrar>
+            {
+                new Tekrar { Baslik = "Haftalık toplantı", Metin = "Pazartesi 08:45'te öğretmenler odasında haftalık toplantı var.", Gun = 1, Saat = "08:30", Bitis = DateTime.Today.AddMonths(3).ToString("yyyy-MM-dd"), Son = DateTime.Today.AddDays(-4).ToString("yyyy-MM-dd") },
+                new Tekrar { Baslik = "", Metin = "Cuma: rapor dosyalarını idareye teslim etmeyi unutmayın.", Gun = 5, Saat = "15:00" },
+            };
+            var f = TekrarFormu(() => l, out var ciz); ciz(); return f;
+        }
+
+        internal Sem.Arayuz.ModernForm OnizlemeYedek()
+        {
+            var kok = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sem-onizleme-yedek", "IDARE-ELA");
+            void D(string rel, int gunOnce, int kb)
+            {
+                var y = System.IO.Path.Combine(kok, rel.Replace('\\', System.IO.Path.DirectorySeparatorChar));
+                System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(y));
+                if (!System.IO.File.Exists(y)) System.IO.File.WriteAllBytes(y, new byte[kb * 1024]);
+                System.IO.File.SetLastWriteTime(y, DateTime.Today.AddDays(-gunOnce).AddHours(14));
+            }
+            D("Güncel\\Sem Dosyalar\\veli-izin.pdf", 0, 240); D("Güncel\\Sem Dosyalar\\ders-plani.docx", 1, 88); D("Güncel\\Masaüstü\\liste.xlsx", 2, 48);
+            D("Eski\\" + DateTime.Today.AddDays(-3).ToString("yyyy-MM-dd") + "\\Masaüstü\\liste.xlsx", 4, 44);
+            var f = YedekFormu(kok, "İdare (Ela)", out var doldur); doldur(); return f;
+        }
     }
 }

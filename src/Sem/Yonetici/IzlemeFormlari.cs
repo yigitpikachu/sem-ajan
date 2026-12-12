@@ -244,6 +244,42 @@ namespace Sem.Yonetici
             if (tik != null) foreach (var c in new[] { a, b }) { c.Cursor = Cursors.Hand; c.Click += (s, e) => tik(); c.MouseEnter += (s, e) => a.ForeColor = Renk.Mavi; c.MouseLeave += (s, e) => a.ForeColor = solRenk ?? Renk.Yazi; }
             Govde.Controls.Add(a); Govde.Controls.Add(b); y += Tema.S(26); return a;
         }
+        /// <summary>Durum satırı: solda nokta (0 gri bilgi, 1 yeşil iyi, 2 turuncu dikkat), yanında yazı. Üç boşlukla başlayan metin girintili ayrıntıdır.</summary>
+        public Control Durum(string metin, int tur)
+        {
+            bool ic = (metin ?? "").StartsWith("   "); metin = (metin ?? "").Trim();
+            int h = Tema.S(ic ? 24 : 30);
+            var c = new Panel { BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+            c.SetBounds(0, y, Genislik, h);
+            c.Paint += (s, e) =>
+            {
+                var g = e.Graphics; Tema.Kaliteli(g);
+                float x = Tema.S(ic ? 22 : 4);
+                Tema.Nokta(g, x + Tema.S(3), h / 2f, tur == 2 ? Renk.Turuncu : tur == 1 ? Renk.Yesil : Renk.Yazi3, ic ? 5 : 7);
+                Tema.YaziCiz(g, metin, ic ? Tema.Yazi(Tema.Pt.Ikincil) : Tema.Yazi(Tema.Pt.Govde), ic ? Renk.Yazi2 : Renk.Yazi, new RectangleF(x + Tema.S(16), 0, c.Width - x - Tema.S(16), h));
+            };
+            Govde.Controls.Add(c); y += h; return c;
+        }
+        /// <summary>İki satırlı öğe (44 px): üstte kalın başlık ve sağda gri bilgi, altta gri açıklama; sağda ikon (ör. sil). Tıklanabilir, üzerine gelince gri.</summary>
+        public Control Oge(string baslik, string aciklama, string sag, string ikon, Action tik)
+        {
+            int h = Tema.S(48);
+            bool uz = false;
+            var c = new Panel { BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Cursor = tik != null ? Cursors.Hand : Cursors.Default };
+            c.SetBounds(0, y, Genislik, h);
+            c.Paint += (s, e) =>
+            {
+                var g = e.Graphics; Tema.Kaliteli(g);
+                if (uz) Tema.Doldur(g, new RectangleF(0, Tema.S(2), c.Width - 1, h - Tema.S(4)), Tema.S(Olcu.Yaricap), Renk.Hover);
+                float ik = string.IsNullOrEmpty(ikon) ? 0 : Tema.S(28), sw = string.IsNullOrEmpty(sag) ? 0 : Math.Min(c.Width / 2f, Tema.Olc(g, sag, Tema.Yazi(Tema.Pt.Ikincil)) + Tema.S(12));
+                Tema.YaziCiz(g, baslik, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(Tema.S(8), Tema.S(6), c.Width - Tema.S(16) - sw - ik, Tema.S(18)));
+                if (sw > 0) Tema.YaziCiz(g, sag, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(c.Width - ik - sw - Tema.S(4), Tema.S(6), sw, Tema.S(18)), StringAlignment.Far);
+                Tema.YaziCiz(g, aciklama, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(Tema.S(8), Tema.S(25), c.Width - Tema.S(16) - ik, Tema.S(17)));
+                if (ik > 0) Tema.Ikon(g, ikon, new RectangleF(c.Width - ik - Tema.S(4), 0, ik, h), 16, uz ? Renk.Hata : Renk.Yazi3);
+            };
+            if (tik != null) { c.Click += (s, e) => tik(); c.MouseEnter += (s, e) => { uz = true; c.Invalidate(); }; c.MouseLeave += (s, e) => { uz = false; c.Invalidate(); }; }
+            Govde.Controls.Add(c); y += h; return c;
+        }
         public void Bosluk(int px) => y += Tema.S(px);
         public void Ekle(Control c, int yuk) { c.Location = new Point(0, y); Govde.Controls.Add(c); y += Tema.S(yuk); }
         public void EklePx(Control c) { c.Location = new Point(0, y); Govde.Controls.Add(c); y += c.Height; }

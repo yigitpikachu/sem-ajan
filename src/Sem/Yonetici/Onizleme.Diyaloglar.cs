@@ -60,6 +60,30 @@ namespace Sem.Arayuz
             l.Add(("76-yazici-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 3)));
             l.Add(("77-internet-ve-ag-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 4)));
             l.Add(("78-sorunlar-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 5)));
+            l.Add(("97-sabah-durumu-ve-toplanti-modu", () =>
+            {
+                var s = DateTime.Now;
+                return YanYana(Pencere(AnaForm.OnizlemeSabah()), Pencere(MesajKutusu.SecimFormu("Toplantı / etkinlik modu",
+                    "Seçilen saate kadar bütün bilgisayarlarda otomatik kapanma bekler, duyurular ve gelen dosya kartları ekrana gelmez (dosyalar Sem Dosyalar'a konur, sonra tek bildirim çıkar). Saat dolunca kendiliğinden biter.", v => { },
+                    ("1 saat", s.AddHours(1).ToString("HH:mm") + "'e kadar", Ik.Saat), ("2 saat", s.AddHours(2).ToString("HH:mm") + "'e kadar", Ik.Saat),
+                    ("3 saat", s.AddHours(3).ToString("HH:mm") + "'e kadar", Ik.Saat), ("Saat yaz…", "Bitiş saatini kendiniz girin", Ik.Takvim))));
+            }));
+            l.Add(("98-yedek-ve-tekrarlayan-duyurular", () =>
+            {
+                var a = AnaForm.OnizlemeKur(SahtePcler(), true, new string[0], 1240, 780, null);
+                return YanYana(Pencere(a.OnizlemeYedek()), Pencere(a.OnizlemeTekrar()));
+            }));
+            l.Add(("99-duyuru-ve-sorun-detayi", () =>
+            {
+                var k = new DuyuruKaydi { Baslik = "Toplantı", Metin = "Öğretmenler odasında 10 dakika sonra kısa bir toplantı yapılacaktır.", Zaman = DateTime.Now.AddMinutes(-12) };
+                k.Hedef.AddRange(new[] { "OGRETMEN", "IDARE-ELA", "IDARE-SUMEYYE", "KURUCU", "MUCAHIT" });
+                k.Ulasan.AddRange(k.Hedef.Where(h => h != "KURUCU"));
+                k.Okuyan["OGRETMEN"] = k.Zaman.AddMinutes(1); k.Okuyan["IDARE-ELA"] = k.Zaman.AddMinutes(3);
+                var resim = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sem-onizleme-sorun.jpg");
+                using (var b = SahteEkran(7)) b.Save(resim, System.Drawing.Imaging.ImageFormat.Jpeg);
+                var x = new Izleme.Sorun { Dosya = "", Pc = "Öğretmen", PcAd = "OGRETMEN", Zaman = DateTime.Now.AddMinutes(-25).ToString("yyyy-MM-dd HH:mm"), Kullanici = "ogretmen", Not = "Yazıcı kâğıt sıkıştı diyor, çıktı alamıyorum.", Yazici = "Canon LBP6030: kâğıt sıkışması", Saglik = "Disk %71 dolu", Resim = resim, Durum = "" };
+                return YanYana(Pencere(new DuyuruDetayForm(k, a => a == "OGRETMEN" ? "Öğretmen" : a == "IDARE-ELA" ? "İdare (Ela)" : a == "IDARE-SUMEYYE" ? "İdare (Sümeyye)" : a == "KURUCU" ? "Kurucu" : "Mücahit")), Pencere(new SorunDetayForm(x)));
+            }));
             l.Add(("79-lisanslar-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 6)));
         }
     }

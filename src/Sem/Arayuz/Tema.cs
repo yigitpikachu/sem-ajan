@@ -299,6 +299,13 @@ namespace Sem.Arayuz
                 TextRenderer.DrawText(g, metin, f, Rectangle.Round(alan), renk, b);
                 return;
             }
+            // Mono (önizleme) tek satırda "…" ile kısaltmaz: Windows'taki gibi sığmayan yazı elle kısaltılır
+            if (Mono && tekSatir && alan.Width > 0 && Olc(g, metin, f) > alan.Width + 0.5f)
+            {
+                int n = metin.Length;
+                while (n > 1 && Olc(g, metin.Substring(0, n).TrimEnd() + "…", f) > alan.Width) n--;
+                metin = metin.Substring(0, n).TrimEnd() + "…";
+            }
             var eski = g.TextRenderingHint;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             using (var br = new SolidBrush(renk))

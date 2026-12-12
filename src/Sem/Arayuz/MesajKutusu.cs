@@ -59,12 +59,14 @@ namespace Sem.Arayuz
 
         public static ModernForm SecimFormu(string baslik, string metin, Action<int> secildi, params (string metin, string aciklama, string ikon)[] secenekler)
         {
-            int yuk = 50 + secenekler.Length * 62;
-            var f = new ModernForm(baslik, 440, yuk + 84);
+            var f = new ModernForm(baslik, 440, 200);
             var m = Yazi.Etiket(metin, Tema.Pt.Govde, false, Renk.Yazi2, false);
-            m.SetBounds(0, 0, f.Icerik.Width, Tema.S(42));
+            // Açıklama ölçülür: uzun metin kesilmez, seçenekler altından başlar
+            int mh; using (var g = f.CreateGraphics()) mh = string.IsNullOrEmpty(metin) ? 0 : Tema.OlcYukseklik(g, metin, m.Font, f.Icerik.Width) + Tema.S(4);
+            m.SetBounds(0, 0, f.Icerik.Width, mh);
             f.Icerik.Controls.Add(m);
-            int y = Tema.S(48);
+            int y = mh > 0 ? mh + Tema.S(10) : 0;
+            f.ClientSize = new Size(f.ClientSize.Width, f.Icerik.Top + y + secenekler.Length * Tema.S(62) + Tema.S(14));
             for (int i = 0; i < secenekler.Length; i++)
             {
                 int n = i;

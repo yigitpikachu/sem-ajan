@@ -312,12 +312,12 @@ namespace Sem
             yonetici = new Anahtar("Yönetici bilgisayarı", "Otomatik kapanmaz, masaüstüne \"Sem Ajan\" kısayolu konur, saatin yanında hızlı panel açılır.") { Location = new Point(0, y), Width = g, Acik = kurulu && !ayar.OtomatikKapanma };
             Icerik.Controls.Add(yonetici);
 
-            kur = new Buton(kurulu ? "Güncelle" : "Kur", kurulu ? Ik.Esitle : Ik.Indir, ButonTuru.Birincil) { Width = g, Height = Tema.S(48), Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
-            kur.Location = new Point(0, Icerik.Height - Tema.S(kurulu ? 100 : 52));
+            kur = new Buton(kurulu ? "Güncelle" : "Kur", kurulu ? Ik.Esitle : Ik.Indir, ButonTuru.Birincil) { Width = g, Height = Tema.S(Olcu.Buton), Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+            kur.Location = new Point(0, Icerik.Height - Tema.S(kurulu ? Olcu.Buton * 2 + 8 : Olcu.Buton));
             kur.Click += (s, e) => KurTikla(anahtarVar, ayar);
             Icerik.Controls.Add(kur);
             kaldir = new Buton("Bu bilgisayardan kaldır", Ik.Sil, ButonTuru.Sade) { Visible = kurulu, Anchor = AnchorStyles.Bottom, ForeColorOzel = Renk.Hata };
-            kaldir.BoyutAyarla(); kaldir.Location = new Point((g - kaldir.Width) / 2, Icerik.Height - Tema.S(44));
+            kaldir.BoyutAyarla(); kaldir.Location = new Point((g - kaldir.Width) / 2, Icerik.Height - kaldir.Height);
             kaldir.Click += (s, e) => KaldirTikla(ayar);
             Icerik.Controls.Add(kaldir);
             AcceptButton = null;

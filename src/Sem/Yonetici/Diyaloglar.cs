@@ -66,7 +66,7 @@ namespace Sem.Yonetici
         public string Sifre => sifre.Text;
         readonly Giris sifre;
 
-        public GirisFormu(Func<string, bool> dogrula) : base(null, 420, 400)
+        public GirisFormu(Func<string, bool> dogrula) : base(null, 420, 376)
         {
             Text = "Sem Ajan"; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen; TopMost = false;
             int g = Icerik.Width;
@@ -76,7 +76,7 @@ namespace Sem.Yonetici
             var a = Yazi.Etiket("Devam etmek için yönetici şifrenizi girin.", 10f, false, Renk.Yazi2, false); a.TextAlign = ContentAlignment.MiddleCenter; a.SetBounds(0, Tema.S(160), g, Tema.S(24));
             sifre = new Giris(true) { Location = new Point(0, Tema.S(212)), Width = g, Ipucu = "Yönetici şifresi" };
             var hata = Yazi.Etiket("", 9f, false, Renk.Hata, false); hata.TextAlign = ContentAlignment.MiddleCenter; hata.SetBounds(0, Tema.S(258), g, Tema.S(22));
-            var gir = new Buton("Giriş yap", Ik.Sag, ButonTuru.Birincil) { Location = new Point(0, Tema.S(290)), Width = g, Height = Tema.S(48) };
+            var gir = new Buton("Giriş yap", "", ButonTuru.Birincil) { Location = new Point(0, Tema.S(288)), Width = g };
             Icerik.Controls.AddRange(new Control[] { logo, b, a, sifre, hata, gir });
             int deneme = 0;
             Action dene = () =>
@@ -350,12 +350,15 @@ namespace Sem.Yonetici
             lkart.Controls.Add(InceKaydirma.Sar(liste));
             Icerik.Controls.Add(lkart);
             int sy = 0;
+            var ipucuAc = new ToolTip();
+            FormClosed += (s, e) => ipucuAc.Dispose();
             foreach (var p in pcler.OrderBy(p => yoneticiMi(p) ? 0 : 1).ThenBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik, StringComparer.CurrentCultureIgnoreCase))
             {
                 bool yon = yoneticiMi(p);
                 var sat = new Panel { Location = new Point(0, sy), Size = new Size(R - Tema.S(18), Tema.S(44)), BackColor = Renk.Yuzey };
                 var renk = Gruplar.KodRengi(p.Grup);
-                var ad = p.Baslik; var alt = yon ? "Diğerlerini o açar" : Gruplar.Ad(p.Grup) + (p.Mac == "" ? "  ·  bir kez açılınca sinyal alır" : "");
+                var ad = p.Baslik; var alt = yon ? "Diğerlerini o açar" : p.Mac == "" ? "Bir kez açılınca uzaktan açılır" : Gruplar.Ad(p.Grup);
+                if (!yon && p.Mac == "") ipucuAc.SetToolTip(sat, Gruplar.Ad(p.Grup) + ": uzaktan açılış sinyali için bilgisayarın bir kez açılmış olması gerekir");
                 sat.Paint += (s, e) =>
                 {
                     var gg = e.Graphics; Tema.Kaliteli(gg);

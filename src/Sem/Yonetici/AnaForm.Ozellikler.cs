@@ -232,7 +232,17 @@ namespace Sem.Yonetici
         void TekrarlayanDuyuruYonet()
         {
             if (!Yetki()) return;
-            using (var f = new ModernForm("Tekrarlayan duyurular", 560, 520))
+            using (var f = TekrarFormu(TekrarOku, out var ciz))
+            {
+                f.Shown += (s, e) => ciz();
+                f.ShowDialog(this);
+            }
+        }
+
+        /// <summary>Tekrarlayan duyurular penceresi (oku: liste kaynağı; önizlemede sahte). ciz: listeyi doldurur (pencere açılınca).</summary>
+        ModernForm TekrarFormu(Func<List<Tekrar>> oku, out Action cizDis)
+        {
+            var f = new ModernForm("Tekrarlayan duyurular", 560, 520);
             {
                 var liste = new SatirListesi();
                 int g = f.Icerik.Width;
@@ -242,14 +252,14 @@ namespace Sem.Yonetici
                 Action ciz = null;
                 ciz = () =>
                 {
-                    var l = TekrarOku();
+                    var l = oku();
                     liste.Temizle();
                     liste.Metin("Seçilen gün ve saatte bütün bilgisayarlara gönderilir. Kapalı olanlara açılınca (" + DuyuruGecerlilikMetni + " içinde). Silmek için satıra tıklayın.", Renk.Yazi2, 9f, false, 40);
                     if (l.Count == 0) liste.Metin("Henüz tekrarlayan duyuru yok.", Renk.Yazi3);
                     foreach (var t in l)
                     {
                         var tt = t;
-                        liste.Ikili((t.Baslik == "" ? "Duyuru" : t.Baslik) + ": " + t.Metin, TekrarMetni(t) + (t.Son != "" ? " · son " + DateTime.ParseExact(t.Son, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("d MMM", Tr) : ""), null, () =>
+                        liste.Oge(t.Baslik == "" ? "Duyuru" : t.Baslik, t.Metin, TekrarMetni(t) + (t.Son != "" ? " · son " + DateTime.ParseExact(t.Son, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("d MMM", Tr) : ""), Ik.Sil, () =>
                         {
                             if (MK.Sor(f, "Tekrarlayan duyuruyu sil", "\"" + tt.Metin + "\" (" + TekrarMetni(tt) + ") silinsin mi?", "Sil", true) != true) return;
                             TekrarYaz(TekrarOku().Where(x => x.Id != tt.Id).ToList());
@@ -285,9 +295,9 @@ namespace Sem.Yonetici
                         ciz();
                     }
                 };
-                f.Shown += (s, e) => ciz();
-                f.ShowDialog(this);
+                cizDis = ciz;
             }
+            return f;
         }
 
         // ------------------------------------------------------------------ Sabah durum kartı
@@ -423,19 +433,29 @@ namespace Sem.Yonetici
         void SabahDetay(SabahOzeti o)
         {
             PaneliAc();
-            using (var f = new ModernForm("Sabah durumu · " + DateTime.Now.ToString("d MMMM dddd", Tr), 620, 480))
-            {
-                var liste = new SatirListesi();
-                liste.Kutu.SetBounds(0, 0, f.Icerik.Width, f.Icerik.Height - Tema.S(52));
-                liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-                f.Icerik.Controls.Add(liste.Kutu);
-                liste.Temizle();
-                foreach (var x in o.Satirlar) liste.Metin(x.Metin, x.Tur == 2 ? Renk.HataKoyu : x.Tur == 1 ? Renk.YesilKoyu : Renk.Yazi2, 9.75f, x.Tur == 2);
-                liste.Bitir();
-                var ok = Diyalog.AltDugmeler(f, "Tamam", ButonTuru.Ikincil);
-                ok.Click += (s, e) => f.Close();
-                f.ShowDialog(this);
-            }
+            using (var f = SabahFormu(o)) f.ShowDialog(this);
+        }
+
+        /// <summary>Sabah durumu: her satır durum noktasıyla (yeşil iyi, turuncu dikkat, gri bilgi); girintili satırlar ayrıntı.</summary>
+        static ModernForm SabahFormu(SabahOzeti o)
+        {
+            var f = new ModernForm("Sabah durumu", 620, 480) { AltBaslik = DateTime.Now.ToString("d MMMM dddd", Tr) };
+            var liste = new SatirListesi();
+            liste.Kutu.SetBounds(0, 0, f.Icerik.Width, f.Icerik.Height - Tema.S(52));
+            liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            f.Icerik.Controls.Add(liste.Kutu);
+            liste.Temizle();
+            int h = 0;
+            foreach (var x in o.Satirlar) h += liste.Durum(x.Metin, x.Tur).Height;
+            liste.Bitir();
+            var ok = new Buton("Tamam", "", ButonTuru.Birincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right, Width = Tema.S(96) };
+            ok.Location = new System.Drawing.Point(f.Icerik.Width - ok.Width, f.Icerik.Height - ok.Height);
+            ok.Click += (s, e) => f.Close();
+            f.Icerik.Controls.Add(ok);
+            // Pencere içerik kadar (en çok 480 px; fazlası kayar)
+            int fazla = liste.Kutu.Height - Math.Max(Tema.S(120), h + Tema.S(8));
+            if (fazla > 0) f.ClientSize = new System.Drawing.Size(f.ClientSize.Width, f.ClientSize.Height - fazla);
+            return f;
         }
 
         // ------------------------------------------------------------------ Akşam bakım penceresi
@@ -664,13 +684,23 @@ namespace Sem.Yonetici
             int sec = pcKlasor.Count == 1 ? 0 : MK.Secim(this, "Yedekten geri yükle", "Hangi bilgisayarın yedeği?", pcKlasor.Take(8).Select(d => (Path.GetFileName(d), "", Ik.Masaustu)).ToArray());
             if (sec < 0) return;
             var pcKok = pcKlasor[sec]; var pcAd = Path.GetFileName(pcKok);
-            using (var f = new ModernForm("Yedek · " + pcAd, 720, 600))
+            using (var f = YedekFormu(pcKok, pcAd, out var doldur))
+            {
+                f.Shown += (s, e) => doldur();
+                f.ShowDialog(this);
+            }
+        }
+
+        /// <summary>Bir bilgisayarın yedek penceresi; doldur: dosyaları listeler (pencere açılınca, diske dokunur).</summary>
+        ModernForm YedekFormu(string pcKok, string pcAd, out Action doldurDis)
+        {
+            var f = new ModernForm("Yedek", 720, 600) { AltBaslik = pcAd };
             {
                 var liste = new SatirListesi();
                 liste.Kutu.SetBounds(0, 0, f.Icerik.Width, f.Icerik.Height - Tema.S(52));
                 liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
                 f.Icerik.Controls.Add(liste.Kutu);
-                f.Shown += (s, e) =>
+                Action doldur = () =>
                 {
                     liste.Temizle();
                     liste.Metin("Bir dosyaya tıklayın: açın, klasörde gösterin ya da bilgisayarın Sem Dosyalar klasörüne geri gönderin.", Renk.Yazi2, 9f);
@@ -698,8 +728,9 @@ namespace Sem.Yonetici
                 };
                 var ok = Diyalog.AltDugmeler(f, "Yedek klasörünü aç", ButonTuru.Ikincil, Ik.Klasor);
                 ok.Click += (s, e) => { try { System.Diagnostics.Process.Start("explorer.exe", "\"" + pcKok + "\""); } catch { } };
-                f.ShowDialog(this);
+                doldurDis = doldur;
             }
+            return f;
         }
 
         void YedekDosyasi(IWin32Window sahip, string pcAd, string yol, string rel)
