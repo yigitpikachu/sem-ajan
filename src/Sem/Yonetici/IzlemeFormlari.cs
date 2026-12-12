@@ -54,7 +54,7 @@ namespace Sem.Yonetici
                     Directory.CreateDirectory(SorunKlasor);
                     var ad = p.Ad + "_" + id;
                     var sb = new StringBuilder();
-                    sb.AppendLine("pc=" + p.Baslik); sb.AppendLine("zaman=" + c["zaman"]); sb.AppendLine("kullanici=" + c["kullanici"]);
+                    sb.AppendLine("pc=" + p.Baslik); sb.AppendLine("pcad=" + p.Ad); sb.AppendLine("zaman=" + c["zaman"]); sb.AppendLine("kullanici=" + c["kullanici"]);
                     sb.AppendLine("yazici=" + c["yazici"]); sb.AppendLine("saglik=" + c["saglik"]);
                     sb.AppendLine("not=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(c["not"])));
                     File.WriteAllText(Path.Combine(SorunKlasor, ad + ".txt"), sb.ToString());
@@ -68,7 +68,31 @@ namespace Sem.Yonetici
             return yeni;
         }
 
-        public class Sorun { public string Dosya, Pc, Zaman, Kullanici, Not, Yazici, Saglik, Resim; }
+        public class Sorun { public string Dosya, Pc, PcAd, Zaman, Kullanici, Not, Yazici, Saglik, Resim, Durum; }
+
+        /// <summary>Sorunu "görüldü" olarak işaretler (dosyada saklanır).</summary>
+        public static void SorunGoruldu(Sorun x)
+        {
+            try { if (!File.ReadAllLines(x.Dosya).Contains("durum=goruldu")) File.AppendAllText(x.Dosya, "durum=goruldu" + Environment.NewLine); x.Durum = "goruldu"; } catch { }
+        }
+
+        /// <summary>Bildiren bilgisayara "sorun görüldü/çözüldü" bildirimi gönderir (arka planda); sonucu Etkinlik'e yazar.</summary>
+        public static void SorunBildirimi(Sorun x, string durum, Func<string, Pc> pcBul, Action<string, int> kaydet)
+        {
+            var p = pcBul?.Invoke(x.PcAd);
+            var ne = durum == "goruldu" ? "görüldü" : "çözüldü";
+            if (p == null || !p.Acik) { kaydet?.Invoke(x.Pc + ": sorun " + ne + " olarak işaretlendi (bilgisayar kapalı, öğretmene bildirim gitmedi)", 0); return; }
+            Task.Run(() =>
+            {
+                try
+                {
+                    var c = Baglanti.Gonder(p.Ip, new Mesaj("SORUN_COZULDU") { ["durum"] = durum }, 8000);
+                    if (c.Tamam) kaydet?.Invoke(x.Pc + ": sorun " + ne + ", öğretmene bildirildi" + (c["bekliyor"] == "1" ? " (oturum açılınca görecek)" : ""), 1);
+                    else kaydet?.Invoke(x.Pc + ": sorun " + ne + ", bildirim gitmedi: " + (c["aciklama"].StartsWith("Bilinmeyen") ? "Sem güncellenmeli" : c["aciklama"]), 2);
+                }
+                catch (Exception e) { kaydet?.Invoke(x.Pc + ": sorun " + ne + ", bildirim gitmedi: " + e.Message, 2); }
+            });
+        }
 
         public static List<Sorun> Sorunlar()
         {
@@ -83,7 +107,9 @@ namespace Sem.Yonetici
                     string v(string k) => d.TryGetValue(k, out var x) ? x : "";
                     string not; try { not = Encoding.UTF8.GetString(Convert.FromBase64String(v("not"))); } catch { not = ""; }
                     var j = Path.ChangeExtension(f, ".jpg");
-                    l.Add(new Sorun { Dosya = f, Pc = v("pc"), Zaman = v("zaman"), Kullanici = v("kullanici"), Not = not, Yazici = v("yazici"), Saglik = v("saglik"), Resim = File.Exists(j) ? j : "" });
+                    var dosyaAd = Path.GetFileNameWithoutExtension(f); int alt = dosyaAd.LastIndexOf('_');
+                    var pcAd = v("pcad") != "" ? v("pcad") : alt > 0 ? dosyaAd.Substring(0, alt) : "";
+                    l.Add(new Sorun { Dosya = f, Pc = v("pc"), PcAd = pcAd, Durum = v("durum"), Zaman = v("zaman"), Kullanici = v("kullanici"), Not = not, Yazici = v("yazici"), Saglik = v("saglik"), Resim = File.Exists(j) ? j : "" });
                 }
             }
             catch { }
@@ -484,6 +510,8 @@ namespace Sem.Yonetici
         readonly SatirListesi liste = new SatirListesi();
 
         public Action Degisti;
+        public Func<string, Pc> PcBul;
+        public Action<string, int> Kaydet;
         public SorunlarForm() : base("Sorun bildirimleri", 640, 560)
         {
             SabitBoyut = true;
@@ -503,7 +531,14 @@ namespace Sem.Yonetici
             {
                 DateTime z; Izleme.Zaman(x.Zaman, out z);
                 var not = x.Not.Trim() == "" ? "(not yok, ekran görüntüsü)" : x.Not.Replace("\r", " ").Replace("\n", " ");
-                liste.Ikili(x.Pc + ": " + not, z.ToString("d MMM HH:mm", tr), null, () => { using (var f = new SorunDetayForm(x)) if (f.ShowDialog(Sahip) == DialogResult.OK) { Ciz(); Degisti?.Invoke(); } });
+                liste.Ikili(x.Pc + ": " + not, z.ToString("d MMM HH:mm", tr) + (x.Durum == "goruldu" ? " · görüldü" : ""), null, () =>
+                {
+                    using (var f = new SorunDetayForm(x)) if (f.ShowDialog(Sahip) == DialogResult.OK)
+                    {
+                        Izleme.SorunBildirimi(x, f.Sonuc, PcBul, Kaydet);
+                        Ciz(); Degisti?.Invoke();
+                    }
+                });
             }
             liste.Bitir();
         }
@@ -511,6 +546,8 @@ namespace Sem.Yonetici
 
     class SorunDetayForm : ModernForm
     {
+        public string Sonuc = ""; // "goruldu" ya da "cozuldu"
+
         public SorunDetayForm(Izleme.Sorun x) : base(x.Pc + " · sorun bildirimi", 720, 620)
         {
             SabitBoyut = true;
@@ -534,8 +571,16 @@ namespace Sem.Yonetici
             cozuldu.Click += (s, e) =>
             {
                 try { File.Delete(x.Dosya); if (x.Resim != "") File.Delete(x.Resim); } catch { }
-                DialogResult = DialogResult.OK; Close();
+                Sonuc = "cozuldu"; DialogResult = DialogResult.OK; Close();
             };
+            // Görüldü: sorun listede kalır, öğretmene "görüldü, ilgileniliyor" bildirimi gider
+            if (x.Durum != "goruldu")
+            {
+                var goruldu = new Buton("Görüldü", Ik.Goz, ButonTuru.Ikincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
+                goruldu.Location = new Point(0, cozuldu.Top);
+                goruldu.Click += (s, e) => { Izleme.SorunGoruldu(x); Sonuc = "goruldu"; DialogResult = DialogResult.OK; Close(); };
+                Icerik.Controls.Add(goruldu);
+            }
         }
 
         static byte[] ReadAll(Stream s) { var ms = new MemoryStream(); s.CopyTo(ms); return ms.ToArray(); }

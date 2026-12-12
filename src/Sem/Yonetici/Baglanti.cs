@@ -207,6 +207,8 @@ namespace Sem.Yonetici
         public Dictionary<string, string> AcilisOzel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, string> KapanisOzel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public bool YoneticiAyarli;
+        // Bütün bilgisayarlara uygulanan anahtarlar: "" = panelden hiç ayarlanmadı (dokunulmaz), "1"/"0" = kapalı olanlara da açılınca uygulanır
+        public string Paylasim = "", Telefon = "", OtoGuncelle = "";
         // Rapor arşivi (1.9.0): hangi bilgisayarda çalıştığı, süre bildiriminin son günü,
         // "Sem Raporlar" penceresine erişim: bilgisayar adı → "gor" (görüntüle) / "yonet" (onay, düzeltme, kaldırma)
         public string RaporPc = "", RaporBildirim = "", RaporYedek = ""; // RaporYedek: ikinci kopyanın tutulduğu bilgisayar
@@ -264,6 +266,9 @@ namespace Sem.Yonetici
                 a.YoneticiAyarli = b("yonetici_ayarli", false);
                 a.AltQTanimli = b("alt_q_tanimli", false);
                 if (d.TryGetValue("alt_q", out u)) foreach (var x in u.Split(';').Where(x => x != "")) a.AltQ.Add(x);
+                if (d.TryGetValue("paylasim_hedef", out u)) a.Paylasim = u;
+                if (d.TryGetValue("telefon_hedef", out u)) a.Telefon = u;
+                if (d.TryGetValue("oto_guncelle_hedef", out u)) a.OtoGuncelle = u;
                 if (d.TryGetValue("rapor_pc", out u)) a.RaporPc = u;
                 if (d.TryGetValue("rapor_bildirim", out u)) a.RaporBildirim = u;
                 if (d.TryGetValue("rapor_yedek", out u)) a.RaporYedek = u;
@@ -287,6 +292,7 @@ namespace Sem.Yonetici
                 for (int g = 0; g < 7; g++) l.Add("kapanma_" + AjanAyar.GunKod[g] + "=" + Kapanma[g]);
                 for (int g = 0; g < 7; g++) l.Add("acilis_" + AjanAyar.GunKod[g] + "=" + Acilis[g]);
                 l.Add("acilis_ozel=" + SozlukYaz(AcilisOzel)); l.Add("kapanis_ozel=" + SozlukYaz(KapanisOzel)); l.Add("yonetici_ayarli=" + b(YoneticiAyarli)); l.Add("alt_q_tanimli=" + b(AltQTanimli)); l.Add("alt_q=" + string.Join(";", AltQ));
+                l.Add("paylasim_hedef=" + Paylasim); l.Add("telefon_hedef=" + Telefon); l.Add("oto_guncelle_hedef=" + OtoGuncelle);
                 l.Add("rapor_pc=" + RaporPc); l.Add("rapor_bildirim=" + RaporBildirim); l.Add("rapor_yedek=" + RaporYedek); l.Add("rapor_erisim=" + string.Join(";", RaporErisim.Select(x => x.Key + "|" + x.Value)));
                 Depo.GuvenliYaz(Dosya_, l);
             }

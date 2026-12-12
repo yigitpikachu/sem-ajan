@@ -673,7 +673,7 @@ namespace Sem.Yonetici
     /// <summary>GitHub'dan yeni sürüm denetimi ve tüm bilgisayarlara dağıtım.</summary>
     class GuncellemeForm : ModernForm
     {
-        public byte[] Exe; public string YeniSurum; public bool DosyadanSec; public bool? OtoGuncelle;
+        public byte[] Exe; public string YeniSurum; public bool DosyadanSec, EskileriGuncelle; public bool? OtoGuncelle;
         readonly Label durum, notlar;
         readonly Buton dagit;
         readonly Panel durumIkon;
@@ -682,8 +682,19 @@ namespace Sem.Yonetici
         readonly Anahtar oto;
         readonly Buton dosya, kapat;
 
-        public GuncellemeForm(bool otoAcik) : base("Güncellemeler", 460, 420)
+        readonly Label surumler;
+        readonly Buton eskiler;
+
+        /// <summary>Bilgisayar sürümü: "1.9.0" → Version; okunamazsa null.</summary>
+        public static Version SurumOku(string s) { Version v; return Version.TryParse((s ?? "").Trim(), out v) ? v : null; }
+
+        public GuncellemeForm(List<Pc> pcler) : base("Güncellemeler", 460, 420)
         {
+            // Otomatik güncelleme: bilgisayarlarda karışıksa öyle söylenir; anahtar değişince hepsine uygulanır
+            var otoDegerler = pcler.Where(p => p.Acik && !string.IsNullOrEmpty(p.SonDurum?["oto_guncelle"])).Select(p => p.SonDurum["oto_guncelle"]).ToList();
+            int otoAcikSay = otoDegerler.Count(x => x != "0"), otoKapaliSay = otoDegerler.Count - otoAcikSay;
+            bool otoAcik = otoAcikSay >= otoKapaliSay;
+            bool karisik = otoAcikSay > 0 && otoKapaliSay > 0;
             int g = Icerik.Width;
             var kart = new KartPanel { Location = new Point(0, 0), Size = new Size(g, Tema.S(80)), BackColor = Renk.Zemin, Golge = false };
             durumIkon = new Panel { Size = Tema.S(40, 40), Location = Tema.P(16, 20), BackColor = Renk.Yuzey };
@@ -700,9 +711,28 @@ namespace Sem.Yonetici
             dagit.Click += (s, e) => Dagit();
             Icerik.Controls.Add(dagit);
 
-            oto = new Anahtar("Otomatik güncelleme", "Bilgisayarlar yeni sürümü kendileri denetleyip kurar.") { Width = g, Acik = otoAcik };
+            oto = new Anahtar("Otomatik güncelleme" + (karisik ? " · karışık" : ""), karisik
+                ? otoAcikSay + " bilgisayarda açık, " + otoKapaliSay + " bilgisayarda kapalı. Değiştirince hepsine uygulanır."
+                : "Bilgisayarlar yeni sürümü kendileri denetleyip kurar.") { Width = g, Acik = otoAcik };
             oto.Degisti += (s, e) => OtoGuncelle = oto.Acik;
             Icerik.Controls.Add(oto);
+
+            // Bilgisayarların sürümleri: bu panelin sürümünden eski olanlar tek tuşla güncellenir
+            var bu = SurumOku(Sabitler.Surum);
+            var satirlar = pcler.OrderBy(p => p.Acik ? 0 : 1).ThenBy(p => p.Baslik, StringComparer.CurrentCultureIgnoreCase).Select(p =>
+            {
+                var v = p.SonDurum?["surum"] ?? "";
+                var sv = SurumOku(v);
+                string o = p.SonDurum?["oto_guncelle"] ?? "";
+                string durumu = sv == null ? (p.Acik ? "sürüm bilinmiyor" : "kapalı") : v + (bu != null && sv < bu ? "  · eski" : "") + (p.Acik ? "" : "  · kapalı");
+                return "• " + p.Baslik + ":  " + durumu + (o == "" ? "" : o == "0" ? "  · oto. güncelleme kapalı" : "");
+            }).ToList();
+            int eskiSay = pcler.Count(p => p.Acik && SurumOku(p.SonDurum?["surum"]) is Version sv && bu != null && sv < bu);
+            surumler = Yazi.Etiket(string.Join("\n", satirlar), 9f, false, Renk.Yazi2, false);
+            Icerik.Controls.Add(surumler);
+            eskiler = new Buton("Yalnız eskileri güncelle (" + eskiSay + ")", Ik.Esitle, ButonTuru.Ikincil) { Width = g, Visible = eskiSay > 0 };
+            eskiler.Click += (s, e) => { EskileriGuncelle = true; DialogResult = DialogResult.OK; Close(); };
+            Icerik.Controls.Add(eskiler);
 
             dosya = new Buton("Dosyadan güncelle…", Ik.Klasor, ButonTuru.Sade) { Font = Tema.Yazi(9.5f) };
             dosya.BoyutAyarla();
@@ -727,7 +757,12 @@ namespace Sem.Yonetici
             }
             notlar.SetBounds(0, y, g, nh); notlar.Visible = nh > 0; if (nh > 0) y += nh + Tema.S(12);
             if (dagit.Visible) { dagit.Location = new Point(0, y); y += dagit.Height + Tema.S(16); }
-            oto.Location = new Point(0, y); y += oto.Height + Tema.S(18);
+            oto.Location = new Point(0, y); y += oto.Height + Tema.S(12);
+            int sh;
+            using (var gr = surumler.CreateGraphics()) sh = Math.Min(Tema.S(170), (int)Math.Ceiling(gr.MeasureString(surumler.Text, surumler.Font, g).Height) + Tema.S(2));
+            surumler.SetBounds(0, y, g, sh); y += sh + Tema.S(8);
+            if (eskiler.Visible) { eskiler.Location = new Point(0, y); y += eskiler.Height + Tema.S(12); }
+            y += Tema.S(6);
             dosya.Location = new Point(0, y + (kapat.Height - dosya.Height) / 2);
             kapat.Location = new Point(g - kapat.Width, y);
             y += kapat.Height;

@@ -635,7 +635,7 @@ namespace Sem.Yonetici
                 ModernForm f;
                 if (i == 3) f = new BaskiForm(h.Where(p => p.Acik).ToList(), Izleme.YoneticiBul(h));
                 else if (i == 4) f = new AgForm(Izleme.YoneticiBul(h), h);
-                else if (i == 5) f = new SorunlarForm { Degisti = SorunRozeti };
+                else if (i == 5) f = new SorunlarForm { Degisti = SorunRozeti, Kaydet = (m, t) => Kaydet(m, t), PcBul = ad => { lock (pcKilit) return pcler.FirstOrDefault(p => p.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase)); } };
                 else if (i == 7) f = new SaglikForm(h, (s, t) => Kaydet(s, t), SaglikRozeti);
                 else if (i == 8) f = new RaporlarForm(h, ayarlar, (s, t) => Kaydet(s, t));
                 else f = new LisansForm(h.Where(p => p.Acik).ToList());
@@ -1109,6 +1109,14 @@ namespace Sem.Yonetici
                             {
                                 var ym = new Mesaj("AYAR"); ym["mesaj_yanit"] = ayarlar.MesajYanit ? "1" : "0"; ym["klasik_menu"] = ayarlar.KlasikMenu ? "1" : "0"; ym["tus_gosterge"] = ayarlar.TusGosterge ? "1" : "0";
                                 try { Baglanti.Gonder(p.Ip, ym, 3000); } catch { }
+                            }
+                            // Paylaşım/telefon ve otomatik güncelleme (Ayarlar, Güncellemeler): o an kapalı olan bilgisayarlara açılınca
+                            {
+                                var am = new Mesaj("AYAR"); bool gerek = false;
+                                if (ayarlar.Paylasim != "" && d.Alan.ContainsKey("paylasim") && d["paylasim"] != ayarlar.Paylasim) { am["paylasim"] = ayarlar.Paylasim; gerek = true; }
+                                if (ayarlar.Telefon != "" && d.Alan.ContainsKey("telefon") && d["telefon"] != ayarlar.Telefon) { am["telefon"] = ayarlar.Telefon; gerek = true; }
+                                if (ayarlar.OtoGuncelle != "" && d.Alan.ContainsKey("oto_guncelle") && d["oto_guncelle"] != ayarlar.OtoGuncelle) { am["oto_guncelle"] = ayarlar.OtoGuncelle; gerek = true; }
+                                if (gerek) try { if (Baglanti.Gonder(p.Ip, am, 3000).Tamam) Kaydet(p.Baslik + ": paylaşım/güncelleme ayarları eşitlendi", 1); } catch { }
                             }
                             // Alt+Q bilgisayar bilgisayar (Bilgisayarı düzenle penceresinden); eski sürümler alanı göndermez, dokunulmaz
                             if (d.Alan.ContainsKey("alt_q") && (d["alt_q"] == "1") != ayarlar.AltQAcik(p))
@@ -1941,24 +1949,64 @@ namespace Sem.Yonetici
 
         void Guncellemeler()
         {
-            List<Pc> acik; lock (pcKilit) acik = pcler.Where(p => p.Acik).ToList();
-            bool otoAcik = acik.Select(p => p.SonDurum?["oto_guncelle"]).FirstOrDefault(x => !string.IsNullOrEmpty(x)) != "0";
-            using (var f = new GuncellemeForm(otoAcik))
+            List<Pc> tum; lock (pcKilit) tum = pcler.ToList();
+            var acik = tum.Where(p => p.Acik).ToList();
+            using (var f = new GuncellemeForm(tum))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
-                if (f.OtoGuncelle != null && f.OtoGuncelle.Value != otoAcik)
+                if (f.OtoGuncelle != null)
                 {
+                    // Seçilen değer saklanır: farklı olan açık bilgisayarlara şimdi, kapalı olanlara açılınca uygulanır
                     var v = f.OtoGuncelle.Value ? "1" : "0";
-                    Uygula(f.OtoGuncelle.Value ? "Otomatik güncelleme açıldı" : "Otomatik güncelleme kapatıldı", acik, p => { var m = new Mesaj("AYAR"); m["oto_guncelle"] = v; return m; });
+                    ayarlar.OtoGuncelle = v; ayarlar.Yaz();
+                    var fark = acik.Where(p => p.SonDurum?["oto_guncelle"] != v).ToList();
+                    if (fark.Count > 0) Uygula(f.OtoGuncelle.Value ? "Otomatik güncelleme açıldı" : "Otomatik güncelleme kapatıldı", fark, p => { var m = new Mesaj("AYAR"); m["oto_guncelle"] = v; return m; });
                 }
                 if (f.DosyadanSec) { SemGuncelle(); return; }
+                if (f.EskileriGuncelle)
+                {
+                    // Kaynak: bu bilgisayardaki Sem.exe (panelle aynı sürüm)
+                    var bu = GuncellemeForm.SurumOku(Sabitler.Surum);
+                    byte[] exe = null;
+                    foreach (var yol in new[] { AjanAyar.KurulumExe, Application.ExecutablePath })
+                        try
+                        {
+                            var vi = FileVersionInfo.GetVersionInfo(yol);
+                            if (vi.ProductName == "Sem Ajan" && new Version(vi.FileMajorPart, vi.FileMinorPart, vi.FileBuildPart) >= bu) { exe = File.ReadAllBytes(yol); break; }
+                        }
+                        catch { }
+                    if (exe == null) { MK.Bilgi(this, "Sem.exe okunamadı", "Bu bilgisayardaki Sem Ajan dosyası okunamadı. \"Dosyadan güncelle\" ile Sem.exe seçerek deneyin.", true); return; }
+                    var eski = acik.Where(p => !BuPc(p) && GuncellemeForm.SurumOku(p.SonDurum?["surum"]) is Version v && v < bu).ToList();
+                    if (eski.Count == 0) { Tost("Eski sürümde açık bilgisayar yok."); return; }
+                    SemDagit("Sem Ajan " + Sabitler.Surum + " sürümüne güncelleniyor", eski, exe, bu);
+                    return;
+                }
                 if (f.Exe == null) return;
-                var exe = f.Exe;
-                // Bu bilgisayar en sona: kendi ajanı da güncellenir; yönetim ekranı açık kalır, sonra yeniden açılması önerilir.
-                Uygula("Sem Ajan " + f.YeniSurum + " sürümüne güncelleniyor", acik, p => new Mesaj("GUNCELLE") { Veri = exe }, 60000); GuncelleninceYenidenAc();
+                SemDagit("Sem Ajan " + f.YeniSurum + " sürümüne güncelleniyor", acik, f.Exe, GuncellemeForm.SurumOku(f.YeniSurum));
                 menuGuncelle.Rozet = ""; menuGuncelle.Invalidate();
                 Kaydet("Güncelleme bitince bu pencere de kendiliğinden yeni sürüme geçer (kapatıp açmanız yeterli).", 0);
             }
+        }
+
+        /// <summary>Sem güncellemesini dağıtır: eski sürüme düşürülmez (aynı ya da daha yeni sürümdekiler atlanır);
+        /// önce diğer bilgisayarlar (en çok 4'ü aynı anda), hepsi cevap verince bu bilgisayar (panel de yeni sürümle açılır).</summary>
+        void SemDagit(string islem, List<Pc> h, byte[] exe, Version yeni)
+        {
+            var atlanan = Atlananlar(h);
+            var gec = h.Where(p => yeni != null && GuncellemeForm.SurumOku(p.SonDurum?["surum"]) is Version v && v >= yeni).ToList();
+            var hedef = h.Except(gec).ToList();
+            if (gec.Count > 0) Kaydet(islem + ": " + gec.Count + " bilgisayar zaten bu ya da daha yeni sürümde, atlandı (" + string.Join(", ", gec.Select(p => p.Baslik)) + ")", 0);
+            if (hedef.Count == 0) { Tost("Güncellenecek bilgisayar yok: hepsi " + yeni + " ya da daha yeni sürümde."); return; }
+            var bu = hedef.Where(BuPc).ToList();
+            var digerleri = hedef.Where(p => !BuPc(p)).ToList();
+            Action buGuncelle = () =>
+            {
+                if (bu.Count == 0) return;
+                try { BeginInvoke((Action)(() => { Uygula(islem + " (bu bilgisayar)", bu, p => new Mesaj("GUNCELLE") { Veri = exe }, 60000); GuncelleninceYenidenAc(); })); } catch { }
+            };
+            if (digerleri.Count == 0) { buGuncelle(); return; }
+            HedefKaydet(digerleri, atlanan);
+            Uygula(islem, digerleri, p => new Mesaj("GUNCELLE") { Veri = exe }, 60000, paralel: 4, bitti: buGuncelle);
         }
 
         bool yenidenAcmaBekleniyor;
@@ -2004,8 +2052,9 @@ namespace Sem.Yonetici
         {
             List<Pc> h;
             if (kartlar.Values.Any(k => k.Secili)) h = Hedefler();
-            else { lock (pcKilit) h = pcler.Where(p => p.Acik).ToList(); }
+            else { h = AcikHedefler(true); }
             if (h == null || h.Count == 0) { Tost("Açık bilgisayar yok."); return; }
+            var atlanan = Atlananlar(h);
             string dosya;
             using (var o = new OpenFileDialog { Filter = "Sem Ajan|Sem.exe;*.exe", Title = "Yeni Sem.exe dosyasını seçin" })
             {
@@ -2014,9 +2063,20 @@ namespace Sem.Yonetici
             }
             var vi = FileVersionInfo.GetVersionInfo(dosya);
             if (vi.ProductName != "Sem Ajan") { MK.Bilgi(this, "Geçersiz dosya", "Bu dosya Sem Ajan programı değil.", true); return; }
-            if (MK.Sor(this, "Sem Ajan güncellensin mi?", h.Count + " bilgisayardaki Sem Ajan, " + vi.ProductVersion + " sürümüne güncellenecek. Ayarlar korunur.", "Güncelle") != true) return;
+            var yeni = new Version(vi.FileMajorPart, vi.FileMinorPart, vi.FileBuildPart);
+            var bu = GuncellemeForm.SurumOku(Sabitler.Surum);
+            if (bu != null && yeni < bu)
+            {
+                MK.Bilgi(this, "Eski sürüm", "Seçtiğiniz dosya (" + yeni + ") bu bilgisayardaki sürümden (" + Sabitler.Surum + ") eski. Eski sürüme geri dönülmez.", true);
+                return;
+            }
+            int guncel = h.Count(p => GuncellemeForm.SurumOku(p.SonDurum?["surum"]) is Version v && v >= yeni);
+            if (MK.Sor(this, "Sem Ajan güncellensin mi?", (h.Count - guncel) + " bilgisayardaki Sem Ajan, " + yeni + " sürümüne güncellenecek. Ayarlar korunur." +
+                (guncel > 0 ? "\n" + guncel + " bilgisayar zaten bu ya da daha yeni sürümde, atlanacak." : "") +
+                (h.Any(BuPc) ? "\nBu bilgisayar en son güncellenir." : ""), "Güncelle") != true) return;
             var veri = File.ReadAllBytes(dosya);
-            Uygula("Sem Ajan güncelle (" + vi.ProductVersion + ")", h, p => new Mesaj("GUNCELLE") { Veri = veri }, 60000); GuncelleninceYenidenAc();
+            HedefKaydet(h, atlanan);
+            SemDagit("Sem Ajan güncelle (" + yeni + ")", h, veri, yeni);
         }
 
         void BilgisayarEkle()
@@ -2251,6 +2311,7 @@ namespace Sem.Yonetici
                     Uygula("Paylaşım ayarı", AcikHedefler(true), p => { var m = new Mesaj("AYAR"); m["paylasim"] = f.Paylasim ? "1" : "0"; m["telefon"] = f.Telefon ? "1" : "0"; return m; });
                 // Açılış/kapanış bu arada (alt pencereden) kaydedilmiş olabilir: onları koru
                 var y = YonetimAyar.Oku(); var a = f.Ayar;
+                if (f.Paylasim != eskiPay || f.Telefon != eskiTel || y.Paylasim != "") { y.Paylasim = f.Paylasim ? "1" : "0"; y.Telefon = f.Telefon ? "1" : "0"; }
                 y.Onizleme = a.Onizleme; y.Dosya = a.Dosya; y.Yazici = a.Yazici; y.Program = a.Program; y.Duvar = a.Duvar; y.Duyurular = a.Duyurular; y.MesajYanit = a.MesajYanit; y.KlasikMenu = a.KlasikMenu; y.TusGosterge = a.TusGosterge;
                 ayarlar = y; ayarlar.Yaz();
                 OzellikleriUygula();
