@@ -118,7 +118,7 @@ namespace Sem.Rapor
                 if (ayar.DenetimSorun == null) ayar.DenetimSorun = new List<string>();
                 dizin = Oku<List<RaporKayit>>(DizinDosya) ?? new List<RaporKayit>();
                 foreach (var k in dizin) Doldur(k);
-                try { if (File.Exists(OlayDosya)) olaylar.AddRange(File.ReadAllLines(OlayDosya, Encoding.UTF8).Reverse().Take(200).Reverse()); } catch { }
+                try { if (File.Exists(OlayDosya)) { var sat = File.ReadAllLines(OlayDosya, Encoding.UTF8); olaylar.AddRange(sat.Skip(Math.Max(0, sat.Length - 200))); } } catch { }
                 // Eski kayıt: api_hash açık yazılmışsa (taşımayla gelen) bu bilgisayara bağlı şifreyle saklanır
                 if (!string.IsNullOrEmpty(ayar.ApiHash))
                 {
