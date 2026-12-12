@@ -447,7 +447,7 @@ namespace Sem.Yonetici
     /// <summary>Sağlık ayrıntı paneli: ad + durum noktası, bulgu kutusu, çözüm / Teşhis düğmeleri, ölçümler, diğer onarımlar.</summary>
     class SaglikDenetci : Control
     {
-        Pc pc; SaglikDurumu d; Color renk; string durumYazi = ""; bool taraniyor; List<Pc> coklu;
+        Pc pc; SaglikDurumu d; Color renk; string durumYazi = ""; bool taraniyor; List<Pc> coklu; int dugmeH;
         readonly Buton birincil, ikincil;
         readonly KutuListesi onarimlar = new KutuListesi();
         public event Action<Pc> Teshis;
@@ -500,13 +500,13 @@ namespace Sem.Yonetici
         {
             bool ciz = g != null;
             float pay = Tema.S(20), x = pay, w = Width - pay * 2, y = Tema.S(4);
-            if (pc == null && (coklu == null || coklu.Count == 0)) { birincil.Visible = ikincil.Visible = onarimlar.Visible = false; return; }
+            if (pc == null && (coklu == null || coklu.Count == 0)) { if (!ciz) birincil.Visible = ikincil.Visible = onarimlar.Visible = false; return; }
             var olc = g ?? CreateGraphics();
             try
             {
                 if (coklu != null)
                 {
-                    birincil.Visible = ikincil.Visible = false;
+                    if (!ciz) birincil.Visible = ikincil.Visible = false;
                     if (ciz)
                     {
                         Tema.YaziCiz(g, coklu.Count + " bilgisayar seçili", Tema.YaziKalin(Tema.Pt.Baslik), Renk.Yazi, new RectangleF(x, y, w, Tema.S(28)));
@@ -548,9 +548,10 @@ namespace Sem.Yonetici
                     y += Tema.S(30);
                 }
 
-                // Düğmeler
-                birincil.Visible = ikincil.Visible = true;
-                y += IkiDugme(birincil, ikincil, x, y, w) + Tema.S(22);
+                // Düğmeler: yalnız yerleşimde taşınır. Çizim sırasında taşımak (BoyutAyarla + SetBounds) yeniden çizim
+                // isteyip sonsuz döngüye sokuyordu: pencere "yanıt veriyor" görünür ama donar (1.9.4 Sağlık donması).
+                if (!ciz) { birincil.Visible = ikincil.Visible = true; dugmeH = IkiDugme(birincil, ikincil, x, y, w); }
+                y += dugmeH + Tema.S(22);
 
                 // Durum: ölçümler
                 var o = d?.Olcum;
@@ -592,7 +593,7 @@ namespace Sem.Yonetici
         {
             if (g != null) Tema.YaziCiz(g, baslik, Tema.YaziKalin(Tema.Pt.Etiket), Renk.Yazi3, new RectangleF(x, y, w, Tema.S(16)));
             y += Tema.S(22);
-            onarimlar.Visible = true;
+            if (g == null) onarimlar.Visible = true;
             if (g == null) onarimlar.SetBounds((int)x, (int)y, (int)w, onarimlar.Height);
             onarimY = y;
         }
