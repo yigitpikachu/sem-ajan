@@ -499,7 +499,7 @@ namespace Sem.Yonetici
                 var adlar = sec.Where(i => i < tumAdlar.Count).Select(i => tumAdlar[i]).ToList();
                 if (adlar.Count == 0) { durum.Text = "Kaldırmak istediğiniz programları seçin (birden çok seçebilirsiniz)."; kaldir.Enabled = false; kaldir.Invalidate(); return; }
                 var sb = new StringBuilder("Kaldırılacak (" + adlar.Count + "):\n");
-                foreach (var ad in adlar.Take(4)) sb.Append("• " + ad + "  ·  " + string.Join(", ", tum.Where(kv => kv.Value.Contains(ad)).Select(kv => kv.Key.Baslik)) + "\n");
+                foreach (var ad in adlar.Take(4)) sb.Append("- " + ad + "  ·  " + string.Join(", ", tum.Where(kv => kv.Value.Contains(ad)).Select(kv => kv.Key.Baslik)) + "\n");
                 if (adlar.Count > 4) sb.Append("… ve " + (adlar.Count - 4) + " program daha");
                 durum.Text = sb.ToString().Trim(); durum.ForeColor = Renk.Yazi2;
                 kaldir.Text = adlar.Count > 1 ? adlar.Count + " programı kaldır" : "Kaldır"; kaldir.BoyutAyarla(); kaldir.Width = Math.Max(kaldir.Width, Tema.S(120)); kaldir.Left = Icerik.Width - kaldir.Width;
@@ -516,7 +516,7 @@ namespace Sem.Yonetici
                 var var_ = kurulu.Where(kv => kv.Value.ContainsKey(k.Id) && !hata.ContainsKey(kv.Key)).Select(kv => kv.Key).ToList();
                 var yok = kurulu.Where(kv => !kv.Value.ContainsKey(k.Id) && !hata.ContainsKey(kv.Key)).Select(kv => kv.Key).ToList();
                 kurulacak += yok.Count; guncellenecek += var_.Count;
-                sb2.Append("• " + k.Ad + ": " + (yok.Count > 0 ? "kurulacak " + yok.Count : "") + (yok.Count > 0 && var_.Count > 0 ? ", " : "") + (var_.Count > 0 ? "kurulu " + var_.Count : "") + "\n");
+                sb2.Append("- " + k.Ad + ": " + (yok.Count > 0 ? "kurulacak " + yok.Count : "") + (yok.Count > 0 && var_.Count > 0 ? ", " : "") + (var_.Count > 0 ? "kurulu " + var_.Count : "") + "\n");
             }
             var sorun = hata.Where(kv => kv.Value != "").Select(kv => kv.Key.Baslik + " (" + kv.Value + ")").ToList();
             if (sorun.Count > 0) sb2.Append("Atlanacak: " + string.Join(", ", sorun));

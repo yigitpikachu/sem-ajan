@@ -62,7 +62,7 @@ namespace Sem.Yonetici
                     if (s.StartsWith("# ")) { liste.Baslik(s.Substring(2)); continue; }
                     if (s == "") { liste.Bosluk(4); continue; }
                     bool madde = s.StartsWith("- ");
-                    var yazi = madde ? "•  " + s.Substring(2) : s;
+                    var yazi = madde ? "-  " + s.Substring(2) : s;
                     var l = Yazi.Etiket(yazi, 9.5f, false, Renk.Yazi, false);
                     int girinti = madde ? Tema.S(6) : 0;
                     int h = (int)Math.Ceiling(gr.MeasureString(yazi, l.Font, w - girinti).Height) + Tema.S(2);

@@ -4,87 +4,96 @@ using System.Windows.Forms;
 
 namespace Sem.Arayuz
 {
-    /// <summary>Windows'un eski MessageBox'ı yerine sade, yuvarlak köşeli mesaj kutusu.</summary>
+    /// <summary>Windows'un eski MessageBox'ı yerine sade mesaj kutusu: solda renkli zeminli ikon, başlık, açıklama, sağ altta düğmeler.</summary>
     public static class MesajKutusu
     {
         public static void Bilgi(IWin32Window sahip, string baslik, string metin, bool uyari = false)
         {
-            using (var f = Olustur(baslik, metin, uyari ? Ik.Uyari : Ik.TikDaire, uyari ? Renk.Turuncu : Renk.Yesil))
-            {
-                var ok = new Buton("Tamam", "", ButonTuru.Birincil) { Width = Tema.S(120) };
-                ok.Location = new Point(f.Icerik.Width - ok.Width, f.Icerik.Height - ok.Height);
-                ok.Click += (s, e) => f.Close();
-                f.Icerik.Controls.Add(ok); ok.BringToFront();
-                f.Shown += (s, e) => ok.Focus();
-                Goster(f, sahip);
-            }
+            using (var f = BilgiFormu(baslik, metin, uyari)) Goster(f, sahip);
+        }
+
+        /// <summary>Bilgi kutusunu kurar (gösterilmeden; önizleme de kullanır).</summary>
+        public static ModernForm BilgiFormu(string baslik, string metin, bool uyari = false)
+        {
+            var f = Olustur(baslik, metin, uyari ? Ik.Uyari : Ik.TikDaire, uyari ? Renk.Turuncu : Renk.Yesil);
+            var ok = new Buton("Tamam", "", ButonTuru.Birincil) { Width = Tema.S(96) };
+            ok.Location = new Point(f.Icerik.Width - ok.Width, f.Icerik.Height - ok.Height);
+            ok.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            ok.Click += (s, e) => f.Close();
+            f.Icerik.Controls.Add(ok); ok.BringToFront();
+            f.Shown += (s, e) => ok.Focus();
+            return f;
         }
 
         public static bool? Sor(IWin32Window sahip, string baslik, string metin, string evet = "Evet", bool tehlike = false)
         {
-            using (var f = Olustur(baslik, metin, tehlike ? Ik.Uyari : Ik.Bilgi, tehlike ? Renk.Hata : Renk.Mavi))
-            {
-                bool? sonuc = null;
-                var ok = new Buton(evet, "", tehlike ? ButonTuru.Tehlike : ButonTuru.Birincil);
-                ok.Width = Math.Max(ok.Width, Tema.S(120));
-                ok.Location = new Point(f.Icerik.Width - ok.Width, f.Icerik.Height - ok.Height);
-                var hayir = new Buton("Vazgeç", "", ButonTuru.Sade);
-                hayir.Location = new Point(ok.Left - hayir.Width - Tema.S(8), ok.Top);
-                ok.Click += (s, e) => { sonuc = true; f.Close(); };
-                hayir.Click += (s, e) => { sonuc = false; f.Close(); };
-                f.Icerik.Controls.Add(ok); f.Icerik.Controls.Add(hayir); ok.BringToFront(); hayir.BringToFront();
-                f.Shown += (s, e) => ok.Focus();
-                Goster(f, sahip);
-                return sonuc;
-            }
+            bool? sonuc = null;
+            using (var f = SorFormu(baslik, metin, evet, tehlike, v => sonuc = v)) Goster(f, sahip);
+            return sonuc;
+        }
+
+        /// <summary>Evet/Vazgeç kutusunu kurar (gösterilmeden).</summary>
+        public static ModernForm SorFormu(string baslik, string metin, string evet, bool tehlike, Action<bool> sonuc)
+        {
+            var f = Olustur(baslik, metin, tehlike ? Ik.Uyari : Ik.Bilgi, tehlike ? Renk.Hata : Renk.Mavi);
+            var ok = new Buton(evet, "", tehlike ? ButonTuru.Tehlike : ButonTuru.Birincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            ok.Width = Math.Max(ok.Width, Tema.S(96));
+            ok.Location = new Point(f.Icerik.Width - ok.Width, f.Icerik.Height - ok.Height);
+            var hayir = new Buton("Vazgeç", "", ButonTuru.Ikincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            hayir.Width = Math.Max(hayir.Width, Tema.S(84));
+            hayir.Location = new Point(ok.Left - hayir.Width - Tema.S(8), ok.Top);
+            ok.Click += (s, e) => { sonuc(true); f.Close(); };
+            hayir.Click += (s, e) => { sonuc(false); f.Close(); };
+            f.Icerik.Controls.Add(ok); f.Icerik.Controls.Add(hayir); ok.BringToFront(); hayir.BringToFront();
+            f.Shown += (s, e) => ok.Focus();
+            return f;
         }
 
         /// <summary>Alt alta seçenek kartları; seçilenin sırasını döndürür, kapatılırsa -1.</summary>
         public static int Secim(IWin32Window sahip, string baslik, string metin, params (string metin, string aciklama, string ikon)[] secenekler)
         {
-            int yuk = 56 + secenekler.Length * 70;
-            using (var f = new ModernForm(baslik, 460, yuk + 64))
+            int secilen = -1;
+            using (var f = SecimFormu(baslik, metin, n => secilen = n, secenekler)) Goster(f, sahip);
+            return secilen;
+        }
+
+        public static ModernForm SecimFormu(string baslik, string metin, Action<int> secildi, params (string metin, string aciklama, string ikon)[] secenekler)
+        {
+            int yuk = 50 + secenekler.Length * 62;
+            var f = new ModernForm(baslik, 440, yuk + 84);
+            var m = Yazi.Etiket(metin, Tema.Pt.Govde, false, Renk.Yazi2, false);
+            m.SetBounds(0, 0, f.Icerik.Width, Tema.S(42));
+            f.Icerik.Controls.Add(m);
+            int y = Tema.S(48);
+            for (int i = 0; i < secenekler.Length; i++)
             {
-                int secilen = -1;
-                var m = Yazi.Etiket(metin, 10f, false, Renk.Yazi2, false);
-                m.SetBounds(0, 0, f.Icerik.Width, Tema.S(46));
-                f.Icerik.Controls.Add(m);
-                int y = Tema.S(50);
-                for (int i = 0; i < secenekler.Length; i++)
-                {
-                    int n = i;
-                    var k = new SecenekKarti(secenekler[i].metin, secenekler[i].aciklama, secenekler[i].ikon) { Location = new Point(0, y), Width = f.Icerik.Width };
-                    k.Click += (s, e) => { secilen = n; f.Close(); };
-                    f.Icerik.Controls.Add(k);
-                    y += Tema.S(70);
-                }
-                Goster(f, sahip);
-                return secilen;
+                int n = i;
+                var k = new SecenekKarti(secenekler[i].metin, secenekler[i].aciklama, secenekler[i].ikon) { Location = new Point(0, y), Width = f.Icerik.Width };
+                k.Click += (s, e) => { secildi(n); f.Close(); };
+                f.Icerik.Controls.Add(k);
+                y += Tema.S(62);
             }
+            return f;
         }
 
         static ModernForm Olustur(string baslik, string metin, string ikon, Color renk)
         {
-            var f = new ModernForm(null, 440, 190);
+            var f = new ModernForm(null, 420, 170);
             f.StartPosition = FormStartPosition.CenterParent;
             // Metin gerçek etiket genişliğiyle ölçülür; pencere metne göre uzar (düğmeler metnin altında kalır, kesilmez)
-            int mw = f.Icerik.Width - Tema.S(60), satir;
+            int x = Tema.S(48), mw = f.Icerik.Width - x, satir;
+            var yf = Tema.Yazi(Tema.Pt.Govde);
             using (var bmp = new Bitmap(1, 1))
             using (var g = Graphics.FromImage(bmp))
-                satir = (int)Math.Ceiling(g.MeasureString(metin, Tema.Yazi(10.5f), mw).Height) + Tema.S(4);
-            int gerek = Tema.S(40) + satir + Tema.S(20) + Tema.S(36);
+                satir = TextRenderer.MeasureText(g, metin ?? "", yf, new Size(mw, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Tema.S(4);
+            int gerek = Tema.S(30) + satir + Tema.S(22) + Tema.S(Olcu.Buton);
             if (f.Icerik.Height < gerek) f.Height += gerek - f.Icerik.Height;
-            var ik = new Panel { Size = Tema.S(44, 44), Location = new Point(0, 0), BackColor = Renk.Zemin };
-            ik.Paint += (s, e) =>
-            {
-                Tema.Kaliteli(e.Graphics);
-                using (var b = new SolidBrush(Renk.Acik(renk, 30))) e.Graphics.FillEllipse(b, 0, 0, ik.Width - 1, ik.Height - 1);
-                Tema.IkonCiz(e.Graphics, ikon, 14f, renk, new RectangleF(0, 0, ik.Width, ik.Height));
-            };
-            var b1 = Yazi.Etiket(baslik, 12.5f, true); b1.Location = new Point(Tema.S(60), Tema.S(8));
-            if (b1.Width > mw) { b1.AutoSize = false; b1.Size = new Size(mw, Tema.S(28)); b1.AutoEllipsis = true; }
-            var m = Yazi.Etiket(metin, 10.5f, false, Renk.Yazi2, false);
-            m.SetBounds(Tema.S(60), Tema.S(40), mw, satir);
+            var ik = new Panel { Size = Tema.S(34, 34), Location = new Point(0, 0), BackColor = Renk.Zemin };
+            ik.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.IkonKare(e.Graphics, new RectangleF(0, 0, ik.Width, ik.Height), ikon, renk); };
+            var b1 = new Label { Text = baslik, Font = Tema.YaziKalin(Tema.Pt.Baslik), ForeColor = Renk.Yazi, BackColor = Renk.Zemin, UseMnemonic = false, AutoEllipsis = true };
+            b1.SetBounds(x - Tema.S(3), Tema.S(4), mw, Tema.S(26)); b1.TextAlign = ContentAlignment.MiddleLeft;
+            var m = Yazi.Etiket(metin, Tema.Pt.Govde, false, Renk.Yazi2, false);
+            m.SetBounds(x - Tema.S(3), Tema.S(32), mw, satir);
             f.Icerik.Controls.AddRange(new Control[] { ik, b1, m });
             return f;
         }
@@ -96,7 +105,7 @@ namespace Sem.Arayuz
         }
     }
 
-    /// <summary>İkonlu, başlıklı ve açıklamalı tıklanabilir seçenek kartı.</summary>
+    /// <summary>İkonlu, başlıklı ve açıklamalı tıklanabilir seçenek kartı (ince kenarlı, üzerine gelince vurgu kenarı).</summary>
     public class SecenekKarti : Control
     {
         readonly string aciklama, ikon;
@@ -104,9 +113,9 @@ namespace Sem.Arayuz
 
         public SecenekKarti(string metin, string aciklama, string ikon)
         {
-            Text = metin; this.aciklama = aciklama; this.ikon = ikon;
+            Text = metin; this.aciklama = aciklama ?? ""; this.ikon = ikon;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent; Cursor = Cursors.Hand; Height = Tema.S(62);
+            BackColor = Color.Transparent; Cursor = Cursors.Hand; Height = Tema.S(54);
         }
 
         protected override void OnMouseEnter(EventArgs e) { uzerinde = true; Invalidate(); base.OnMouseEnter(e); }
@@ -115,23 +124,18 @@ namespace Sem.Arayuz
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
-            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (var p = Tema.Yuvarlak(r, Tema.S(12)))
-            {
-                using (var b = new SolidBrush(uzerinde ? Color.FromArgb(246, 251, 254) : Renk.Yuzey)) g.FillPath(b, p);
-                using (var pen = new Pen(uzerinde ? Renk.Mavi : Renk.Cizgi, uzerinde ? 1.5f : 1f)) g.DrawPath(pen, p);
-            }
-            var d = new RectangleF(Tema.S(12), (Height - Tema.S(38)) / 2f, Tema.S(38), Tema.S(38));
-            using (var b = new SolidBrush(Renk.Acik(Renk.Mavi, 26))) g.FillEllipse(b, d);
-            Tema.IkonCiz(g, ikon, 13f, Renk.Mavi, d);
-            float x = Tema.S(62);
-            if (aciklama == "") Tema.YaziCiz(g, Text, Tema.YaziKalin(10.5f), Renk.Yazi, new RectangleF(x, 0, Width - x - Tema.S(36), Height));
+            Tema.Doldur(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Tema.S(Olcu.KartYaricap), uzerinde ? Renk.Ton(Renk.Mavi, 0.05) : Renk.Yuzey, uzerinde ? Renk.Mavi : Renk.CizgiKoyu);
+            var d = new RectangleF(Tema.S(12), (Height - Tema.S(32)) / 2f, Tema.S(32), Tema.S(32));
+            Tema.IkonKare(g, d, ikon, Renk.Mavi);
+            float x = Tema.S(56);
+            if (aciklama == "") Tema.YaziCiz(g, Text, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, 0, Width - x - Tema.S(36), Height));
             else
             {
-                Tema.YaziCiz(g, Text, Tema.YaziKalin(10.5f), Renk.Yazi, new RectangleF(x, Tema.S(10), Width - x - Tema.S(36), Tema.S(22)));
-                Tema.YaziCiz(g, aciklama, Tema.Yazi(9f), Renk.Yazi2, new RectangleF(x, Tema.S(32), Width - x - Tema.S(36), Tema.S(20)));
+                float ort = Height / 2f;
+                Tema.YaziCiz(g, Text, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, ort - Tema.S(19), Width - x - Tema.S(36), Tema.S(20)));
+                Tema.YaziCiz(g, aciklama, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(x, ort + Tema.S(1), Width - x - Tema.S(36), Tema.S(18)));
             }
-            Tema.IkonCiz(g, Ik.Sag, 10f, uzerinde ? Renk.Mavi : Renk.Yazi3, new RectangleF(Width - Tema.S(36), 0, Tema.S(28), Height));
+            Tema.Ikon(g, Ik.Sag, new RectangleF(Width - Tema.S(34), 0, Tema.S(20), Height), 14, uzerinde ? Renk.Mavi : Renk.Yazi3);
         }
     }
 }

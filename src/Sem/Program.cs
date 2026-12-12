@@ -24,6 +24,9 @@ namespace Sem
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
+            // Geliştirici önizlemesi (Linux'ta ekran görüntüsü): yalnız SEM_ONIZLEME=1 ortam değişkeniyle
+            if (mod == "/onizleme" && Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1") return Arayuz.Onizleme.Calistir(args.Skip(1).ToArray());
+
             if (mod == "/ekran")
             {
                 bool yeni;

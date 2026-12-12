@@ -65,6 +65,5 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\assets\logo.png" LogicalName="logo.png" />
     <EmbeddedResource Include="..\..\assets\duvar.png" LogicalName="duvar.png" />
-    <EmbeddedResource Include="..\..\assets\ikon.ttf" LogicalName="ikon.ttf" />
   </ItemGroup>
 </Project>

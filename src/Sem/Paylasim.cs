@@ -175,7 +175,7 @@ namespace Sem.Ajan
         static string DosyaOzeti(IList<(string ad, long boyut)> d)
         {
             var sb = new StringBuilder();
-            foreach (var x in d.Take(4)) sb.Append("• ").Append(x.ad).Append("  (").Append(Boyut(x.boyut)).Append(")\n");
+            foreach (var x in d.Take(4)) sb.Append("- ").Append(x.ad).Append("  (").Append(Boyut(x.boyut)).Append(")\n");
             if (d.Count > 4) sb.Append("… ve ").Append(d.Count - 4).Append(" dosya daha\n");
             sb.Append("Toplam ").Append(Boyut(d.Sum(x => x.boyut)));
             return sb.ToString();
@@ -930,7 +930,7 @@ namespace Sem.Ajan
         {
             var l = new List<string>();
             for (var x = e; x != null && l.Count < 4; x = x.InnerException) if (!l.Contains(x.Message)) l.Add(x.Message);
-            return string.Join(" → ", l);
+            return string.Join(": ", l);
         }
 
         string SemGonder(string ip, List<Kaynak> fl, string metin, Action<int> ilerleme)

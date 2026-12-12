@@ -7,50 +7,87 @@ using Sem.Arayuz;
 
 namespace Sem.Yonetici
 {
+    /// <summary>Bilgisayarın durum bilgileri (kart, liste satırı ve denetçi paneli aynı yazıları kullanır).</summary>
+    static class PcBilgi
+    {
+        public static bool SifreHata(Pc p) => !p.Acik && p.Hata != "";
+        public static bool BuBilgisayar(Pc p) => p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Sağlık uyarısı varsa ilkinin metni (disk dolu, disk arızası); yoksa boş.</summary>
+        public static string Saglik(Pc p)
+        {
+            var s = p.SonDurum?["saglik"] ?? "";
+            if (s == "" || !p.Acik) return "";
+            var ilk = s.Split(';')[0]; var i = ilk.IndexOf('|');
+            return i >= 0 ? ilk.Substring(i + 1) : ilk;
+        }
+
+        /// <summary>Durum noktası: açık yeşil, uyarı/şifre turuncu, kapalı gri.</summary>
+        public static Color Nokta(Pc p) => SifreHata(p) || Saglik(p) != "" ? Renk.Turuncu : p.Acik ? Renk.Yesil : Renk.Yazi3;
+
+        public static string KapaliYazi(Pc p) => SifreHata(p) ? "Şifre uyuşmuyor" :
+            p.SonGorulme > DateTime.MinValue ? (p.SonGorulme.Date == DateTime.Today ? "Bugün " + p.SonGorulme.ToString("HH:mm") : p.SonGorulme.ToString("dd.MM HH:mm")) : "Kapalı";
+
+        public static string Kapanis(Pc p)
+        {
+            var k = p.Acik ? p.SonDurum?["kapanma"] ?? "" : "";
+            return k == "" ? "—" : k;
+        }
+
+        /// <summary>Açık kalma süresi kısa ("3 sa", "25 dk"); kapalıysa "Kapalı".</summary>
+        public static string AcikSure(Pc p, bool kisa = true)
+        {
+            if (!p.Acik) return "Kapalı";
+            long sn; if (!long.TryParse(p.SonDurum?["acik_sure"] ?? "", out sn)) return "—";
+            var t = TimeSpan.FromSeconds(sn);
+            if (!kisa) return PcKart.Sure(sn.ToString());
+            return t.TotalDays >= 1 ? (int)t.TotalDays + " gün" : t.TotalHours >= 1 ? (int)t.TotalHours + " sa" : t.Minutes + " dk";
+        }
+
+        /// <summary>Durum sütunu: sağlık uyarısı, "Sağlıklı", kapalıysa son görülme.</summary>
+        public static (string metin, Color renk) Durum(Pc p)
+        {
+            if (SifreHata(p)) return ("Şifre uyuşmuyor", Renk.Turuncu);
+            if (!p.Acik) return (KapaliYazi(p), Renk.Yazi2);
+            var s = Saglik(p);
+            return s != "" ? (s, Renk.Turuncu) : ("Sağlıklı", Renk.Yazi2);
+        }
+    }
+
     /// <summary>
-    /// Bir bilgisayarı gösteren kart (ya da liste satırı): ekran önizlemesi, ad, durum, IP, kapanma saati.
+    /// Izgara görünümünde bir bilgisayar kartı (A tarzı ince kenarlı kart): ekran önizlemesi, durum noktası, ad, kısa bilgi.
     /// Önizlemeye tıklayınca büyük görüntü açılır, kartın geri kalanına tıklayınca seçilir; çift tık adı/grubu düzenler.
     /// </summary>
     class PcKart : Control
     {
         public Pc Pc;
-        bool secili, uzerinde, onizlemeUzerinde, liste, onizleme;
-        float kalkma, kalkmaHedef;
-        readonly Timer anim = new Timer { Interval = 15 };
+        bool secili, uzerinde, onizlemeUzerinde, onizleme;
         RectangleF onizlemeAlan, secimAlan;
         public event EventHandler SecimDegisti, BuyutIstendi, DuzenleIstendi;
 
         public bool Secili { get => secili; set { if (secili != value) { secili = value; Invalidate(); SecimDegisti?.Invoke(this, EventArgs.Empty); } } }
-        public bool ListeModu { get => liste; set { liste = value; Boyutla(); Invalidate(); } }
+        /// <summary>Eski ad; liste görünümü artık PcListesi'nde.</summary>
+        public bool ListeModu { get => false; set { } }
         public bool OnizlemeGoster { get => onizleme; set { onizleme = value; Boyutla(); Invalidate(); } }
 
         public PcKart(Pc pc, bool liste, bool onizleme)
         {
-            Pc = pc; this.liste = liste; this.onizleme = onizleme;
+            Pc = pc; this.onizleme = onizleme;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent; Cursor = Cursors.Hand;
-            anim.Tick += (s, e) =>
-            {
-                kalkma += (kalkmaHedef - kalkma) * 0.3f;
-                if (Math.Abs(kalkmaHedef - kalkma) < 0.02f) { kalkma = kalkmaHedef; anim.Stop(); }
-                Invalidate();
-            };
-            Disposed += (s, e) => anim.Dispose();
             Boyutla();
         }
 
         void Boyutla()
         {
-            // Sade ölçüler: 8 bilgisayar kaydırmadan tek ekrana sığsın
-            if (liste) { Height = Tema.S(44); Margin = Tema.Pd(0, 0, 0, 0); }
-            else { Size = onizleme ? Tema.S(212, 186) : Tema.S(212, 84); Margin = Tema.Pd(0, 0, 8, 8); }
+            Size = new Size(Width > 0 ? Width : Tema.S(212), Tema.S(onizleme ? 172 : 66) + Tema.S(6));
+            Margin = Tema.Pd(0, 0, 12, 12);
         }
 
-        void Kalk(bool k) { kalkmaHedef = k ? 1 : 0; anim.Start(); }
-        protected override void OnMouseEnter(EventArgs e) { uzerinde = true; Kalk(true); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { uzerinde = onizlemeUzerinde = false; Kalk(false); base.OnMouseLeave(e); }
+        protected override void OnMouseEnter(EventArgs e) { uzerinde = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { uzerinde = onizlemeUzerinde = false; Invalidate(); base.OnMouseLeave(e); }
 
-        bool OnizlemeVar => onizleme && !liste && Pc.Acik && Pc.Onizleme != null;
+        bool OnizlemeVar => onizleme && Pc.Acik && Pc.Onizleme != null;
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -108,92 +145,34 @@ namespace Sem.Yonetici
             return l.Count == 0 ? "Yazıcı yok" : l.Count == 1 ? l[0] : l[0] + " +" + (l.Count - 1);
         }
 
-        bool SifreHata => !Pc.Acik && Pc.Hata != "";
-        Color DurumRenk => Pc.Acik ? Renk.Yesil : SifreHata ? Renk.Turuncu : Renk.CizgiKoyu;
-        bool BuBilgisayar => Pc.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
-
-        string AltYazi()
+        /// <summary>Kartın ikinci satırı: açıkken kapanış ve süre, uyarı varsa uyarı, kapalıyken son görülme.</summary>
+        string Ikinci()
         {
-            if (Pc.Acik && Saglik != "") return Saglik;
+            var p = Pc;
+            if (PcBilgi.SifreHata(p)) return "Şifre uyuşmuyor";
+            var s = PcBilgi.Saglik(p); if (s != "") return s;
+            if (!p.Acik) return PcBilgi.KapaliYazi(p) == "Kapalı" ? "Kapalı" : "Kapalı · " + PcBilgi.KapaliYazi(p);
             var l = new List<string>();
-            if (Pc.GorunenAd != "") l.Add(Pc.Ad);
-            l.Add(Pc.Ip);
-            if (BuBilgisayar) l.Add("bu bilgisayar");
-            return string.Join("  ·  ", l);
+            var k = p.SonDurum?["kapanma"] ?? ""; if (k != "") l.Add("Kapanış " + k);
+            var su = PcBilgi.AcikSure(p); if (su != "—") l.Add(su + " açık");
+            return l.Count == 0 ? p.Ip : string.Join(" · ", l);
         }
-
-        string KapaliYazi() => SifreHata ? "Farklı bir şifreyle kurulmuş" :
-            Pc.SonGorulme > DateTime.MinValue ? "Son görülme " + Pc.SonGorulme.ToString("dd.MM HH:mm") : "Kapalı";
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
-            if (liste) SatirCiz(g); else KartCiz(g);
-            if (Suruklenen) using (var b = new SolidBrush(Color.FromArgb(150, Renk.Zemin))) g.FillRectangle(b, ClientRectangle);
-        }
-
-        void SecimDairesi(Graphics g, RectangleF sd, bool zeminli)
-        {
-            secimAlan = RectangleF.Inflate(sd, Tema.S(6), Tema.S(6));
-            if (secili)
-            {
-                using (var b = new SolidBrush(Renk.Mavi)) g.FillEllipse(b, sd);
-                Tema.IkonCiz(g, Ik.Tik, 8.5f, Color.White, sd);
-            }
-            else if (uzerinde || liste)
-            {
-                if (zeminli) using (var b = new SolidBrush(Color.FromArgb(220, 255, 255, 255))) g.FillEllipse(b, sd);
-                using (var pen = new Pen(uzerinde ? Renk.Yazi3 : Renk.CizgiKoyu, Tema.S(1.5f))) g.DrawEllipse(pen, sd);
-            }
-        }
-
-        float AdCiz(Graphics g, Font f, float x, float y, float w, float h)
-        {
-            var ad = Pc.Baslik;
-            float aw = Math.Min(w - Tema.S(14), Tema.Olc(g, ad, f));
-            Tema.YaziCiz(g, ad, f, Pc.Acik ? Renk.Yazi : Renk.Yazi2, new RectangleF(x, y, aw + Tema.S(4), h));
-            using (var b = new SolidBrush(DurumRenk)) g.FillEllipse(b, x + aw + Tema.S(6), y + h / 2 - Tema.S(3.5f), Tema.S(7), Tema.S(7));
-            if (Pc.Acik && Saglik != "") { Tema.IkonCiz(g, Ik.Uyari, 9.5f, Renk.Turuncu, new RectangleF(x + aw + Tema.S(15), y, Tema.S(18), h)); return x + aw + Tema.S(33); }
-            return x + aw + Tema.S(20);
-        }
-
-        /// <summary>Açık bilgisayarın kısa özeti: "Kapanış 18:00 · 2 sa 10 dk".</summary>
-        string AcikOzet(Sem.Ortak.Mesaj d)
-        {
-            var l = new List<string>();
-            if (d["kapanma"] != "") l.Add("Kapanış " + d["kapanma"]);
-            var su = Sure(d["acik_sure"]); if (su != "") l.Add(su + " açık");
-            return l.Count == 0 ? AltYazi() : string.Join("  ·  ", l);
-        }
-
-        /// <summary>Sağlık uyarısı varsa ilkinin metni (disk dolu, disk arızası).</summary>
-        string Saglik
-        {
-            get
-            {
-                var s = Pc.SonDurum?["saglik"] ?? "";
-                if (s == "") return "";
-                var ilk = s.Split(';')[0]; var i = ilk.IndexOf('|');
-                return i >= 0 ? ilk.Substring(i + 1) : ilk;
-            }
-        }
-
-        Color AltRenk => Pc.Acik && Saglik != "" ? Renk.Turuncu : Renk.Yazi3;
-
-        void KartCiz(Graphics g)
-        {
-            var p = Pc; var d = p.SonDurum;
-            float lift = kalkma * Tema.S(3);
-            var r = new RectangleF(Tema.S(4), Tema.S(4) - lift, Width - Tema.S(8), Height - Tema.S(12));
-            Tema.YuzenKart(g, r, Tema.S(12), secili ? Color.FromArgb(245, 250, 254) : Renk.Yuzey, kalkma);
-            if (secili) using (var pen = new Pen(Renk.Mavi, Tema.S(1.5f))) using (var yol = Tema.Yuvarlak(RectangleF.Inflate(r, -0.75f, -0.75f), Tema.S(11.5f))) g.DrawPath(pen, yol);
+            var p = Pc;
+            float pay = Tema.S(3);
+            var r = new RectangleF(pay, pay, Width - pay * 2 - 1, Height - pay * 2 - 1);
+            if (secili) Tema.Doldur(g, RectangleF.Inflate(r, pay, pay), Tema.S(Olcu.KartYaricap) + pay, Renk.VurguZemin);
+            Tema.Doldur(g, r, Tema.S(Olcu.KartYaricap), Renk.Yuzey, secili ? Renk.Mavi : uzerinde ? Renk.CizgiKoyu : Renk.Cizgi);
 
             float y0;
             if (onizleme)
             {
-                var pr = new RectangleF(r.X + Tema.S(8), r.Y + Tema.S(8), r.Width - Tema.S(16), (r.Width - Tema.S(16)) * 9f / 16f);
+                var pr = new RectangleF(r.X + Tema.S(8), r.Y + Tema.S(8), r.Width - Tema.S(16), Tema.S(104));
                 onizlemeAlan = pr;
-                using (var yol = Tema.Yuvarlak(pr, Tema.S(8)))
+                using (var yol = Tema.Yuvarlak(pr, Tema.S(6)))
                 {
                     var eski = g.Clip; g.SetClip(yol, System.Drawing.Drawing2D.CombineMode.Intersect);
                     if (OnizlemeVar)
@@ -205,78 +184,55 @@ namespace Sem.Yonetici
                         if (onizlemeUzerinde)
                         {
                             using (var b = new SolidBrush(Color.FromArgb(40, 0, 0, 0))) g.FillRectangle(b, pr);
-                            var cip = new RectangleF(pr.Right - Tema.S(40), pr.Bottom - Tema.S(40), Tema.S(30), Tema.S(30));
-                            using (var cy = Tema.Yuvarlak(cip, Tema.S(8))) using (var b = new SolidBrush(Color.FromArgb(170, 20, 22, 26))) g.FillPath(b, cy);
-                            Tema.IkonCiz(g, Ik.Buyut, 10f, Color.White, cip);
+                            var cip = new RectangleF(pr.Right - Tema.S(34), pr.Bottom - Tema.S(34), Tema.S(26), Tema.S(26));
+                            Tema.Doldur(g, cip, Tema.S(7), Color.FromArgb(170, 20, 22, 26));
+                            Tema.Ikon(g, Ik.Buyut, cip, 14, Color.White);
                         }
                     }
                     else
                     {
-                        // Açıkken görüntü beklenirken hafif zemin; kapalıyken gri kutu yok, kart sade kalır (ekran kapalı gibi koyu, ince bir çerçeve)
-                        if (p.Acik) using (var b = new SolidBrush(Color.FromArgb(244, 244, 241))) g.FillRectangle(b, pr);
-                        else
-                        {
-                            using (var b = new SolidBrush(Color.FromArgb(250, 250, 248))) g.FillRectangle(b, pr);
-                            using (var pen = new Pen(Renk.Cizgi)) using (var cy = Tema.Yuvarlak(RectangleF.Inflate(pr, -0.5f, -0.5f), Tema.S(8))) g.DrawPath(pen, cy);
-                        }
-                        Tema.IkonCiz(g, p.Acik ? Ik.Kamera : SifreHata ? Ik.Uyari : Ik.Guc, 16f, p.Acik ? Renk.Acik(Renk.Yazi3, 150) : SifreHata ? Renk.Turuncu : Renk.CizgiKoyu, new RectangleF(pr.X, pr.Y - Tema.S(10), pr.Width, pr.Height));
-                        string m = p.Acik ? (p.OnizlemeHata != "" ? p.OnizlemeHata : "Görüntü bekleniyor…") : KapaliYazi();
-                        Tema.YaziCiz(g, m, Tema.Yazi(8.5f), Renk.Yazi3, new RectangleF(pr.X + Tema.S(10), pr.Y + pr.Height / 2 + Tema.S(10), pr.Width - Tema.S(20), Tema.S(18)), StringAlignment.Center);
+                        using (var b = new SolidBrush(Renk.Alan)) g.FillRectangle(b, pr);
+                        string m = p.Acik ? (p.OnizlemeHata != "" ? p.OnizlemeHata : "Görüntü bekleniyor…") : PcBilgi.SifreHata(p) ? "Şifre uyuşmuyor" : "Kapalı";
+                        Tema.Ikon(g, p.Acik ? Ik.Kamera : PcBilgi.SifreHata(p) ? Ik.Uyari : Ik.Guc, new RectangleF(pr.X, pr.Y + pr.Height / 2 - Tema.S(22), pr.Width, Tema.S(20)), 18, p.Acik ? Renk.Yazi3 : PcBilgi.SifreHata(p) ? Renk.Turuncu : Renk.Yazi3);
+                        Tema.YaziCiz(g, m, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi3, new RectangleF(pr.X + Tema.S(8), pr.Y + pr.Height / 2 + Tema.S(4), pr.Width - Tema.S(16), Tema.S(18)), StringAlignment.Center);
                     }
                     g.Clip = eski;
                 }
-                SecimDairesi(g, new RectangleF(pr.Right - Tema.S(30), pr.Y + Tema.S(8), Tema.S(22), Tema.S(22)), true);
-                y0 = pr.Bottom + Tema.S(10);
+                SecimDairesi(g, new RectangleF(pr.Right - Tema.S(27), pr.Y + Tema.S(7), Tema.S(20), Tema.S(20)), true);
+                y0 = pr.Bottom + Tema.S(8);
             }
             else
             {
                 onizlemeAlan = RectangleF.Empty;
-                SecimDairesi(g, new RectangleF(r.Right - Tema.S(34), r.Y + Tema.S(14), Tema.S(22), Tema.S(22)), false);
-                y0 = r.Y + Tema.S(14);
+                SecimDairesi(g, new RectangleF(r.Right - Tema.S(30), r.Y + Tema.S(10), Tema.S(20), Tema.S(20)), false);
+                y0 = r.Y + Tema.S(10);
             }
 
             float x = r.X + Tema.S(12);
-            Tema.IkonCiz(g, p.Ikon, 11f, p.Acik ? Renk.Yazi2 : Renk.Yazi3, new RectangleF(x - Tema.S(3), y0, Tema.S(22), Tema.S(22)));
-            AdCiz(g, Tema.YaziKalin(10f), x + Tema.S(22), y0, r.Right - x - Tema.S(22) - Tema.S(onizleme ? 12 : 44), Tema.S(22));
-            // İkinci satır: açıkken kapanış ve açık kalma süresi, kapalıyken bilgisayar adı ve IP (önizlemesiz kartta "Kapalı" bilgisi)
-            bool uyari = p.Acik && Saglik != "";
-            string ikinci = SifreHata ? "Şifre uyuşmuyor" : uyari ? Saglik : p.Acik && d != null ? AcikOzet(d) : onizleme ? AltYazi() : KapaliYazi();
-            float ikW = r.Right - x - Tema.S(30);
-            // Dar kartta uzun bilgisayar adı IP'yi kesmesin: sığmazsa yalnız IP
-            if (!p.Acik && !SifreHata && Tema.Olc(g, ikinci, Tema.Yazi(8.5f)) > ikW && p.Ip != "") ikinci = p.Ip;
-            Tema.YaziCiz(g, ikinci, Tema.Yazi(8.5f), SifreHata || uyari ? Renk.Turuncu : Renk.Yazi3, new RectangleF(x + Tema.S(22), y0 + Tema.S(21), r.Right - x - Tema.S(30), Tema.S(18)));
+            if (!onizleme) { Tema.Ikon(g, p.Ikon, new RectangleF(x, y0, Tema.S(16), Tema.S(20)), 16, Renk.Yazi2); x += Tema.S(24); }
+            // Ad satırı: durum noktası + yarı kalın ad
+            Tema.Nokta(g, x + Tema.S(3.5f), y0 + Tema.S(10), PcBilgi.Nokta(p));
+            var fAd = Tema.YaziKalin(Tema.Pt.Govde);
+            float sagPay = onizleme ? Tema.S(12) : Tema.S(40);
+            Tema.YaziCiz(g, p.Baslik, fAd, Renk.Yazi, new RectangleF(x + Tema.S(14), y0, r.Right - x - Tema.S(14) - sagPay, Tema.S(20)));
+            bool uyari = PcBilgi.SifreHata(p) || PcBilgi.Saglik(p) != "";
+            Tema.YaziCiz(g, Ikinci(), Tema.Yazi(Tema.Pt.Ikincil), uyari ? Renk.Turuncu : Renk.Yazi2, new RectangleF(r.X + Tema.S(12), y0 + Tema.S(22), r.Right - r.X - Tema.S(24), Tema.S(18)));
+            if (Suruklenen) using (var b = new SolidBrush(Color.FromArgb(150, Renk.Zemin))) g.FillRectangle(b, ClientRectangle);
         }
 
-        void SatirCiz(Graphics g)
+        void SecimDairesi(Graphics g, RectangleF sd, bool zeminli)
         {
-            var p = Pc; var d = p.SonDurum;
-            var r = new RectangleF(0, Tema.S(2), Width - 1, Height - Tema.S(6));
-            if (secili || uzerinde)
-                using (var yol = Tema.Yuvarlak(r, Tema.S(12)))
-                using (var b = new SolidBrush(secili ? Color.FromArgb(236, 246, 252) : Renk.Hover)) g.FillPath(b, yol);
-            SecimDairesi(g, new RectangleF(Tema.S(12), r.Y + (r.Height - Tema.S(18)) / 2, Tema.S(18), Tema.S(18)), false);
-            Tema.IkonCiz(g, p.Ikon, 11f, p.Acik ? Renk.Yazi2 : Renk.Yazi3, new RectangleF(Tema.S(38), r.Y, Tema.S(24), r.Height));
-            // Tek satır: ad, durum noktası, ardından gri küçük bilgisayar adı ve IP
-            float adX = Tema.S(68), adG = Math.Min(Tema.S(440), Width * 0.42f), sy = r.Y + (r.Height - Tema.S(22)) / 2;
-            float son = AdCiz(g, Tema.YaziKalin(10f), adX, sy, Math.Min(Tema.S(230), adG), Tema.S(22));
-            Tema.YaziCiz(g, AltYazi(), Tema.Yazi(8.5f), AltRenk, new RectangleF(son, sy + Tema.S(1), adX + adG - son, Tema.S(22)));
-
-            float x = adX + adG + Tema.S(20), kalan = Width - x - Tema.S(16);
-            var f = Tema.Yazi(9f);
-            if (p.Acik && d != null)
+            secimAlan = RectangleF.Inflate(sd, Tema.S(6), Tema.S(6));
+            if (secili)
             {
-                float k1 = kalan * 0.26f, k2 = kalan * 0.22f;
-                Bilgi(g, Ik.Guc, d["kapanma"], x, r.Y + (r.Height - Tema.S(20)) / 2, k1, f);
-                Bilgi(g, Ik.Saat, Sure(d["acik_sure"]), x + k1, r.Y + (r.Height - Tema.S(20)) / 2, k2, f);
-                Bilgi(g, Ik.Yazici, Yazici(d["yazicilar"]), x + k1 + k2, r.Y + (r.Height - Tema.S(20)) / 2, kalan - k1 - k2, f);
+                using (var b = new SolidBrush(Renk.Mavi)) g.FillEllipse(b, sd);
+                Tema.Ikon(g, Ik.Tik, sd, 12, Color.White, 2.4f);
             }
-            else Bilgi(g, SifreHata ? Ik.Uyari : Ik.Kopuk, KapaliYazi(), x, r.Y + (r.Height - Tema.S(20)) / 2, kalan, f);
-        }
-
-        static void Bilgi(Graphics g, string ikon, string metin, float x, float y, float w, Font f)
-        {
-            Tema.IkonCiz(g, ikon, 9f, Renk.Yazi3, new RectangleF(x - Tema.S(2), y, Tema.S(20), Tema.S(20)));
-            Tema.YaziCiz(g, metin, f, Renk.Yazi2, new RectangleF(x + Tema.S(20), y, w - Tema.S(24), Tema.S(20)));
+            else if (uzerinde)
+            {
+                if (zeminli) using (var b = new SolidBrush(Color.FromArgb(220, 255, 255, 255))) g.FillEllipse(b, sd);
+                using (var pen = new Pen(Renk.Yazi3, Tema.S(1.5f))) g.DrawEllipse(pen, sd);
+            }
         }
     }
 
@@ -300,7 +256,7 @@ namespace Sem.Yonetici
         {
             Kod = kod;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent; Height = Tema.S(40); Margin = Tema.Pd(0, 10, 0, 4);
+            BackColor = Color.Transparent; Height = Tema.S(34); Margin = Tema.Pd(0, 4, 0, 4);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -320,10 +276,10 @@ namespace Sem.Yonetici
         public void AdiDuzenle()
         {
             if (kutu != null) return;
-            var f = Tema.YaziKalin(12f);
+            var f = Tema.YaziKalin(Tema.Pt.Govde);
             kutu = new TextBox { BorderStyle = BorderStyle.None, Font = f, Text = Gruplar.Ad(Kod), BackColor = Renk.Yuzey, ForeColor = Renk.Yazi, MaxLength = 24 };
             int h = kutu.PreferredHeight;
-            kutu.SetBounds(Tema.S(4), Tema.S(8) + (Tema.S(26) - h) / 2, Tema.S(220), h);
+            kutu.SetBounds(Tema.S(8), (Height - h) / 2, Tema.S(220), h);
             bool bitti = false;
             Action bitir = null;
             bitir = () =>
@@ -349,50 +305,36 @@ namespace Sem.Yonetici
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
-            var renk = Renk.Mavi;
-            // Yazılar alt çizgiye yakın, ortak bir taban çizgisinde durur
-            var satir = new RectangleF(0, Tema.S(8), Width, Tema.S(26));
-            float ort = satir.Y + satir.Height / 2f;
-            if (hedef)
-                using (var yol = Tema.Yuvarlak(new RectangleF(0, Tema.S(2), Width - 1, Height - Tema.S(3)), Tema.S(8)))
-                using (var b = new SolidBrush(Renk.Acik(renk, 24))) using (var pen = new Pen(Renk.Acik(renk, 160), Tema.S(1.5f)))
-                { g.FillPath(b, yol); g.DrawPath(pen, yol); }
-            float x0 = Tema.S(hedef ? 12 : 2);
-            var f = Tema.YaziKalin(12f);
+            var satir = new RectangleF(0, 0, Width, Height);
+            if (hedef) Tema.Doldur(g, new RectangleF(0.5f, 1, Width - 1.5f, Height - 2), Tema.S(Olcu.Yaricap), Renk.VurguZemin, Renk.Mavi);
+            float x0 = Tema.S(hedef ? 10 : 2);
+            var f = Tema.YaziKalin(Tema.Pt.Govde);
             var ad = Gruplar.Ad(Kod);
             float w = Tema.Olc(g, ad, f);
-            adAlan = new RectangleF(x0 - Tema.S(6), satir.Y, w + Tema.S(12), satir.Height);
+            adAlan = new RectangleF(x0 - Tema.S(6), Tema.S(4), w + Tema.S(12), Height - Tema.S(8));
             if (kutu != null)
             {
-                var r = new RectangleF(kutu.Left - Tema.S(8), kutu.Top - Tema.S(6), kutu.Width + Tema.S(16), kutu.Height + Tema.S(12));
-                using (var yol = Tema.Yuvarlak(r, Tema.S(8))) using (var b = new SolidBrush(Renk.Yuzey)) using (var pen = new Pen(Renk.Mavi, Tema.S(1.5f)))
-                { g.FillPath(b, yol); g.DrawPath(pen, yol); }
+                var r = new RectangleF(kutu.Left - Tema.S(6), kutu.Top - Tema.S(5), kutu.Width + Tema.S(12), kutu.Height + Tema.S(10));
+                Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), Renk.Yuzey, Renk.Mavi);
                 return;
             }
-            if (adUzerinde && !hedef) using (var yol = Tema.Yuvarlak(adAlan, Tema.S(6))) using (var b = new SolidBrush(Renk.Hover)) g.FillPath(b, yol);
-            Tema.YaziCiz(g, ad, f, Renk.Yazi, new RectangleF(x0, satir.Y, w + Tema.S(4), satir.Height));
-            float x = x0 + w + Tema.S(10);
-            if (adUzerinde && !hedef) { Tema.IkonCiz(g, Ik.Duzenle, 9f, Renk.Yazi3, new RectangleF(x - Tema.S(4), satir.Y, Tema.S(20), satir.Height)); x += Tema.S(18); }
+            if (adUzerinde && !hedef) Tema.Doldur(g, adAlan, Tema.S(6), Renk.Hover);
+            Tema.YaziCiz(g, ad, f, Renk.Yazi, new RectangleF(x0, 0, w + Tema.S(4), Height));
+            float x = x0 + w + Tema.S(8);
+            if (adUzerinde && !hedef) { Tema.Ikon(g, Ik.Duzenle, new RectangleF(x - Tema.S(2), 0, Tema.S(14), Height), 13, Renk.Yazi3); x += Tema.S(18); }
             var bilgi = hedef ? "Buraya bırakın" : Bilgi;
-            var fb = Tema.Yazi(9f);
-            float bw = Tema.Olc(g, bilgi, fb);
-            Tema.YaziCiz(g, bilgi, fb, hedef ? Renk.MaviKoyu : Renk.Yazi3, new RectangleF(x, satir.Y + Tema.S(1), bw + Tema.S(4), satir.Height));
-            x += bw + Tema.S(12);
+            var fb = Tema.Yazi(Tema.Pt.Ikincil);
+            Tema.YaziCiz(g, bilgi, fb, hedef ? Renk.MaviKoyu : Renk.Yazi3, new RectangleF(x, 0, Width - x - Tema.S(120), Height));
             link = RectangleF.Empty;
             if (!hedef)
             {
-                // Sessiz "Seç" düğmesi: normalde yalnız gri yazı, üzerine gelince zeminli
-                var fl = Tema.YaziKalin(9f);
+                // Sağda vurgu renkli "Seç" bağlantısı
                 var t = TumuSecili ? "Seçimi kaldır" : "Seç";
-                float lw = Tema.Olc(g, t, fl) + Tema.S(20);
-                link = new RectangleF(x - Tema.S(4), ort - Tema.S(12), lw, Tema.S(24));
-                if (linkUzerinde || TumuSecili)
-                    using (var yol = Tema.Yuvarlak(link, Tema.S(6))) using (var b = new SolidBrush(TumuSecili && !linkUzerinde ? Renk.Acik(Renk.Mavi, 30) : Renk.Hover)) g.FillPath(b, yol);
-                Tema.YaziCiz(g, t, fl, TumuSecili ? Renk.MaviKoyu : linkUzerinde || ustunde ? Renk.Yazi : Renk.Yazi3, link, StringAlignment.Center);
-                x = link.Right + Tema.S(12);
+                float lw = Tema.Olc(g, t, fb) + Tema.S(16);
+                link = new RectangleF(Width - lw - Tema.S(14), Tema.S(5), lw, Height - Tema.S(10));
+                if (linkUzerinde) Tema.Doldur(g, link, Tema.S(6), Renk.VurguZemin);
+                Tema.YaziCiz(g, t, fb, Renk.Mavi, link, StringAlignment.Center);
             }
-            // İnce ayırıcı çizgi: başlığın kalanını doldurur, grupları birbirinden ayırır
-            if (!hedef) using (var pen = new Pen(Renk.Cizgi)) g.DrawLine(pen, x, ort + 0.5f, Width - Tema.S(16), ort + 0.5f);
         }
     }
 
@@ -472,8 +414,7 @@ namespace Sem.Yonetici
         }
     }
 
-    /// <summary>Yan menü öğesi.</summary>
-    /// <summary>Kenarlıksız ana pencerenin sağ üstündeki Windows tarzı küçült / büyüt / kapat düğmeleri.</summary>
+    /// <summary>Kenarlıksız ana pencerenin sağ üstündeki küçült / büyüt / kapat düğmeleri (araç çubuğunda, 34×28).</summary>
     class PencereDugmeleri : Control
     {
         readonly Form f;
@@ -482,7 +423,7 @@ namespace Sem.Yonetici
         {
             this.f = f;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent; Size = Tema.S(46 * 3, 32);
+            BackColor = Color.Transparent; Size = Tema.S(36 * 3, 28);
         }
         int Hangi(Point p) => p.X < 0 || p.Y < 0 || p.Y >= Height ? -1 : Math.Min(2, p.X / (Width / 3));
         protected override void OnMouseMove(MouseEventArgs e) { int h = Hangi(e.Location); if (h != uzerinde) { uzerinde = h; Invalidate(); } }
@@ -505,53 +446,35 @@ namespace Sem.Yonetici
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics;
+            var g = e.Graphics; Tema.Kaliteli(g);
             int w = Width / 3;
             for (int i = 0; i < 3; i++)
             {
-                var r = new Rectangle(i * w, 0, w, Height);
+                var r = new RectangleF(i * w + Tema.S(1), 0, w - Tema.S(2), Height);
                 if (uzerinde == i)
-                {
-                    var c = i == 2 ? Color.FromArgb(basili == i ? 241 : 232, basili == i ? 112 : 17, basili == i ? 122 : 35) : Color.FromArgb(basili == i ? 34 : 18, 0, 0, 0);
-                    using (var b = new SolidBrush(c)) g.FillRectangle(b, r);
-                }
-                var renk = uzerinde == 2 && i == 2 ? Color.White : Renk.Yazi;
-                float cx = r.X + w / 2f, cy = Height / 2f, k = Tema.S(5);
-                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
-                using (var pen = new Pen(renk, 1f))
-                {
-                    if (i == 0) g.DrawLine(pen, cx - k, cy, cx + k, cy);
-                    else if (i == 1)
-                    {
-                        if (f.WindowState == FormWindowState.Maximized)
-                        {
-                            g.DrawRectangle(pen, cx - k, cy - k + Tema.S(2), k * 2 - Tema.S(2), k * 2 - Tema.S(2));
-                            g.DrawLine(pen, cx - k + Tema.S(2), cy - k, cx + k, cy - k); g.DrawLine(pen, cx + k, cy - k, cx + k, cy + k - Tema.S(2));
-                        }
-                        else g.DrawRectangle(pen, cx - k, cy - k, k * 2, k * 2);
-                    }
-                    else
-                    {
-                        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                        g.DrawLine(pen, cx - k, cy - k, cx + k, cy + k); g.DrawLine(pen, cx + k, cy - k, cx - k, cy + k);
-                    }
-                }
+                    Tema.Doldur(g, r, Tema.S(6), i == 2 ? (basili == i ? Color.FromArgb(0xC4, 0x2B, 0x1C) : Color.FromArgb(0xE8, 0x11, 0x23)) : basili == i ? Renk.SeciliSaydam : Renk.HoverSaydam);
+                var renk = uzerinde == 2 && i == 2 ? Color.White : Renk.Yazi2;
+                var ik = i == 0 ? Ik.Kucult : i == 1 ? (f.WindowState == FormWindowState.Maximized ? Ik.PencereGeri : Ik.Buyult) : Ik.Kapat;
+                Tema.Ikon(g, ik, r, 14, renk, 1.4f);
             }
         }
     }
 
+    /// <summary>Yan menü satırı: 30 px, 7 px köşe; 16 px ikon (seçiliyken vurgu rengi), 13 px yazı, sağda sayı.</summary>
     class MenuOgesi : Control
     {
         readonly string ikon;
         bool uzerinde, aktif;
         public string Rozet = "";
+        /// <summary>Rozet uyarı rengiyle (ör. sağlık sorunu) yazılsın.</summary>
+        public bool RozetUyari;
         public bool Aktif { get => aktif; set { aktif = value; Invalidate(); } }
 
         public MenuOgesi(string metin, string ikon)
         {
             Text = metin; this.ikon = ikon;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent; Cursor = Cursors.Hand; Height = Tema.S(38);
+            BackColor = Color.Transparent; Cursor = Cursors.Hand; Height = Tema.S(Olcu.Satir);
         }
 
         protected override void OnMouseEnter(EventArgs e) { uzerinde = true; Invalidate(); base.OnMouseEnter(e); }
@@ -560,21 +483,16 @@ namespace Sem.Yonetici
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
-            if (aktif || uzerinde)
-                using (var p = Tema.Yuvarlak(new RectangleF(0, 0, Width - 1, Height - 1), Tema.S(8)))
-                using (var b = new SolidBrush(aktif ? Renk.Yuzey : Renk.Hover)) g.FillPath(b, p);
-            Tema.IkonCiz(g, ikon, 12f, aktif ? Renk.Mavi : Renk.Yazi2, new RectangleF(Tema.S(8), 0, Tema.S(30), Height));
-            Tema.YaziCiz(g, Text, Tema.Yazi(10f), aktif ? Renk.Yazi : Renk.Yazi2, new RectangleF(Tema.S(42), 0, Width - Tema.S(Rozet != "" ? 80 : 46), Height));
+            if (aktif || uzerinde) Tema.Doldur(g, new RectangleF(0, 0, Width, Height), Tema.S(Olcu.Yaricap), aktif ? Renk.SeciliSaydam : Renk.HoverSaydam);
+            Tema.Ikon(g, ikon, new RectangleF(Tema.S(10), 0, Tema.S(16), Height), 16, aktif ? Renk.Mavi : Renk.Yazi2);
+            float rw = 0;
             if (Rozet != "")
             {
-                var f = Tema.YaziKalin(8f);
-                {
-                    var w = Math.Max(Tema.S(22), Tema.Olc(g, Rozet, f) + Tema.S(10));
-                    var r = new RectangleF(Width - w - Tema.S(10), (Height - Tema.S(20)) / 2f, w, Tema.S(20));
-                    using (var p = Tema.Yuvarlak(r, r.Height / 2)) using (var b = new SolidBrush(Renk.Acik(Renk.Mavi, 36))) g.FillPath(b, p);
-                    Tema.YaziCiz(g, Rozet, f, Renk.MaviKoyu, r, StringAlignment.Center);
-                }
+                var f = Tema.Yazi(Tema.Pt.Ikincil);
+                rw = Tema.Olc(g, Rozet, f) + Tema.S(4);
+                Tema.YaziCiz(g, Rozet, f, RozetUyari ? Renk.Turuncu : Renk.Yazi2, new RectangleF(Width - rw - Tema.S(10), 0, rw + Tema.S(2), Height), StringAlignment.Far);
             }
+            Tema.YaziCiz(g, Text, aktif ? Tema.YaziKalin(Tema.Pt.Govde) : Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(Tema.S(35), 0, Width - Tema.S(40) - rw, Height));
         }
     }
 

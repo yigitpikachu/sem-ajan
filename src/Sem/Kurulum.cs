@@ -294,7 +294,7 @@ namespace Sem
             bas.TextAlign = ContentAlignment.MiddleCenter; bas.SetBounds(0, Tema.S(104), g, Tema.S(34));
             var slogan = Yazi.Etiket("Her adım bir başarı, her çocuk bir dünya.", 9.5f, false, Renk.Yazi2, false);
             slogan.TextAlign = ContentAlignment.MiddleCenter; slogan.SetBounds(0, Tema.S(138), g, Tema.S(22));
-            durum = Yazi.Etiket(kurulu ? "Kurulu  ·  sürüm " + Kurulum.KuruluSurum + "  →  " + Sabitler.Surum : "Bu bilgisayarda henüz kurulu değil", 9f, true, kurulu ? Renk.YesilKoyu : Renk.Yazi2, false);
+            durum = Yazi.Etiket(kurulu ? "Kurulu  ·  sürüm " + Kurulum.KuruluSurum + ", yeni sürüm " + Sabitler.Surum : "Bu bilgisayarda henüz kurulu değil", 9f, true, kurulu ? Renk.YesilKoyu : Renk.Yazi2, false);
             durum.TextAlign = ContentAlignment.MiddleCenter; durum.SetBounds(0, Tema.S(170), g, Tema.S(26));
             durum.Paint += (s, e) => { };
             Icerik.Controls.AddRange(new Control[] { logo, bas, slogan, durum });

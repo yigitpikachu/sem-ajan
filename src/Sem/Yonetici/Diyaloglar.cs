@@ -439,7 +439,7 @@ namespace Sem.Yonetici
             sec.Click += (s, e) => { using (var d = new FolderBrowserDialog { Description = "Sürücü klasörünü seçin" }) if (d.ShowDialog(this) == DialogResult.OK) klasor.Text = d.SelectedPath; };
             Diyalog.Baslik(Icerik, "Yazıcının IP adresi", Tema.S(140));
             ip = new Giris { Text = VarsayilanIp, Location = new Point(0, Tema.S(164)), Width = Tema.S(220), Ipucu = "ör. 192.168.1.50" };
-            var ipNot = Yazi.Etiket("Yazıcının ekranında Menü → Ağ ayarları\nbölümünde yazar.", 9f, false, Renk.Yazi3, false); ipNot.SetBounds(Tema.S(236), Tema.S(166), g - Tema.S(236), Tema.S(40));
+            var ipNot = Yazi.Etiket("Yazıcının ekranında Menü > Ağ ayarları\nbölümünde yazar.", 9f, false, Renk.Yazi3, false); ipNot.SetBounds(Tema.S(236), Tema.S(166), g - Tema.S(236), Tema.S(40));
             Diyalog.Baslik(Icerik, "Bilgisayarlarda görünecek ad", Tema.S(220));
             ad = new Giris { Text = "Canon i-SENSYS X 1643P", Location = new Point(0, Tema.S(244)), Width = g };
             Diyalog.Baslik(Icerik, "Sürücü adı (isteğe bağlı)", Tema.S(300));
@@ -634,7 +634,7 @@ namespace Sem.Yonetici
                     }
                     catch (Exception e) { hata = e.Message; }
                 }
-                BeginInvoke((Action)(() => { UseWaitCursor = false; durum.Text = "" + ok + " dosya indirildi" + (hata != "" ? "  ·  Hata: " + hata : "") + "  →  " + hedef; }));
+                BeginInvoke((Action)(() => { UseWaitCursor = false; durum.Text = "" + ok + " dosya indirildi" + (hata != "" ? "  ·  Hata: " + hata : "") + "  ·  klasör: " + hedef; }));
             });
         }
 
@@ -1242,58 +1242,60 @@ namespace Sem.Yonetici
         }
     }
 
-    /// <summary>Saatin yanındaki simgeye tıklanınca açılan küçük hızlı panel.</summary>
+    /// <summary>Saatin yanındaki simgeye tıklanınca açılan küçük hızlı panel (B07): başlık, iki sayı kutusu, işlem kutusu, "Paneli aç".</summary>
     class TepsiPanel : Form
     {
-        public TepsiPanel(int acik, int toplam, string kapanma, Action duyuru, Action bugunKapanmasin, Action kilitle, Action paneliAc)
+        public TepsiPanel(int acik, int toplam, string kapanma, int rapor, Action duyuru, Action bugunKapanmasin, Action kilitle, Action raporlar, Action paneliAc)
         {
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
-            BackColor = Renk.Zemin; DoubleBuffered = true; KeyPreview = true; Font = Tema.Yazi(10f);
-            ClientSize = Tema.S(320, 356);
+            BackColor = Renk.Yuzey; DoubleBuffered = true; KeyPreview = true; Font = Tema.Yazi(Tema.Pt.Govde);
+            ClientSize = Tema.S(330, 300);
             Deactivate += (s, e) => Close();
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
-            int g = ClientSize.Width - Tema.S(36), x0 = Tema.S(18);
+            int x0 = Tema.S(14), g = ClientSize.Width - x0 * 2;
 
-            var logo = new PictureBox { Image = Tema.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = Tema.S(34, 34), Location = new Point(x0, Tema.S(16)), BackColor = Renk.Zemin };
-            var ad = Yazi.Etiket("Sem Ajan", 12f, true); ad.Location = new Point(x0 + Tema.S(44), Tema.S(14));
-            var ad2 = Yazi.Etiket(DateTime.Now.ToString("d MMMM dddd", new System.Globalization.CultureInfo("tr-TR")), 8.5f, false, Renk.Yazi2); ad2.Location = new Point(x0 + Tema.S(45), Tema.S(36));
+            var logo = new PictureBox { Image = Tema.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = Tema.S(28, 28), Location = new Point(x0, Tema.S(16)), BackColor = Renk.Yuzey };
+            var ad = Yazi.Etiket("Sem Ajan", Tema.Pt.Govde, true); ad.Location = new Point(x0 + Tema.S(36), Tema.S(12)); ad.BackColor = Renk.Yuzey;
+            var ad2 = Yazi.Etiket(DateTime.Now.ToString("d MMMM dddd", new System.Globalization.CultureInfo("tr-TR")), Tema.Pt.Ikincil, false, Renk.Yazi2); ad2.Location = new Point(x0 + Tema.S(36), Tema.S(30)); ad2.BackColor = Renk.Yuzey;
             Controls.AddRange(new Control[] { logo, ad, ad2 });
 
-            var ozet = new KartPanel { Location = new Point(x0, Tema.S(66)), Size = new Size(g, Tema.S(76)), BackColor = Renk.Zemin, Golge = false };
-            ozet.Paint += (s, e) =>
+            // İki sayı kutusu: açık bilgisayar ve bugünkü kapanma
+            var kutular = new Panel { Location = new Point(x0, Tema.S(56)), Size = new Size(g, Tema.S(66)), BackColor = Renk.Yuzey };
+            kutular.Paint += (s, e) =>
             {
                 var gg = e.Graphics; Tema.Kaliteli(gg);
-                float y = Tema.S(10), yarim = ozet.Width / 2f;
-                Tema.YaziCiz(gg, acik + " / " + toplam, Tema.YaziKalin(17f), Renk.Yazi, new RectangleF(Tema.S(16), y, yarim, Tema.S(32)));
-                Tema.YaziCiz(gg, "bilgisayar açık", Tema.Yazi(8.5f), Renk.Yazi2, new RectangleF(Tema.S(17), y + Tema.S(32), yarim, Tema.S(20)));
-                Tema.YaziCiz(gg, kapanma, Tema.YaziKalin(17f), Renk.Yazi, new RectangleF(yarim + Tema.S(8), y, yarim - Tema.S(16), Tema.S(32)));
-                Tema.YaziCiz(gg, "bugünkü kapanma", Tema.Yazi(8.5f), Renk.Yazi2, new RectangleF(yarim + Tema.S(9), y + Tema.S(32), yarim, Tema.S(20)));
-                using (var pen = new Pen(Renk.Cizgi)) gg.DrawLine(pen, yarim - Tema.S(4), Tema.S(14), yarim - Tema.S(4), ozet.Height - Tema.S(16));
+                float w = (kutular.Width - Tema.S(8)) / 2f;
+                for (int i = 0; i < 2; i++)
+                {
+                    var r = new RectangleF(i * (w + Tema.S(8)), 0, w, kutular.Height);
+                    Tema.Doldur(gg, r, Tema.S(Olcu.KartYaricap), Renk.Alan);
+                    Tema.YaziCiz(gg, i == 0 ? acik + " / " + toplam : kapanma, Tema.YaziKalin(15f), Renk.Yazi, new RectangleF(r.X + Tema.S(14), r.Y + Tema.S(8), r.Width - Tema.S(20), Tema.S(28)));
+                    Tema.YaziCiz(gg, i == 0 ? "bilgisayar açık" : "bugünkü kapanma", Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(r.X + Tema.S(14), r.Y + Tema.S(38), r.Width - Tema.S(20), Tema.S(18)));
+                }
             };
-            Controls.Add(ozet);
+            Controls.Add(kutular);
 
-            int y0 = Tema.S(156);
-            Func<string, string, ButonTuru, Buton> dugme = (metin, ikon, tur) =>
-            {
-                var b = new Buton(metin, ikon, tur) { Location = new Point(x0, y0), Width = g, Height = Tema.S(40) };
-                Controls.Add(b); y0 += Tema.S(46); return b;
-            };
-            var d1 = dugme("Duyuru gönder", Ik.Megafon, ButonTuru.Ikincil);
-            // Bütün açık bilgisayarları etkiler: basılı tutarak onaylanır, kaç bilgisayar olduğu yazar (sonra "Geri al" bildirimi çıkar)
-            var d2 = dugme("Bugün kapanmasın · " + acik + " PC (basılı tutun)", Ik.Duraklat, ButonTuru.Ikincil);
-            d2.BasiliTut = true; d2.Enabled = acik > 0;
-            var d3 = dugme("Hepsini kilitle  (basılı tutun)", Ik.Kilit, ButonTuru.Ikincil);
-            d3.BasiliTut = true; d3.ForeColorOzel = Renk.Hata;
-            var d4 = dugme("Paneli aç", Ik.Ac, ButonTuru.Birincil);
-            d1.Click += (s, e) => { Close(); duyuru(); };
-            d2.Onaylandi += (s, e) => { Close(); bugunKapanmasin(); };
-            d3.Onaylandi += (s, e) => { Close(); kilitle(); };
-            d4.Click += (s, e) => { Close(); paneliAc(); };
-            ClientSize = new Size(ClientSize.Width, y0 + Tema.S(10));
+            var liste = new KutuListesi { Location = new Point(x0, kutular.Bottom + Tema.S(10)), Width = g };
+            liste.Ekle("Duyuru gönder", Ik.Megafon, () => { Close(); duyuru(); });
+            // Bütün açık bilgisayarları etkiler: basılı tutarak onaylanır (sonra "Geri al" bildirimi çıkar)
+            liste.Ekle("Bugün kapanmasın", Ik.Saat, () => { Close(); bugunKapanmasin(); }, acik > 0 ? "basılı tut" : "", false, true);
+            liste.Ekle("Hepsini kilitle", Ik.Kilit, () => { Close(); kilitle(); }, "basılı tut", false, true);
+            liste.Ekle("Raporlar", Ik.Belge, () => { Close(); raporlar(); }, rapor > 0 ? rapor + " bekliyor" : "", false, false, rapor > 0 ? (Color?)Renk.Turuncu : null);
+            if (acik == 0) liste.Etkin(1, false);
+            liste.KisaBasildi += m => KisaUyari = m;
+            Controls.Add(liste);
+
+            var ac = new Buton("Paneli aç", "", ButonTuru.Birincil) { Location = new Point(x0, liste.Bottom + Tema.S(10)), Width = g, Height = Tema.S(Olcu.Buton) };
+            ac.Click += (s, e) => { Close(); paneliAc(); };
+            Controls.Add(ac);
+            ClientSize = new Size(ClientSize.Width, ac.Bottom + Tema.S(14));
 
             var alan = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(alan.Right - Width - Tema.S(12), alan.Bottom - Height - Tema.S(12));
         }
+
+        /// <summary>Basılı tutulması gereken satıra kısa basılınca ipucu yazısı kısa süre değişir.</summary>
+        string KisaUyari { set { Text = value; } }
 
         protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ClassStyle |= 0x20000; return c; } }
 

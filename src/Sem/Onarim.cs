@@ -356,7 +356,7 @@ namespace Sem.Ajan
             if (ayniDisk)
                 foreach (var kv in sayac)
                     if (taban.TryGetValue(kv.Key, out var eski) && kv.Value > eski)
-                        artis.Add((kv.Key == "s5" ? "yeniden atanan kesim" : kv.Key == "s197" ? "bekleyen bozuk kesim" : kv.Key == "s198" || kv.Key == "s187" ? "düzeltilemeyen kesim" : "düzeltilemeyen okuma/yazma hatası") + " " + eski + " → " + kv.Value);
+                        artis.Add((kv.Key == "s5" ? "yeniden atanan kesim" : kv.Key == "s197" ? "bekleyen bozuk kesim" : kv.Key == "s198" || kv.Key == "s187" ? "düzeltilemeyen kesim" : "düzeltilemeyen okuma/yazma hatası") + " " + eski + " iken " + kv.Value);
             if (artis.Count > 0) { DurumYaz("smart_artis", string.Join(", ", artis)); DurumYaz("smart_artis_zaman", Satir.Zaman(DateTime.Now)); }
             if (sayac.Count > 0) { DurumYaz("smart_taban", string.Join(",", sayac.Select(x => x.Key + "=" + x.Value))); DurumYaz("smart_disk", anahtar); }
             // Artış 14 gün boyunca bildirilir

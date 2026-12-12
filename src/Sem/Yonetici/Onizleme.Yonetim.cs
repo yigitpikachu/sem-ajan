@@ -1,0 +1,131 @@
+﻿// Önizleme sahneleri: yönetim paneli (ana pencere, menü, tepsi paneli, bildirim). Sahte bilgisayarlar; gerçek veri yok.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Windows.Forms;
+using Sem.Ortak;
+using Sem.Yonetici;
+
+namespace Sem.Arayuz
+{
+    static partial class Onizleme
+    {
+        static partial void YonetimSahneleri(List<(string, Func<Bitmap>)> l)
+        {
+            l.Add(("01-ana-pencere-liste-denetci", () => AnaPencere(true, new[] { "IDARE-ELA" })));
+            l.Add(("02-ana-pencere-izgara-secim", () => AnaPencere(false, new[] { "IDARE-ELA", "IDARE-SUMEYYE" })));
+            l.Add(("03-ana-pencere-liste-coklu-secim", () => AnaPencere(true, new[] { "IDARE-ELA", "IDARE-SUMEYYE", "KURUCU" })));
+            l.Add(("04-ana-pencere-liste-secimsiz-bildirim", () => AnaPencere(true, new string[0], "Duyuru gönderildi: 6 bilgisayara ulaştı.")));
+            l.Add(("05-bilgisayar-sag-tik-menusu", SagTikMenusu));
+            l.Add(("06-tepsi-paneli", () => Pencere(new TepsiPanel(6, 7, "17:00", 1, () => { }, () => { }, () => { }, () => { }, () => { }))));
+            l.Add(("07-ana-pencere-dar-izgara", () => AnaPencere(false, new[] { "IDARE-ELA", "MUCAHIT", "MUDUR" }, null, 900, 640)));
+        }
+
+        /// <summary>Sahte bilgisayarlar (B00'daki gibi).</summary>
+        public static List<Pc> SahtePcler()
+        {
+            Func<string, string, string, string, bool, Pc> pc = (ad, gorunen, grup, ip, acik) =>
+            {
+                var p = new Pc { Ad = ad, GorunenAd = gorunen, Grup = grup, Ip = ip, Acik = acik };
+                if (acik)
+                {
+                    p.SonDurum = new Mesaj("DURUM");
+                    p.SonDurum["kapanma"] = "17:00"; p.SonDurum["acik_sure"] = (3 * 3600 + 12 * 60).ToString(); p.SonDurum["yazicilar"] = "Canon LBP;Microsoft Print to PDF";
+                    p.SonGorulme = DateTime.Now;
+                    p.Onizleme = SahteEkran(ad.GetHashCode());
+                }
+                else p.SonGorulme = DateTime.Today.AddDays(-1).AddHours(17).AddMinutes(2);
+                return p;
+            };
+            Gruplar.Gecici(("ogretmen", "Öğretmenler"), ("ofis", "Ofis"), ("diger", "Diğer"));
+            var l = new List<Pc>
+            {
+                pc("OGRETMEN", "Öğretmen", "ogretmen", "192.168.1.101", true),
+                pc("OGRETMEN-MSI", "Öğretmen (MSI)", "ogretmen", "192.168.1.102", true),
+                pc("IDARE-ELA", "İdare (Ela)", "ofis", "192.168.1.103", true),
+                pc("IDARE-SUMEYYE", "İdare (Sümeyye)", "ofis", "192.168.1.104", true),
+                pc("KURUCU", "Kurucu", "ofis", "192.168.1.105", false),
+                pc("MUCAHIT", "Mücahit", "ofis", "192.168.1.106", true),
+                pc("MUDUR", "Müdür", "ofis", "192.168.1.107", true),
+            };
+            l[3].SonDurum["saglik"] = "disk|Disk %92";
+            return l;
+        }
+
+        /// <summary>Masaüstü gibi görünen sahte ekran görüntüsü (mavi zemin, iki pencere).</summary>
+        static Bitmap SahteEkran(int tohum)
+        {
+            var b = new Bitmap(480, 270);
+            using (var g = Graphics.FromImage(b))
+            {
+                Tema.Kaliteli(g);
+                using (var br = new LinearGradientBrush(new Rectangle(0, 0, 480, 270), Color.FromArgb(0x9F, 0xC4, 0xDD), Color.FromArgb(0xCF, 0xDB, 0xE6), 45f)) g.FillRectangle(br, 0, 0, 480, 270);
+                int k = Math.Abs(tohum % 40);
+                Tema.Doldur(g, new RectangleF(60 + k, 50, 290, 150), 8, Color.FromArgb(215, 255, 255, 255));
+                Tema.Doldur(g, new RectangleF(140 + k, 92, 270, 140), 8, Color.FromArgb(245, 255, 255, 255));
+                using (var br = new SolidBrush(Color.FromArgb(150, 255, 255, 255))) g.FillRectangle(br, 0, 252, 480, 18);
+            }
+            return b;
+        }
+
+        static Bitmap AnaPencere(bool liste, string[] secili, string tost = null, int w = 1240, int h = 780)
+        {
+            var f = AnaForm.OnizlemeKur(SahtePcler(), liste, secili, w, h, tost);
+            return Pencere(f);
+        }
+
+        static Bitmap SagTikMenusu()
+        {
+            var f = AnaForm.OnizlemeKur(SahtePcler(), true, new[] { "IDARE-ELA" }, 1240, 780, null);
+            var m = f.OnizlemeMenu();
+            m.Yerlestir();
+            var alt = new AcilirMenu().Ekle("Yazıcı kur", Ik.YaziciIk, null).Ekle("Yazıcıyı onar", Ik.Anahtar_, null).Ekle("Yazıcıyı sabitle", Ik.Kalkan, null);
+            alt.Yerlestir();
+            m.OnizlemeUzerinde = 14; // "Yazıcı" (alt menü açık)
+            int pay = 24;
+            var bmp = new Bitmap(m.Width + alt.Width + pay * 2, m.Height + pay * 2);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Arka);
+                using (var b1 = new Bitmap(m.Width, m.Height)) { using (var g1 = Graphics.FromImage(b1)) m.Ciz(g1); g.DrawImage(b1, pay, pay); }
+                using (var b2 = new Bitmap(alt.Width, alt.Height)) { using (var g2 = Graphics.FromImage(b2)) alt.Ciz(g2); g.DrawImage(b2, pay + m.Width - Tema.S(4), pay + m.OgeAlani(14).Y - Tema.S(5)); }
+            }
+            m.Dispose(); alt.Dispose(); f.Dispose();
+            return bmp;
+        }
+    }
+}
+
+namespace Sem.Yonetici
+{
+    public partial class AnaForm
+    {
+        bool onizlemeModu;
+
+        /// <summary>Önizleme: pencereyi sahte bilgisayarlarla, gösterilmeden kurar.</summary>
+        internal static AnaForm OnizlemeKur(List<Pc> pcListe, bool listeGorunum, string[] secili, int w, int h, string tost)
+        {
+            var f = new AnaForm(false, null) { onizlemeModu = true };
+            try { f.tepsi.Visible = false; } catch { }
+            f.ClientSize = new Size(Sem.Arayuz.Tema.S(w), Sem.Arayuz.Tema.S(h));
+            lock (f.pcKilit) { f.pcler.Clear(); f.pcler.AddRange(pcListe); }
+            f.ayarlar.Liste = listeGorunum; f.ayarlar.Onizleme = true;
+            f.OzellikleriUygula();
+            f.menuSaglik.Rozet = "1"; f.menuSaglik.RozetUyari = true; f.menuRapor.Rozet = "3";
+            f.ListeyiCiz();
+            f.secimDegisiyor = true;
+            foreach (var ad in secili) if (f.kartlar.TryGetValue(ad, out var k)) k.Secili = true;
+            f.secimDegisiyor = false;
+            f.SecimGuncelle();
+            f.PerformLayout();
+            f.Yerlestir();
+            if (tost != null) f.Tost(tost);
+            if (f.tostAnim.Enabled) { f.tostAnim.Stop(); f.tost.Top = f.TostHedefY(); }
+            return f;
+        }
+
+        internal Sem.Arayuz.AcilirMenu OnizlemeMenu() => DigerMenu();
+    }
+}

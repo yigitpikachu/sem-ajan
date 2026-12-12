@@ -58,7 +58,7 @@ Kurulumdan sonra program Windows ile birlikte arka planda kendiliğinden başlar
 - İletişim: TCP 47800 (AES-256 + HMAC-SHA256, anahtar şifreden PBKDF2 ile), keşif: UDP 47802
 - Telefon paylaşımı: LocalSend v2 protokolü (HTTP 53317, çoklu yayın 224.0.0.167)
 - Derleme: `dotnet build src/Sem/Sem.csproj -c Release`
-- İkonlar: [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT)
+- İkonlar: uygulamanın içinde çizilen vektör çizgi ikonlar (Arayuz/Ikonlar.cs)
 
 ## Yeni sürüm yayınlama
 

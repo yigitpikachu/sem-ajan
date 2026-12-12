@@ -315,7 +315,7 @@ namespace Sem.Yonetici
                          "Tahminen " + Izleme.Sayi(kalan) + " sayfa" + (c["kalan_gun"] != "" ? " (yaklaşık " + c["kalan_gun"] + " gün)" : "") + " kaldı" +
                          (c["verim_ogrenildi"] == "1" ? "." : "; tahmin bir kartuş " + Izleme.Sayi(long.Parse(c["verim"])) + " sayfa sayılarak yapılıyor, ilk değişimden sonra öğrenilir.");
                 }
-                if (c["uyari"] != "") { t2 = "⚠ " + c["uyari"] + ". " + t2; toner2.ForeColor = Renk.HataKoyu; } else toner2.ForeColor = Renk.Yazi2;
+                if (c["uyari"] != "") { t2 = c["uyari"] + ". " + t2; toner2.ForeColor = Renk.HataKoyu; } else toner2.ForeColor = Renk.Yazi2;
                 toner2.Text = t2;
             });
         }
@@ -500,7 +500,7 @@ namespace Sem.Yonetici
             foreach (var h in hiz.Take(14))
             {
                 DateTime d; Izleme.Zaman(h[1], out d);
-                liste.Ikili("↓ " + Izleme.Ondalik(Izleme.Ciftle(h[2])) + "  ·  ↑ " + Izleme.Ondalik(Izleme.Ciftle(h[3])) + " Mbit/sn  ·  " + h[4] + " ms", d.ToString("d MMMM ddd HH:mm", tr));
+                liste.Ikili("İndirme " + Izleme.Ondalik(Izleme.Ciftle(h[2])) + "  ·  yükleme " + Izleme.Ondalik(Izleme.Ciftle(h[3])) + " Mbit/sn  ·  " + h[4] + " ms", d.ToString("d MMMM ddd HH:mm", tr));
             }
             var tumKes = karne.Where(x => x[0] == "K" && x.Length >= 4).OrderByDescending(x => x[1]).ToList();
             liste.Baslik("Kesintiler");
@@ -526,7 +526,7 @@ namespace Sem.Yonetici
                 var ad = c[2] != "" ? c[2] : sem != null ? sem.Baslik + " (Sem)" : c[3] != "" ? c[3] : "Adsız cihaz";
                 DateTime son; Izleme.Zaman(c[5], out son);
                 var sonM = (DateTime.Now - son).TotalMinutes < 15 ? "şu an ağda" : son.ToString("d MMM HH:mm", tr);
-                liste.Ikili((c[6] == "y" ? "● Yeni · " : "") + ad + "   " + ip, sonM, c[6] == "y" ? Renk.HataKoyu : (DateTime.Now - son).TotalMinutes < 15 ? Renk.Yazi : Renk.Yazi3, () => Adlandir(mac, c[2], ip));
+                liste.Ikili((c[6] == "y" ? "Yeni · " : "") + ad + "   " + ip, sonM, c[6] == "y" ? Renk.HataKoyu : (DateTime.Now - son).TotalMinutes < 15 ? Renk.Yazi : Renk.Yazi3, () => Adlandir(mac, c[2], ip));
             }
             durum.Text = "İsim vermek için bir cihaza tıklayın. Ağa yeni bir cihaz katılınca panel haber verir.";
         }

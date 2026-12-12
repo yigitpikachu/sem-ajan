@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -50,11 +50,18 @@ namespace Sem.Yonetici
         void ToplantiGoster()
         {
             if (toplantiBtn == null) return;
+            ToplantiYazisi();
+            UstDugmeleriDiz();
+        }
+
+        bool toplantiDar;
+        /// <summary>Toplantı düğmesinin yazısı ve rengi; dar pencerede yalnız ikon (ipucu yine açıklar).</summary>
+        void ToplantiYazisi()
+        {
             bool a = ToplantiAcik;
-            toplantiBtn.Text = a ? "Toplantı · " + ToplantiSaati + "'e kadar" : "Toplantı modu";
+            toplantiBtn.Text = toplantiDar ? "" : a ? "Toplantı · " + ToplantiSaati + "'e kadar" : "Toplantı modu";
             toplantiBtn.Tur = a ? ButonTuru.Birincil : ButonTuru.Sade;
             toplantiBtn.BoyutAyarla(); toplantiBtn.Invalidate();
-            UstDugmeleriDiz();
         }
 
         void ToplantiDegistir()
@@ -375,7 +382,7 @@ namespace Sem.Yonetici
                     else if (d != null && Izleme.Zaman(d["internet_olcum"], out z) && (DateTime.Now - z).TotalMinutes < 10) { o.Satirlar.Add(("İnternet bağlı", 1)); kisa.Add("internet bağlı"); }
                     else o.Satirlar.Add(("İnternet henüz ölçülmedi", 0));
                     if (hiz != null && Izleme.Zaman(hiz[1], out z))
-                        o.Satirlar.Add(("Son hız testi " + z.ToString("d MMM HH:mm", Tr) + ": ↓ " + Izleme.Ondalik(Izleme.Ciftle(hiz[2])) + " · ↑ " + Izleme.Ondalik(Izleme.Ciftle(hiz[3])) + " Mbit/sn", 0));
+                        o.Satirlar.Add(("Son hız testi " + z.ToString("d MMM HH:mm", Tr) + ": indirme " + Izleme.Ondalik(Izleme.Ciftle(hiz[2])) + " · yükleme " + Izleme.Ondalik(Izleme.Ciftle(hiz[3])) + " Mbit/sn", 0));
                     var dun = satirlar.Where(x => x[0] == "K" && x.Length >= 4 && x[1].StartsWith(DateTime.Today.AddDays(-1).ToString("yyyy-MM-dd"))).Count();
                     if (dun > 0) o.Satirlar.Add(("Dün " + dun + " internet kesintisi oldu", 2));
                 }
@@ -548,7 +555,7 @@ namespace Sem.Yonetici
             a.YedekSon = DateTime.Now.ToString("s") + "|s|başladı"; a.Yaz();
             string kok = a.YedekYol, ek = a.YedekEk; int sinirMb = a.YedekSinirMb, gun = a.YedekGun;
             List<Pc> tum; lock (pcKilit) tum = pcler.ToList();
-            Kaydet("Gece yedeği başladı → " + kok, 0);
+            Kaydet("Gece yedeği başladı: " + kok, 0);
             if (elle) Tost("Gece yedeği başladı. İlerleme Etkinlik sayfasında.");
             Task.Run(() =>
             {
@@ -734,7 +741,7 @@ namespace Sem.Yonetici
                 a.Yaz();
                 Kaydet("Otomatik işler kaydedildi: sabah kartı " + (a.SabahKart ? a.SabahKartSaat : "kapalı") +
                     " · akşam bakımı " + (a.BakimAcik ? AjanAyar.GunAd[a.BakimGun] + " " + a.BakimSaat : "kapalı") +
-                    " · gece yedeği " + (a.YedekAcik ? a.YedekSaat + " → " + a.YedekYol : "kapalı"), 1);
+                    " · gece yedeği " + (a.YedekAcik ? a.YedekSaat + ", " + a.YedekYol : "kapalı"), 1);
             }
         }
     }

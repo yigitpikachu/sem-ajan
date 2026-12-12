@@ -1,0 +1,188 @@
+﻿// ÖNİZLEME (yalnız geliştirici): gerçek pencereleri örnek (sahte) veriyle kurup PNG olarak kaydeder. Windows'ta da çalışır,
+// Linux'ta mono + xvfb ile:
+//   dotnet build src/Sem/Sem.csproj -c Release
+//   SEM_ONIZLEME=1 xvfb-run -a -s "-screen 0 1600x1000x24" mono src/Sem/bin/Release/net48/Sem.exe /onizleme <klasör> [ad-filtresi]
+// Ortam değişkeni yoksa /onizleme hiçbir şey yapmaz. Sahte veride gerçek öğrenci/TC yoktur.
+// Yeni ekran eklemek için Sahneler() listesine (ad, üretici) ekleyin; üretici bir Control/Form ya da hazır Bitmap döndürür.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Sem.Arayuz
+{
+    static partial class Onizleme
+    {
+        public static int Calistir(string[] args)
+        {
+            var klasor = args.FirstOrDefault() ?? "onizleme";
+            var filtre = args.Skip(1).FirstOrDefault() ?? "";
+            Directory.CreateDirectory(klasor);
+            int n = 0;
+            foreach (var (ad, uret) in Sahneler())
+            {
+                if (filtre != "" && ad.IndexOf(filtre, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                try
+                {
+                    using (var bmp = uret())
+                    {
+                        var yol = Path.Combine(klasor, ad + ".png");
+                        bmp.Save(yol, ImageFormat.Png);
+                        Console.WriteLine("kaydedildi: " + yol + "  " + bmp.Width + "x" + bmp.Height);
+                        n++;
+                    }
+                }
+                catch (Exception e) { Console.WriteLine("HATA " + ad + ": " + e); }
+            }
+            Console.WriteLine(n + " önizleme");
+            return 0;
+        }
+
+        static readonly List<(string, Func<Bitmap>)> ekSahneler = new List<(string, Func<Bitmap>)>();
+        /// <summary>Diğer dosyalardaki önizlemeler buraya ekler (partial sınıfta static kurucudan).</summary>
+        public static void SahneEkle(string ad, Func<Bitmap> uret) => ekSahneler.Add((ad, uret));
+
+        static IEnumerable<(string, Func<Bitmap>)> Sahneler()
+        {
+            var l = new List<(string, Func<Bitmap>)>();
+            YonetimSahneleri(l);
+            l.Add(("20-mesaj-kutusu-sor", () => Pencere(MesajKutusu.SorFormu("Hemen kapatılsın mı?", "İdare (Ela) ve İdare (Sümeyye) şimdi kapatılacak. Kaydedilmemiş işler kaybolabilir.", "Kapat", true, v => { }))));
+            l.Add(("21-mesaj-kutusu-bilgi", () => Pencere(MesajKutusu.BilgiFormu("Duyuru gönderildi", "6 bilgisayara ulaştı. Okuyanlar Duyurular sayfasında görünür."))));
+            l.Add(("22-mesaj-kutusu-secim", () => Pencere(MesajKutusu.SecimFormu("Yazıcı kur", "Yazıcı nasıl kurulsun?", v => { },
+                ("Ağdaki yazıcıyı bul", "Aynı ağdaki yazıcılar taranır", Ik.Ara), ("IP adresiyle", "Yazıcının ekranındaki adresi yazın", Ik.YaziciIk)))));
+            l.Add(("90-ikonlar", IkonTablosu));
+            l.Add(("91-denetimler", Denetimler));
+            l.AddRange(ekSahneler);
+            return l;
+        }
+
+        static partial void YonetimSahneleri(List<(string, Func<Bitmap>)> l);
+
+        public static readonly Color Arka = Color.FromArgb(0xD9, 0xDB, 0xE0);
+
+        /// <summary>Form ya da denetimi bitmap'e çizer; etrafına gri pay bırakır.</summary>
+        public static Bitmap Pencere(Control c, int pay = 24)
+        {
+            if (c is ModernForm mf) mf.OnizlemeHazirla();
+            if (c is Form f) { f.StartPosition = FormStartPosition.Manual; f.Location = Point.Empty; }
+            c.CreateControl();
+            if (!c.IsHandleCreated) { var h = c.Handle; }
+            c.PerformLayout();
+            Application.DoEvents();
+            var ic = new Bitmap(c.Width, c.Height);
+            using (var g = Graphics.FromImage(ic)) Ciz(c, g, true);
+            var dis = new Bitmap(c.Width + pay * 2, c.Height + pay * 2);
+            using (var g = Graphics.FromImage(dis)) { g.Clear(Arka); g.DrawImage(ic, pay, pay); }
+            ic.Dispose();
+            if (c is Form ff) ff.Dispose();
+            return dis;
+        }
+
+        static readonly System.Reflection.MethodInfo boyaArka = typeof(Control).GetMethod("OnPaintBackground", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic),
+            boya = typeof(Control).GetMethod("OnPaint", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic),
+            ogeCiz = typeof(ListBox).GetMethod("OnDrawItem", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+
+        static bool Gorunur(Control c) => Tema.KendiGorunur(c);
+
+        /// <summary>Denetimi ve çocuklarını (alttan üste) aynı Graphics'e çizer. Saydam zeminli denetimde zemin çizilmez (alttaki görünür).</summary>
+        public static void Ciz(Control c, Graphics g, bool kok = false)
+        {
+            if (!Gorunur(c) && !kok) return;
+            var durum = g.Save();
+            g.IntersectClip(new Rectangle(0, 0, c.Width, c.Height));
+            var pe = new PaintEventArgs(g, new Rectangle(0, 0, c.Width, c.Height));
+            if (c is TextBoxBase tb)
+            {
+                using (var b = new SolidBrush(tb.BackColor)) g.FillRectangle(b, 0, 0, c.Width, c.Height);
+                var t = tb is TextBox tx && tx.UseSystemPasswordChar ? new string('•', tb.Text.Length) : tb.Text;
+                Tema.YaziCiz(g, t, tb.Font, tb.ForeColor, new RectangleF(1, 0, c.Width - 2, tb.Multiline ? c.Height : c.Height), StringAlignment.Near, tb.Multiline ? StringAlignment.Near : StringAlignment.Center, !tb.Multiline);
+            }
+            else if (c is Label lbl && (lbl.Parent is Giris || lbl.Height < lbl.Font.Height + 2))
+            {
+                // Mono, sığmayan satırı hiç çizmez (LineLimit); Windows'taki gibi kırparak ortaya çiz
+                if (c.BackColor.A == 255) using (var b = new SolidBrush(c.BackColor)) g.FillRectangle(b, 0, 0, c.Width, c.Height);
+                Tema.YaziCiz(g, lbl.Text, lbl.Font, lbl.ForeColor, new RectangleF(lbl.Padding.Left, 0, c.Width - lbl.Padding.Horizontal, c.Height), StringAlignment.Near, StringAlignment.Center, true);
+            }
+            else
+            {
+                if (c.BackColor.A == 255 || kok) boyaArka.Invoke(c, new object[] { pe });
+                boya.Invoke(c, new object[] { pe });
+                if (c is ListBox lb && lb.DrawMode != DrawMode.Normal)
+                {
+                    using (var b = new SolidBrush(lb.BackColor)) g.FillRectangle(b, 0, 0, c.Width, c.Height);
+                    int y = 0;
+                    for (int i = lb.TopIndex; i < lb.Items.Count && y < c.Height; i++)
+                    {
+                        int h = lb.ItemHeight;
+                        var st = lb.SelectedIndices.Contains(i) ? DrawItemState.Selected : DrawItemState.None;
+                        ogeCiz.Invoke(lb, new object[] { new DrawItemEventArgs(g, lb.Font, new Rectangle(0, y, c.Width, h), i, st) });
+                        y += h;
+                    }
+                }
+            }
+            g.Restore(durum);
+            for (int i = c.Controls.Count - 1; i >= 0; i--)
+            {
+                var k = c.Controls[i];
+                if (!Gorunur(k)) continue;
+                var d2 = g.Save();
+                g.IntersectClip(new Rectangle(0, 0, c.Width, c.Height));
+                g.TranslateTransform(k.Left, k.Top);
+                Ciz(k, g);
+                g.Restore(d2);
+            }
+        }
+
+        /// <summary>Doğrudan çizim (Graphics alan) ile bitmap.</summary>
+        public static Bitmap Cizim(int w, int h, Action<Graphics> ciz, int pay = 24)
+        {
+            var b = new Bitmap(w + pay * 2, h + pay * 2);
+            using (var g = Graphics.FromImage(b)) { g.Clear(Arka); g.TranslateTransform(pay, pay); ciz(g); }
+            return b;
+        }
+
+        /// <summary>Ortak denetimler bir arada (düğmeler, alanlar, anahtarlar, segment, kutu listesi, ayar grubu): hizalama denetimi için.</summary>
+        static Bitmap Denetimler()
+        {
+            var f = new Form { FormBorderStyle = FormBorderStyle.None, BackColor = Color.White, ClientSize = Tema.S(600, 420) };
+            int y = Tema.S(16), x = Tema.S(16);
+            Action<Control> koy = c => { c.Location = new Point(x, y); f.Controls.Add(c); x = c.Right + Tema.S(8); };
+            koy(new Buton("Kaydet", "", ButonTuru.Birincil)); koy(new Buton("Vazgeç")); koy(new Buton("Ekranı gör", Ik.Goz, ButonTuru.Birincil));
+            koy(new Buton("Duyuru", Ik.Megafon)); koy(new Buton("", Ik.Yenile, ButonTuru.Sade)); koy(new Buton("Sil", Ik.Sil, ButonTuru.Tehlike));
+            x = Tema.S(16); y += Tema.S(44);
+            koy(new Giris { Width = Tema.S(200), Ipucu = "Ad soyad" }); koy(new Giris { Width = Tema.S(160), Text = "Toplantı" }); koy(new Giris { Ara = true, Ipucu = "Ara", Width = Tema.S(150), Height = Tema.S(28) });
+            x = Tema.S(16); y += Tema.S(44);
+            koy(new Segmentli(("Görünen özellikler", ""), ("Paylaşım", ""), ("Bu bilgisayar", ""))); koy(new Segmentli(("", Ik.Kareler), ("", Ik.Liste)) { Secili = 1 }); koy(new Adim(1, 60, 15, "dk"));
+            x = Tema.S(16); y += Tema.S(44);
+            var grup = new AyarGrubu { Width = Tema.S(300) }; koy(grup);
+            grup.Ekle(new Anahtar("Ekran görme ve uzaktan kontrol") { Acik = true }); grup.Ekle(new Anahtar("Duyuru geçmişi", "Kim okudu, ne zaman") { Acik = true }); grup.Ekle(new Anahtar("Duvar kâğıdı"));
+            var kl = new KutuListesi { Width = Tema.S(220) }; koy(kl);
+            kl.Ekle("Dosya gönder", Ik.Gonder, null).Ekle("Kilitle", Ik.Kilit, null, "basılı tut").Ekle("Kapat", Ik.Guc, null, "", true);
+            x = Tema.S(16); y = grup.Bottom + Tema.S(16);
+            var l = Yazi.Bolum("Bölüm etiketi"); koy(l);
+            f.ClientSize = new Size(f.ClientSize.Width, y + Tema.S(40));
+            var b = Pencere(f);
+            return b;
+        }
+
+        static Bitmap IkonTablosu()
+        {
+            var adlar = typeof(Ik).GetFields().Where(f => f.IsLiteral).Select(f => (f.Name, (string)f.GetValue(null))).ToList();
+            int sut = 6, w = 150, h = 40, sat = (adlar.Count + sut - 1) / sut;
+            return Cizim(sut * w, sat * h, g =>
+            {
+                g.Clear(Color.White); Tema.Kaliteli(g);
+                for (int i = 0; i < adlar.Count; i++)
+                {
+                    float x = (i % sut) * w, y = (i / sut) * h;
+                    Tema.Ikon(g, adlar[i].Item2, new RectangleF(x + 6, y, 24, h), 16, Renk.Yazi);
+                    Tema.Ikon(g, adlar[i].Item2, new RectangleF(x + 30, y, 24, h), 13, Renk.Yazi2);
+                    Tema.YaziCiz(g, adlar[i].Item1, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi, new RectangleF(x + 58, y, w - 60, h));
+                }
+            });
+        }
+    }
+}

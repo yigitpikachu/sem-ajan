@@ -90,6 +90,9 @@ namespace Sem.Yonetici
             liste = null;
         }
 
+        /// <summary>Önizleme için: dosyaya yazmadan grup listesini belirler.</summary>
+        internal static void Gecici(params (string Kod, string Ad)[] l) => liste = l.Select(x => (x.Kod, x.Ad, KodRengi(x.Kod))).ToArray();
+
         /// <summary>Henüz kullanılmamış yeni bir grup kodu (g1, g2, …).</summary>
         public static string YeniKod(IEnumerable<string> mevcut)
         {
@@ -191,7 +194,7 @@ namespace Sem.Yonetici
     class YonetimAyar
     {
         public bool Onizleme = true, Dosya = true, Yazici = true, Program = true, Duvar = true, Duyurular = true, Sabah = true;
-        public bool Liste;
+        public bool Liste = true;
         public bool MesajYanit = true, KlasikMenu = true, TusGosterge = true; // gelen mesaja yanıt; Windows 11 klasik sağ tık menüsü
 
         // Açılış ve kapanış (tek ekran): tanımlandıysa bilgisayarlara sürekli bu ayarlar uygulanır (kapalı olanlara açılınca).
@@ -258,7 +261,7 @@ namespace Sem.Yonetici
                     .Where(x => x != null).GroupBy(x => x[0]).ToDictionary(x => x.Key, x => x.Last()[1]);
                 Func<string, bool, bool> b = (k, vars) => d.TryGetValue(k, out var v) ? v == "1" : vars;
                 a.Onizleme = b("onizleme", true); a.Dosya = b("dosya", true); a.Yazici = b("yazici", true); a.Program = b("program", true);
-                a.Duvar = b("duvar", true); a.Duyurular = b("duyurular", true); a.Sabah = b("sabah", true); a.Liste = b("liste", false);
+                a.Duvar = b("duvar", true); a.Duyurular = b("duyurular", true); a.Sabah = b("sabah", true); a.Liste = b("liste_b", true); // Tasarım B: liste + denetçi varsayılan (eski "liste" anahtarı yok sayılır)
                 a.MesajYanit = b("mesaj_yanit", true); a.KlasikMenu = b("klasik_menu", true); a.TusGosterge = b("tus_gosterge", true);
                 a.AcKapTanimli = b("ackap", false); a.AcilistaAc = b("acilista_ac", true);
                 for (int g = 0; g < 7; g++) if (d.TryGetValue("kapanma_" + AjanAyar.GunKod[g], out var k)) a.Kapanma[g] = k;
@@ -313,7 +316,7 @@ namespace Sem.Yonetici
             {
                 var l = new List<string> {
                     "onizleme=" + b(Onizleme), "dosya=" + b(Dosya), "yazici=" + b(Yazici), "program=" + b(Program),
-                    "duvar=" + b(Duvar), "duyurular=" + b(Duyurular), "sabah=" + b(Sabah), "liste=" + b(Liste), "mesaj_yanit=" + b(MesajYanit), "klasik_menu=" + b(KlasikMenu), "tus_gosterge=" + b(TusGosterge),
+                    "duvar=" + b(Duvar), "duyurular=" + b(Duyurular), "sabah=" + b(Sabah), "liste_b=" + b(Liste), "mesaj_yanit=" + b(MesajYanit), "klasik_menu=" + b(KlasikMenu), "tus_gosterge=" + b(TusGosterge),
                     "ackap=" + b(AcKapTanimli), "acilista_ac=" + b(AcilistaAc), "sabah_saat=" + SabahSaat,
                     "uyari_dk=" + UyariDk, "ertele_dk=" + ErteleDk, "ertele_hak=" + ErteleHak,
                     "acilmayan=" + string.Join(";", Acilmayan), "kapanmayan=" + string.Join(";", Kapanmayan) };

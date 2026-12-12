@@ -727,13 +727,13 @@ namespace Sem.Yonetici
                 alt.Text = (d.Grup != "" ? d.Grup + " · " : "") + arsiv + " rapor arşivde" + (d.Atlanan > 0 ? " · rapor olmayan " + d.Atlanan + " dosya atlandı" : "");
                 cubuk.Oran = d.Toplam > 0 ? (float)d.Ilerleme / d.Toplam : -1; cubuk.Visible = true; cubuk.Invalidate();
             }
-            else if (d.Hata != "") { baslik.Text = "⚠  Bağlantı sorunu"; baslik.ForeColor = Renk.HataKoyu; alt.Text = d.Hata; }
+            else if (d.Hata != "") { baslik.Text = "Bağlantı sorunu"; baslik.ForeColor = Renk.HataKoyu; alt.Text = d.Hata; }
             else if (!d.Acik) { baslik.Text = "Rapor arşivi kapalı"; alt.Text = panelde ? "Ayarlardan Telegram'a giriş yapıp grup seçin." : "Yönetim panelinden açılabilir."; }
             else if (d.Bagli)
             {
-                baslik.Text = "●  Telegram'a bağlı · " + d.Grup; baslik.ForeColor = Renk.YesilKoyu;
+                baslik.Text = "Telegram'a bağlı · " + d.Grup; baslik.ForeColor = Renk.YesilKoyu;
                 alt.Text = (d.SonKontrol != "" ? "Son kontrol " + RaporIstemci.KisaZaman(d.SonKontrol) + " · " : "") + arsiv + " rapor arşivde" +
-                           (panelde ? " · " + (d.YedekAd == "" ? "yedek bilgisayarı seçilmedi" : d.YedekHata != "" ? "⚠ yedek: " + d.YedekHata : "yedek " + d.YedekAd + (d.SonYedek != "" ? " (" + RaporIstemci.KisaZaman(d.SonYedek) + ")" : "")) : "");
+                           (panelde ? " · " + (d.YedekAd == "" ? "yedek bilgisayarı seçilmedi" : d.YedekHata != "" ? "yedek sorunu: " + d.YedekHata : "yedek " + d.YedekAd + (d.SonYedek != "" ? " (" + RaporIstemci.KisaZaman(d.SonYedek) + ")" : "")) : "");
             }
             else { baslik.Text = "Telegram'a bağlanıyor…"; alt.Text = d.Grup; }
             Diz();
@@ -1453,7 +1453,7 @@ namespace Sem.Yonetici
                     kutuL.Text = "";
                     var n = c["sayi"]; var inc = c["incelenecek"];
                     durum.ForeColor = Renk.YesilKoyu;
-                    durum.Text = "✓ " + n + " öğrenci alındı" + (c["atlanan"] != "0" ? " · " + c["atlanan"] + " satır atlandı (TC geçersiz)" : "") + (inc != "0" && inc != "" ? " · " + inc + " rapor incelenecek" : "");
+                    durum.Text = n + " öğrenci alındı" + (c["atlanan"] != "0" ? " · " + c["atlanan"] + " satır atlandı (TC geçersiz)" : "") + (inc != "0" && inc != "" ? " · " + inc + " rapor incelenecek" : "");
                     kaydet?.Invoke("Raporlar: öğrenci listesi güncellendi (" + n + " öğrenci)", 1);
                 });
             }, Yonet);
@@ -1538,8 +1538,8 @@ namespace Sem.Yonetici
             int y = 0;
             Metin("Haftada bir, arşivdeki her raporun dosyası kaydedilen özetiyle, rapor bilgisayarındaki gizli yedekle ve yedek bilgisayarındaki kopyayla karşılaştırılır. Bilgisayarı yormamak için yavaş çalışır.", ref y);
             var sorunlar = dd.DenetimSorun.Where(x => x.id != "").ToList();
-            foreach (var u in dd.DenetimSorun.Where(x => x.id == "")) Metin("⚠ " + u.sorun, ref y, 9f, Renk.Turuncu);
-            Metin(dd.SonDenetim == "" ? "Henüz denetlenmedi." : "Son denetim " + RaporIstemci.KisaZaman(dd.SonDenetim) + ": " + (sorunlar.Count == 0 ? "sorun yok ✓" : sorunlar.Count + " raporda sorun var."), ref y, 10f, sorunlar.Count == 0 ? Renk.YesilKoyu : Renk.HataKoyu);
+            foreach (var u in dd.DenetimSorun.Where(x => x.id == "")) Metin(u.sorun, ref y, 9f, Renk.Turuncu);
+            Metin(dd.SonDenetim == "" ? "Henüz denetlenmedi." : "Son denetim " + RaporIstemci.KisaZaman(dd.SonDenetim) + ": " + (sorunlar.Count == 0 ? "sorun yok" : sorunlar.Count + " raporda sorun var."), ref y, 10f, sorunlar.Count == 0 ? Renk.YesilKoyu : Renk.HataKoyu);
             if (sorunlar.Count == 0) return;
             var hepsi = new Buton("Hepsini yedekten geri yükle", Ik.Yenile, ButonTuru.Birincil) { Location = new Point(0, y) };
             hepsi.Click += (o, e) => Onar("", sorunlar.Count + " rapor");
@@ -1569,7 +1569,7 @@ namespace Sem.Yonetici
                 {
                     if (yeni != null) DenetimCiz(yeni);
                     if (h != "") Hata(h);
-                    else { durum.ForeColor = Renk.YesilKoyu; durum.Text = "✓ " + c["sayi"] + " rapor yedekten geri yüklendi"; kaydet?.Invoke("Raporlar: " + c["sayi"] + " rapor yedekten geri yüklendi", 1); }
+                    else { durum.ForeColor = Renk.YesilKoyu; durum.Text = c["sayi"] + " rapor yedekten geri yüklendi"; kaydet?.Invoke("Raporlar: " + c["sayi"] + " rapor yedekten geri yüklendi", 1); }
                 });
             });
         }
@@ -1595,7 +1595,7 @@ namespace Sem.Yonetici
                     d.SonDenetim = yeni.SonDenetim; d.DenetimSorun = yeni.DenetimSorun;
                     DenetimCiz(yeni);
                     int n = yeni.DenetimSorun.Count(x => x.id != "");
-                    durum.ForeColor = n == 0 ? Renk.YesilKoyu : Renk.HataKoyu; durum.Text = n == 0 ? "✓ Denetim bitti: sorun yok" : "Denetim bitti: " + n + " raporda sorun var";
+                    durum.ForeColor = n == 0 ? Renk.YesilKoyu : Renk.HataKoyu; durum.Text = n == 0 ? "Denetim bitti: sorun yok" : "Denetim bitti: " + n + " raporda sorun var";
                 });
             });
         }
@@ -1844,7 +1844,7 @@ namespace Sem.Yonetici
             Bekle(y.Baslik + " bilgisayarındaki yedeğe bakılıyor…");
             Gonder(y, new Mesaj("RAPOR_YEDEK_VAR"), 10000, c =>
             {
-                if (c["var"] == "1") { durum.ForeColor = Renk.YesilKoyu; durum.Text = "✓ " + y.Baslik + " bilgisayarında yedek var · son yedek " + RaporIstemci.KisaZaman(c["zaman"]); }
+                if (c["var"] == "1") { durum.ForeColor = Renk.YesilKoyu; durum.Text = y.Baslik + " bilgisayarında yedek var · son yedek " + RaporIstemci.KisaZaman(c["zaman"]); }
                 else { Hata(y.Baslik + " bilgisayarında henüz yedek yok; yedekten kurulamaz."); ileri.Enabled = false; }
             });
         }
@@ -1864,7 +1864,7 @@ namespace Sem.Yonetici
                 Gonder(yeni, new Mesaj("RAPOR_TASI_BASLA") { ["kaynak"] = eski.Ip }, 30000, c =>
                 {
                     ayarlar.RaporPc = secili.Ad; ayarlar.Yaz();
-                    kaydet?.Invoke("Raporlar: arşiv " + eski.Baslik + " → " + secili.Baslik + " taşınıyor", 0);
+                    kaydet?.Invoke("Raporlar: arşiv " + eski.Baslik + " bilgisayarından " + secili.Baslik + " bilgisayarına" + " taşınıyor", 0);
                     DialogResult = DialogResult.OK; Close();
                 }));
             }, Yonet);
