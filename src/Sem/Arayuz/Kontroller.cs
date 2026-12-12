@@ -529,7 +529,7 @@ namespace Sem.Arayuz
             TopLevel = false; FormBorderStyle = FormBorderStyle.None; Dock = DockStyle.Fill;
             if (KapatDugmesi != null) KapatDugmesi.Visible = false;
             kap.Controls.Add(this);
-            Icerik.SetBounds(0, 0, ClientSize.Width, ClientSize.Height);
+            Icerik.Anchor = AnchorStyles.None; Icerik.Dock = DockStyle.Fill; // çapa (anchor) Windows'ta tutamaç kurulurken içeriği yukarı kaydırıyordu
             Show();
             OnShown(EventArgs.Empty);
         }
