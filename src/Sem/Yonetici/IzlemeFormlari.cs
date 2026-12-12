@@ -224,7 +224,9 @@ namespace Sem.Yonetici
         readonly List<Pc> pcler; readonly Pc yonetici;
         readonly SatirListesi liste = new SatirListesi();
         readonly Label tonerBas, toner1, toner2, durum;
-        readonly Buton degisti;
+        readonly Buton degisti, kuyruk;
+        /// <summary>"Kuyruğu temizle (tüm bilgisayarlar)": AnaForm verir.</summary>
+        public Action KuyrukTemizle;
 
         public BaskiForm(List<Pc> pcler, Pc yonetici) : base("Baskı ve toner", 720, 600)
         {
@@ -241,9 +243,12 @@ namespace Sem.Yonetici
             kart.Controls.AddRange(new Control[] { tonerBas, toner1, toner2, degisti });
             kart.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; tonerBas.Anchor = toner1.Anchor = toner2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; degisti.Anchor = AnchorStyles.Top | AnchorStyles.Right; degisti.BringToFront();
             liste.Kutu.SetBounds(0, Tema.S(138), g, Icerik.Height - Tema.S(138) - Tema.S(40));
-            durum = Yazi.Etiket("Baskı kayıtları alınıyor…", 9f, false, Renk.Yazi3, false); durum.SetBounds(0, Icerik.Height - Tema.S(34), g, Tema.S(30));
+            kuyruk = new Buton("Kuyruğu temizle (tüm bilgisayarlar)", Ik.Sil, ButonTuru.Ikincil) { Height = Tema.S(34), Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            kuyruk.Location = new Point(g - kuyruk.Width, Icerik.Height - Tema.S(36));
+            kuyruk.Click += (s, e) => KuyrukTemizle?.Invoke();
+            durum = Yazi.Etiket("Baskı kayıtları alınıyor…", 9f, false, Renk.Yazi3, false); durum.SetBounds(0, Icerik.Height - Tema.S(34), g - kuyruk.Width - Tema.S(12), Tema.S(30));
             liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right; durum.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            Icerik.Controls.AddRange(new Control[] { kart, liste.Kutu, durum });
+            Icerik.Controls.AddRange(new Control[] { kart, liste.Kutu, durum, kuyruk });
             Shown += (s, e) => { Task.Run(Toner); Task.Run(Baskilar); };
         }
 
@@ -349,6 +354,15 @@ namespace Sem.Yonetici
                 liste.Ikili(grup.Key, Izleme.Sayi(grup.Sum(x => S(x.p))) + " sayfa · " + grup.Count() + " belge" + (gecenAy > 0 ? " · geçen ay " + Izleme.Sayi(gecenAy) : ""), null, null, true);
                 foreach (var pg in grup.GroupBy(x => x.pc).OrderByDescending(g => g.Sum(x => S(x.p))))
                     liste.Ikili("      " + pg.Key, Izleme.Sayi(pg.Sum(x => S(x.p))) + " sayfa · " + pg.Count() + " belge", Renk.Yazi2);
+            }
+            // Bilgisayara göre aylık sayfa (bu ay ve geçen ay)
+            var pcAylik = hepsi.Where(x => x.p[0].StartsWith(buAy) || x.p[0].StartsWith(gecen)).GroupBy(x => x.pc)
+                .Select(gr => (pc: gr.Key, bu: gr.Where(x => x.p[0].StartsWith(buAy)).Sum(x => S(x.p)), gecen: gr.Where(x => x.p[0].StartsWith(gecen)).Sum(x => S(x.p))))
+                .OrderByDescending(x => x.bu).ThenByDescending(x => x.gecen).ToList();
+            if (pcAylik.Count > 0)
+            {
+                liste.Baslik("Bilgisayara göre · " + DateTime.Today.ToString("MMMM", tr));
+                foreach (var x in pcAylik) liste.Ikili(x.pc, Izleme.Sayi(x.bu) + " sayfa" + (x.gecen > 0 ? " · geçen ay " + Izleme.Sayi(x.gecen) : ""));
             }
             var son = hepsi.OrderByDescending(x => x.p[0]).Take(200).ToList();
             if (son.Count > 0)

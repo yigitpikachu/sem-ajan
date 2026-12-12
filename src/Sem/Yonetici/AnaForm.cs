@@ -633,7 +633,7 @@ namespace Sem.Yonetici
             {
                 List<Pc> h; lock (pcKilit) h = pcler.ToList();
                 ModernForm f;
-                if (i == 3) f = new BaskiForm(h.Where(p => p.Acik).ToList(), Izleme.YoneticiBul(h));
+                if (i == 3) f = new BaskiForm(h.Where(p => p.Acik).ToList(), Izleme.YoneticiBul(h)) { KuyrukTemizle = () => Guvenli(KuyruklariTemizle) };
                 else if (i == 4) f = new AgForm(Izleme.YoneticiBul(h), h);
                 else if (i == 5) f = new SorunlarForm { Degisti = SorunRozeti, Kaydet = (m, t) => Kaydet(m, t), PcBul = ad => { lock (pcKilit) return pcler.FirstOrDefault(p => p.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase)); } };
                 else if (i == 7) f = new SaglikForm(h, (s, t) => Kaydet(s, t), SaglikRozeti);
@@ -968,7 +968,13 @@ namespace Sem.Yonetici
         }
 
         // ------------------------------------------------------------------ İzleme uyarıları
-        string sonInternet = null, tonerUyariGunu = "";
+        string sonInternet = null, tonerUyariGunu = "", sonYaziciDurum = null;
+
+        /// <summary>Yazıcı uyarısı: panel gizliyken de köşede bildirim çıkar (Müdür bilgisayarı).</summary>
+        void YaziciBildirimi(string baslik, string metin)
+        {
+            try { BeginInvoke((Action)(() => { try { new Sem.Ajan.BildirimForm(baslik, metin, Ik.YaziciIk, Renk.Turuncu, () => Guvenli(() => { PaneliAc(); SayfaGoster(3); })).Show(); } catch { } })); } catch { }
+        }
         readonly HashSet<string> bildirilenCihaz = new HashSet<string>();
         bool radarIlk = true;
         readonly Dictionary<string, string> islemBildirim = new Dictionary<string, string>();
@@ -1008,7 +1014,18 @@ namespace Sem.Yonetici
             if (radarIlk) { radarIlk = false; if (yeni.Count > 0) Kaydet("Ağda tanınmayan " + yeni.Count + " cihaz var (sol menüde İnternet ve ağ)", 0); }
             else if (eklenen > 0) { Kaydet("Ağa yeni bir cihaz bağlandı (sol menüde İnternet ve ağ)", 2); Tost("Ağa yeni bir cihaz bağlandı. Sol menüdeki İnternet ve ağ sayfasından bakabilirsiniz."); }
             var tu = d["toner_uyari"]; var bugun = DateTime.Today.ToString("yyyy-MM-dd");
-            if (tu != "" && tonerUyariGunu != bugun) { tonerUyariGunu = bugun; Kaydet(tu + " (sol menüde Yazıcı)", 2); Tost(tu + ". Yedek toner hazırlayın."); }
+            if (tu != "" && tonerUyariGunu != bugun) { tonerUyariGunu = bugun; Kaydet(tu + " (sol menüde Yazıcı)", 2); YaziciBildirimi("Toner azaldı", tu + ". Yedek toner hazırlayın."); }
+            // Kâğıt yok / sıkışma / toner bitti (Müdür bilgisayarı 5 dakikada bir yazıcıya sorar): değişince bir kez bildirilir
+            if (d.Alan.ContainsKey("yazici_durum"))
+            {
+                var yd = d["yazici_durum"];
+                if (yd != sonYaziciDurum)
+                {
+                    var onceki = sonYaziciDurum; sonYaziciDurum = yd;
+                    if (onceki != null && yd != "" && yd != "ulasilamadi") { Kaydet("Yazıcı: " + yd + " (sol menüde Yazıcı)", 2); YaziciBildirimi("Yazıcı: " + yd, "Yazıcıya bakın. Bildirime tıklayınca Yazıcı sayfası açılır."); }
+                    else if (onceki != null && onceki != "" && onceki != "ulasilamadi" && yd == "") Kaydet("Yazıcı yeniden hazır", 1);
+                }
+            }
         }
 
         // ------------------------------------------------------------------ Giriş
@@ -1392,7 +1409,9 @@ namespace Sem.Yonetici
                     {
                         var c = uret(p) is Mesaj m ? Baglanti.Gonder(p.Ip, m, zamanAsimiMs) : null;
                         if (c == null) return;
-                        Kaydet(p.Baslik + ": " + c["aciklama"], c.Tamam ? (c["is"] != "" ? 0 : 1) : 2);
+                        // Eski sürümdeki bilgisayar yeni komutu tanımaz: anlaşılır söylenir
+                        var aciklama = !c.Tamam && c["aciklama"].StartsWith("Bilinmeyen komut") ? "Sem güncellenmeli (bu işlem eski sürümde yok)" : c["aciklama"];
+                        Kaydet(p.Baslik + ": " + aciklama, c.Tamam ? (c["is"] != "" ? 0 : 1) : 2);
                         if (c.Tamam)
                         {
                             Interlocked.Increment(ref ok);
