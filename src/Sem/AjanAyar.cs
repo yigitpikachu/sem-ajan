@@ -70,6 +70,8 @@ namespace Sem.Ajan
         // Kapanma durumu: hizmet yeniden başlasa da (güncelleme) kaybolmasın
         public string ElleHedef = "";       // yönetici kapatması/yeniden başlatması: "o" biçiminde zaman; boşsa yok
         public bool ElleYeniden;
+        public string ToplantiBitis = "";   // toplantı/etkinlik modu bitişi ("o" biçimi); boşsa kapalı
+        public string BakimSonuc = "";      // son akşam bakımının özeti (zaman|metin)
         public string ErteleTarih = "";     // erteleme bilgisinin günü (yyyy-MM-dd)
         public int ErteleSayisi, ToplamErteleDk;
         public string Isim => GorunenAd != "" ? GorunenAd : Environment.MachineName;
@@ -126,6 +128,8 @@ namespace Sem.Ajan
             if (d.TryGetValue("elle_hedef", out v)) a.ElleHedef = v;
             if (d.TryGetValue("elle_yeniden", out v)) a.ElleYeniden = v == "1";
             if (d.TryGetValue("ertele_tarih", out v)) a.ErteleTarih = v;
+            if (d.TryGetValue("toplanti_bitis", out v)) a.ToplantiBitis = v;
+            if (d.TryGetValue("bakim_sonuc", out v)) a.BakimSonuc = v;
             if (d.TryGetValue("ertele_sayisi", out v)) int.TryParse(v, out a.ErteleSayisi);
             if (d.TryGetValue("ertele_toplam", out v)) int.TryParse(v, out a.ToplamErteleDk);
             return a;
@@ -176,6 +180,8 @@ namespace Sem.Ajan
             sb.AppendLine("elle_hedef=" + ElleHedef);
             sb.AppendLine("elle_yeniden=" + (ElleYeniden ? "1" : "0"));
             sb.AppendLine("ertele_tarih=" + ErteleTarih);
+            sb.AppendLine("toplanti_bitis=" + ToplantiBitis);
+            sb.AppendLine("bakim_sonuc=" + Tek(BakimSonuc));
             sb.AppendLine("ertele_sayisi=" + ErteleSayisi);
             sb.AppendLine("ertele_toplam=" + ToplamErteleDk);
             var tmp = Dosya + ".tmp";

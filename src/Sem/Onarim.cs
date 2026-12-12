@@ -1,4 +1,4 @@
-// Sağlık kontrolleri (Teşhis açılınca okunur, hiçbir şeyi değiştirmez) ve onarım işlemleri.
+﻿// Sağlık kontrolleri (Teşhis açılınca okunur, hiçbir şeyi değiştirmez) ve onarım işlemleri.
 // Kurallar: hiçbir onarım kendiliğinden çalışmaz; ayar değiştirenler eski hali saklar ("Geri al");
 // sistem dosyalarına dokunanlardan önce geri yükleme noktası alınır; kullanıcı dosyası silinmez;
 // yeniden başlatma gerektirenler bilgisayarı kendisi başlatmaz.
@@ -743,6 +743,17 @@ namespace Sem.Ajan
                 case 5: return "izin verilmedi (5).";
                 default: return "bitti ama hata kodu döndü (" + kod + "). Sessiz kurulum parametresi yanlış olabilir.";
             }
+        }
+
+        /// <summary>Uzun bir işlemi (temp, defender…) bu iş parçacığında çalıştırıp bitmesini bekler (akşam bakımı sırayla yapar).
+        /// İşlem kaydına da geçer: Teşhis'te görünür.</summary>
+        public static (bool ok, string sonuc) Bekle(string islem, string ad = "")
+        {
+            var r = new Kayit { Id = DateTime.Now.Ticks.ToString("x"), Bas = Simdi(), Islem = islem, Ad = ad ?? "" };
+            lock (ik) suren.Add(r.Id);
+            Yaz(r);
+            try { UzunCalistir(r); } catch (Exception e) { Bitir(r, false, e.Message); }
+            return (r.Durum == "t", r.Sonuc ?? "");
         }
 
         static void UzunCalistir(Kayit r)

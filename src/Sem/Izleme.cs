@@ -163,7 +163,7 @@ namespace Sem.Ajan
                     string d = null;
                     if (t == 0x02) { long n = (v.Length > 0 && (v[0] & 0x80) != 0) ? -1 : 0; foreach (var x in v) n = (n << 8) | x; d = n.ToString(); }
                     else if (t == 0x41 || t == 0x42 || t == 0x43) { ulong n = 0; foreach (var x in v) n = (n << 8) | x; d = n.ToString(); }
-                    else if (t == 0x04) d = Metin(v);
+                    else if (t == 0x04) { d = Metin(v); sonuc[o + "#"] = BitConverter.ToString(v); } // ikili değerler (ör. hata durumu bitleri) için ham bayt
                     if (d != null) sonuc[o] = d;
                 }
             }

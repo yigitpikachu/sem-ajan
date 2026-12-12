@@ -25,7 +25,7 @@ namespace Sem.Ajan
     /// SYSTEM hesabıyla çalışan Windows hizmeti. Ağdan gelen komutları karşılar, kapanma saatini takip eder
     /// ve ekrandaki kullanıcı tarafını (Sem.exe /ekran) ayakta tutar.
     /// </summary>
-    public class AjanServis : ServiceBase
+    public partial class AjanServis : ServiceBase
     {
         public const string HizmetAdi = "SemAjan";
 
@@ -87,6 +87,7 @@ namespace Sem.Ajan
         /// <summary>Ekran tarafı bağlanınca bekleyen duyuruları gösterir (7 günden eskiler atılır).</summary>
         void BekleyenDuyurular()
         {
+            if (ToplantiAktif) return; // toplantı bitince gösterilir
             lock (duyuruKilit)
             {
                 if (!File.Exists(BekleyenDuyuruDosya)) return;
@@ -153,6 +154,7 @@ namespace Sem.Ajan
         void Tik()
         {
             try { KapanmaKontrol(); } catch (Exception e) { Gunluk.Yaz("Tik: " + e.Message); }
+            try { EkTik(); } catch (Exception e) { Gunluk.Yaz("Tik (ek): " + e.Message); }
             try { EkranBekci(); } catch (Exception e) { Gunluk.Yaz("Ekran: " + e.Message); }
             try { GuncellemeKontrol(); } catch (Exception e) { Gunluk.Yaz("Güncelleme: " + e.Message); }
             try { SabahKontrol(); } catch (Exception e) { Gunluk.Yaz("Sabah: " + e.Message); }
@@ -390,6 +392,7 @@ namespace Sem.Ajan
         DateTime? OtomatikHedef(DateTime simdi)
         {
             if (ayar.BugunKapatmaTarihi == simdi.ToString("yyyy-MM-dd")) return null;
+            if (ToplantiAktif) return null; // toplantı/etkinlik modu: otomatik kapanma bekler
             var baz = ayar.BugunkuKapanma(simdi);
             if (baz == null) return null;
             var hedef = baz.Value.AddMinutes(toplamErteleDk);
@@ -407,7 +410,7 @@ namespace Sem.Ajan
             }
             // Hizmet kapanma saatinden sonra başladıysa (güncelleme) hemen kapatmayalım, önce uyarı süresi kadar zaman tanıyalım.
             var enErken = baslangic.AddMinutes(ayar.UyariDk + 1);
-            return hedef < enErken ? enErken : hedef;
+            return ToplantiSonrasi(hedef < enErken ? enErken : hedef);
         }
 
         /// <summary>shutdown.exe'yi çalıştırır; çıkış kodu, 3 dakika içinde kapanmazsa günlüğe yazılsın diye saklanır.</summary>
@@ -618,6 +621,8 @@ namespace Sem.Ajan
 
         public bool EkranaGonder(params string[] parcalar)
         {
+            // Toplantı modu: gelen dosya kartı çıkmaz, dosya Sem Dosyalar'a sessizce konur; toplantı bitince tek özet
+            if (parcalar.Length > 2 && parcalar[0] == "GELDI" && ToplantiAktif) { ToplantiDosyaSay(parcalar[1], parcalar[2]); return true; }
             lock (ekranKilit)
             {
                 if (ekranYaz == null) return false;
@@ -894,6 +899,12 @@ namespace Sem.Ajan
 
                 case "DUYURU":
                 {
+                    if (ToplantiAktif)
+                    {
+                        DuyuruBiriktir(m["metin"], m["baslik"], m["id"]);
+                        var tr = Mesaj.Basari("Toplantı modu: bitince gösterilecek"); tr["bekliyor"] = "1";
+                        return tr;
+                    }
                     if (EkranaGonder("DUYURU", m["metin"], m["baslik"], m["id"])) return Mesaj.Basari("Duyuru ekrana geldi");
                     // Oturum yok (ya da ekran tarafı henüz bağlanmadı): diske yazılır, ekran bağlanınca gösterilir
                     DuyuruBiriktir(m["metin"], m["baslik"], m["id"]);
@@ -1240,7 +1251,7 @@ namespace Sem.Ajan
                     return Mesaj.Basari("Güncelleme başladı, birkaç saniye içinde yeni sürümle açılacak" + (engel != null ? " (dikkat: " + engel + ", yarıda kalabilir)" : ""));
                 }
 
-                default: return Mesaj.Hata("Bilinmeyen komut: " + m.Komut);
+                default: return EkKomut(m) ?? Mesaj.Hata("Bilinmeyen komut: " + m.Komut);
             }
         }
 
@@ -1283,6 +1294,7 @@ namespace Sem.Ajan
                 r["internet_olcum"] = InternetKarnesi.SonOlcum == DateTime.MinValue ? "" : Satir.Zaman(InternetKarnesi.SonOlcum); // panel ölçülmeden "bağlı" demesin
             }
             lock (okunan) r["okunan"] = string.Join(";", okunan.Skip(Math.Max(0, okunan.Count - 50)));
+            try { EkDurum(r); } catch { }
             return r;
         }
 
