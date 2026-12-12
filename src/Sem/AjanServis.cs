@@ -43,6 +43,11 @@ namespace Sem.Ajan
         bool uyariGosterildi;
         DateTime? elleHedef; bool elleYenidenBaslat;
         bool kapaniyor;
+        DateTime kapatmaKomutu = DateTime.MinValue;   // shutdown.exe çalıştırıldığı an (3 dk içinde kapanmazsa sıfırlanır)
+        int kapatmaKodu = int.MinValue; string kapatmaCikti = "";
+        DateTime? bakimBekleme;                         // otomatik kapanma süren iş yüzünden bekletiliyor (ilk erteleme anı)
+        DateTime bakimSonraki;
+        string gecGelisGunu = "";                        // kapanma saatinden sonra açılış günlüğe bir kez yazılsın
 
         // Ekran (kullanıcı tarafı) bağlantısı
         StreamWriter ekranYaz;
@@ -58,6 +63,47 @@ namespace Sem.Ajan
         // Okunan duyurular: "id|yyyy-MM-ddTHH:mm:ss"
         readonly List<string> okunan = new List<string>();
         DateTime sonSabahSinyal = DateTime.MinValue;
+        int iptalHata; DateTime iptalKilitBitis = DateTime.MinValue;
+        DateTime sonIzlendi = DateTime.MinValue;
+        readonly Dictionary<string, string> sorunlar = new Dictionary<string, string>(); // ekran kimliği → kayıt kimliği
+
+        // ---------------------------------------------------------------- Bekleyen duyurular (oturum yokken gelenler)
+        static string BekleyenDuyuruDosya => Path.Combine(AjanAyar.Klasor, "bekleyen_duyuru.txt");
+        readonly object duyuruKilit = new object();
+
+        void DuyuruBiriktir(string metin, string baslik, string id)
+        {
+            lock (duyuruKilit)
+            {
+                var l = new List<string>();
+                try { if (File.Exists(BekleyenDuyuruDosya)) l.AddRange(File.ReadAllLines(BekleyenDuyuruDosya)); } catch { }
+                l.Add(DateTime.Now.ToString("s") + "\t" + EkranHatti.Paketle(new[] { metin ?? "", baslik ?? "", id ?? "" }).Replace("\t", " "));
+                if (l.Count > 10) l.RemoveRange(0, l.Count - 10);
+                File.WriteAllLines(BekleyenDuyuruDosya, l);
+            }
+            Gunluk.Yaz("Duyuru oturum açılınca gösterilecek" + (baslik != "" ? ": " + baslik : ""));
+        }
+
+        /// <summary>Ekran tarafı bağlanınca bekleyen duyuruları gösterir (7 günden eskiler atılır).</summary>
+        void BekleyenDuyurular()
+        {
+            lock (duyuruKilit)
+            {
+                if (!File.Exists(BekleyenDuyuruDosya)) return;
+                List<string> l;
+                try { l = File.ReadAllLines(BekleyenDuyuruDosya).Where(x => x.Contains("\t")).ToList(); } catch { return; }
+                var kalan = new List<string>();
+                foreach (var x in l)
+                {
+                    var i = x.IndexOf('\t'); DateTime t;
+                    if (!DateTime.TryParse(x.Substring(0, i), out t) || (DateTime.Now - t).TotalDays > 7) continue;
+                    var p = x.Substring(i + 1).Split(' ').Select(b => { try { return Encoding.UTF8.GetString(Convert.FromBase64String(b)); } catch { return ""; } }).ToArray();
+                    if (p.Length < 3 || !EkranaGonder("DUYURU", p[0], p[1], p[2])) kalan.Add(x);
+                }
+                try { if (kalan.Count == 0) File.Delete(BekleyenDuyuruDosya); else File.WriteAllLines(BekleyenDuyuruDosya, kalan); } catch { }
+                if (kalan.Count < l.Count) Gunluk.Yaz("Bekleyen " + (l.Count - kalan.Count) + " duyuru ekrana geldi");
+            }
+        }
 
         Paylasim paylasim;
         public AjanAyar Ayar => ayar;
@@ -75,6 +121,9 @@ namespace Sem.Ajan
         public void Baslat()
         {
             ayar = AjanAyar.Oku();
+            try { if (AjanAyar.KlasoruKoru()) Gunluk.Yaz("ProgramData\\Sem erişimi yalnız SYSTEM ve Yöneticilere kısıtlandı"); }
+            catch (Exception e) { Gunluk.Yaz("Klasör izinleri ayarlanamadı: " + e.Message); }
+            KapanmaDurumunuYukle();
             Kurulum.EskileriTemizle();
             try { if (File.Exists(AjanAyar.OkunanDosya)) okunan.AddRange(File.ReadAllLines(AjanAyar.OkunanDosya).Where(x => x.Contains("|"))); } catch { }
             calisiyor = true;
@@ -213,6 +262,7 @@ namespace Sem.Ajan
                          "}\r\n" +
                          "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power' -Name HiberbootEnabled -Value 0\r\n";
                 var klasor = Path.Combine(AjanAyar.Klasor, "wol");
+                try { if (Directory.Exists(klasor)) Directory.Delete(klasor, true); } catch { }
                 Directory.CreateDirectory(klasor);
                 var dosya = Path.Combine(klasor, "wol.ps1");
                 File.WriteAllText(dosya, ps, new UTF8Encoding(true));
@@ -227,8 +277,25 @@ namespace Sem.Ajan
         DateTime sonrakiGuncellemeKontrolu = DateTime.Now.AddMinutes(10 + new Random().Next(30));
         int guncellemeSuruyor;
 
+        byte[] bekleyenGuncelleme; string bekleyenEtiket = "";
+        DateTime sonGuncellemeBekleme = DateTime.MinValue;
+
         void GuncellemeKontrol()
         {
+            // İndirilmiş ama iş sürdüğü için bekletilen güncelleme: iş bitince kurulur
+            if (bekleyenGuncelleme != null)
+            {
+                var neden = GuncellemeEngeli();
+                if (neden != null)
+                {
+                    if ((DateTime.Now - sonGuncellemeBekleme).TotalMinutes >= 30) { sonGuncellemeBekleme = DateTime.Now; Gunluk.Yaz("Güncelleme (" + bekleyenEtiket + ") bekliyor: " + neden); }
+                    return;
+                }
+                var exe = bekleyenGuncelleme; bekleyenGuncelleme = null;
+                Gunluk.Yaz("Güncelleme başlıyor: " + bekleyenEtiket);
+                try { GuncellemeBaslat(exe); } catch (Exception e) { Gunluk.Yaz("Güncelleme başlatılamadı: " + e.Message); }
+                return;
+            }
             if (!ayar.OtoGuncelle || DateTime.Now < sonrakiGuncellemeKontrolu) return;
             if (Interlocked.Exchange(ref guncellemeSuruyor, 1) == 1) return;
             sonrakiGuncellemeKontrolu = DateTime.Now.AddHours(6);
@@ -240,6 +307,14 @@ namespace Sem.Ajan
                     if (!s.YeniMi) return;
                     var exe = Guncelleme.Indir(s); // özet ve sürüm doğrulanır
                     Gunluk.Yaz("Yeni sürüm bulundu: " + s.Etiket);
+                    var neden = GuncellemeEngeli();
+                    if (neden != null)
+                    {
+                        bekleyenEtiket = s.Etiket; sonGuncellemeBekleme = DateTime.Now;
+                        Gunluk.Yaz("Güncelleme ertelendi: " + neden + "; iş bitince kurulacak");
+                        bekleyenGuncelleme = exe;
+                        return;
+                    }
                     GuncellemeBaslat(exe);
                 }
                 catch (Exception e) { Gunluk.Yaz("Güncelleme denetimi: " + e.Message); }
@@ -247,13 +322,69 @@ namespace Sem.Ajan
             }) { IsBackground = true }.Start();
         }
 
+        /// <summary>Hizmeti yeniden başlatmak şu an bir işi yarıda bırakır mı; bırakırsa nedeni.</summary>
+        string GuncellemeEngeli()
+        {
+            int n = SurenIs();
+            if (n > 0) return n + " iş sürüyor";
+            if (Paylasim.AktarimVar) return "dosya aktarımı sürüyor";
+            try
+            {
+                var o = Rapor.RaporArsivi.KisaOzet().Split(';');
+                if (o.Length > 5 && o[5] != "") return "rapor işi sürüyor (" + o[5] + ")";
+            }
+            catch { }
+            bool k; lock (kilit) k = kapaniyor;
+            if (k) return "bilgisayar kapanıyor";
+            return null;
+        }
+
         static void GuncellemeBaslat(byte[] exe)
         {
             var klasor = Path.Combine(AjanAyar.Klasor, "guncelle");
+            // Klasör her seferinde sıfırdan kurulur: içine önceden konmuş dosya SYSTEM olarak çalışmasın
+            try { if (Directory.Exists(klasor)) Directory.Delete(klasor, true); } catch { }
             Directory.CreateDirectory(klasor);
             var yeni = Path.Combine(klasor, "Sem.exe");
-            File.WriteAllBytes(yeni, exe);
+            if (File.Exists(yeni)) File.Delete(yeni);
+            using (var f = new FileStream(yeni, FileMode.CreateNew, FileAccess.Write)) f.Write(exe, 0, exe.Length);
             Process.Start(new ProcessStartInfo(yeni, "/guncelle") { UseShellExecute = false, CreateNoWindow = true });
+        }
+
+        /// <summary>Yönetici kapatması ve ertelemeler ajan.ini'de tutulur: güncellemeyle hizmet yeniden başlasa da kaybolmaz.</summary>
+        void KapanmaDurumunuYukle()
+        {
+            var simdi = DateTime.Now;
+            DateTime h;
+            if (ayar.ElleHedef != "" && DateTime.TryParse(ayar.ElleHedef, null, System.Globalization.DateTimeStyles.RoundtripKind, out h))
+            {
+                // Çoktan geçmişse (bilgisayar o arada kapatılıp açıldıysa) yeniden uygulanmaz
+                if (h > simdi.AddMinutes(-10)) { elleHedef = h; elleYenidenBaslat = ayar.ElleYeniden; Gunluk.Yaz("Bekleyen yönetici " + (ayar.ElleYeniden ? "yeniden başlatması" : "kapatması") + " geri yüklendi: " + h.ToString("HH:mm")); }
+                else { ayar.ElleHedef = ""; try { ayar.Yaz(); } catch { } }
+            }
+            if (ayar.ErteleTarih == simdi.ToString("yyyy-MM-dd")) { erteleSayisi = ayar.ErteleSayisi; toplamErteleDk = ayar.ToplamErteleDk; gun = simdi.Date; }
+        }
+
+        /// <summary>kilit altında çağrılır</summary>
+        void KapanmaDurumunuKaydet()
+        {
+            ayar.ElleHedef = elleHedef?.ToString("o") ?? ""; ayar.ElleYeniden = elleYenidenBaslat;
+            ayar.ErteleTarih = gun == DateTime.MinValue ? "" : gun.ToString("yyyy-MM-dd"); ayar.ErteleSayisi = erteleSayisi; ayar.ToplamErteleDk = toplamErteleDk;
+            try { ayar.Yaz(); } catch (Exception e) { Gunluk.Yaz("Kapanma durumu kaydedilemedi: " + e.Message); }
+        }
+
+        /// <summary>Şu an süren uzun iş sayısı: bakım/onarım işleri ve buradan başlatılan kurulum, yazıcı işleri.</summary>
+        int SurenIs()
+        {
+            int n = 0;
+            try { n = Performans.SurenIsSayisi; } catch { }
+            lock (isler) n += isler.Count(k => k.Durum == "başladı" || k.Durum == "sırada" || k.Durum == "sürüyor");
+            return n;
+        }
+
+        static DateTime AcilisZamani()
+        {
+            try { return DateTime.Now.AddMilliseconds(-(double)Yerel.GetTickCount64()); } catch { return DateTime.Now.AddMilliseconds(-(uint)Environment.TickCount); }
         }
 
         DateTime? OtomatikHedef(DateTime simdi)
@@ -262,37 +393,98 @@ namespace Sem.Ajan
             var baz = ayar.BugunkuKapanma(simdi);
             if (baz == null) return null;
             var hedef = baz.Value.AddMinutes(toplamErteleDk);
-            // Bilgisayar kapanma saatinden sonra açıldıysa hemen kapatmayalım, önce uyarı süresi kadar zaman tanıyalım.
+            // Windows kapanma saatinden sonra açıldıysa (akşam ağdan açma, geç gelen öğretmen) 2 saat kapatılmaz.
+            var acilis = AcilisZamani();
+            if (acilis > hedef && acilis.Date == simdi.Date)
+            {
+                if (gecGelisGunu != simdi.ToString("yyyy-MM-dd"))
+                {
+                    gecGelisGunu = simdi.ToString("yyyy-MM-dd");
+                    Gunluk.Yaz("Bilgisayar kapanma saatinden sonra açıldı (" + acilis.ToString("HH:mm") + "): 2 saat otomatik kapanmayacak");
+                }
+                var enGec = acilis.AddHours(2);
+                return hedef < enGec ? enGec : hedef;
+            }
+            // Hizmet kapanma saatinden sonra başladıysa (güncelleme) hemen kapatmayalım, önce uyarı süresi kadar zaman tanıyalım.
             var enErken = baslangic.AddMinutes(ayar.UyariDk + 1);
             return hedef < enErken ? enErken : hedef;
+        }
+
+        /// <summary>shutdown.exe'yi çalıştırır; çıkış kodu, 3 dakika içinde kapanmazsa günlüğe yazılsın diye saklanır.</summary>
+        void KapatKomutu(bool yeniden)
+        {
+            lock (kilit) { kapaniyor = true; kapatmaKomutu = DateTime.Now; kapatmaKodu = int.MinValue; kapatmaCikti = ""; }
+            new Thread(() =>
+            {
+                string cikti = ""; int kod;
+                try { kod = Calistir("shutdown.exe", (yeniden ? "/r" : "/s") + " /f /t 0", true, out cikti); }
+                catch (Exception e) { kod = -1; cikti = e.Message; }
+                lock (kilit) { kapatmaKodu = kod; kapatmaCikti = cikti; }
+            }) { IsBackground = true }.Start();
         }
 
         void KapanmaKontrol()
         {
             lock (kilit)
             {
-                if (kapaniyor) return;
                 var simdi = DateTime.Now;
-                if (gun != simdi.Date) { gun = simdi.Date; erteleSayisi = 0; toplamErteleDk = 0; uyariGosterildi = false; }
+                if (kapaniyor)
+                {
+                    // Kapatma komutu verildi ama bilgisayar hâlâ açık: 3 dakika sonra tekrar denenebilsin
+                    if (kapatmaKomutu != DateTime.MinValue && (simdi - kapatmaKomutu).TotalMinutes >= 3)
+                    {
+                        kapaniyor = false; kapatmaKomutu = DateTime.MinValue;
+                        Gunluk.Yaz("Kapatma komutu 3 dakikada sonuç vermedi (shutdown çıkış kodu: " + (kapatmaKodu == int.MinValue ? "bilinmiyor" : kapatmaKodu.ToString()) + (kapatmaCikti != "" ? ", " + Kisalt(kapatmaCikti, 200) : "") + "); durum sıfırlandı");
+                    }
+                    return;
+                }
+                if (gun != simdi.Date) { gun = simdi.Date; erteleSayisi = 0; toplamErteleDk = 0; uyariGosterildi = false; bakimBekleme = null; }
 
                 DateTime? hedef = elleHedef ?? OtomatikHedef(simdi);
-                if (hedef == null) return;
+                if (hedef == null) { bakimBekleme = null; return; }
                 bool elle = elleHedef != null;
                 var kalan = hedef.Value - simdi;
 
                 if (kalan <= TimeSpan.Zero)
                 {
-                    kapaniyor = true;
-                    Gunluk.Yaz(elle ? "Yöneticiden kapatma" : "Otomatik kapanma");
-                    Calistir("shutdown.exe", (elle && elleYenidenBaslat ? "/r" : "/s") + " /f /t 0", false);
+                    if (!elle)
+                    {
+                        // Uzun iş (bakım, kurulum) sürüyorsa otomatik kapanma 10'ar dakika, en çok 2 saat bekler
+                        int suren = SurenIs();
+                        if (suren > 0)
+                        {
+                            if (bakimBekleme == null)
+                            {
+                                bakimBekleme = simdi; bakimSonraki = simdi.AddMinutes(10);
+                                Gunluk.Yaz("Otomatik kapanma ertelendi: " + suren + " iş sürüyor (10 dk sonra yeniden bakılacak, en çok 2 saat)");
+                                EkranaGonder("UYARI_KAPAT");
+                                EkranaGonder("BILDIRIM", "Bakım sürüyor", "Bakım sürüyor, bitince bilgisayar kapanacak.", "1");
+                                return;
+                            }
+                            if ((simdi - bakimBekleme.Value).TotalHours < 2)
+                            {
+                                if (simdi >= bakimSonraki) { bakimSonraki = simdi.AddMinutes(10); Gunluk.Yaz("Otomatik kapanma: " + suren + " iş hâlâ sürüyor, 10 dk daha beklenecek"); }
+                                return;
+                            }
+                            Gunluk.Yaz("Otomatik kapanma: 2 saat beklendi, " + suren + " iş sürse de kapatılıyor");
+                        }
+                        else if (bakimBekleme != null) Gunluk.Yaz("Bakım bitti, bilgisayar kapanıyor");
+                    }
+                    bakimBekleme = null;
+                    Gunluk.Yaz(elle ? (elleYenidenBaslat ? "Yöneticiden yeniden başlatma" : "Yöneticiden kapatma") : "Otomatik kapanma");
+                    bool yeniden = elle && elleYenidenBaslat;
+                    if (elle) { elleHedef = null; KapanmaDurumunuKaydet(); } // açılınca tekrar uygulanmasın
+                    KapatKomutu(yeniden);
                     return;
                 }
+                bakimBekleme = null;
                 if (!uyariGosterildi && kalan <= TimeSpan.FromMinutes(elle ? 60 : ayar.UyariDk))
                 {
                     int hak = elle ? 0 : Math.Max(0, ayar.ErteleHak - erteleSayisi);
                     string neden = elle ? (elleYenidenBaslat ? "Yönetici bu bilgisayarı yeniden başlatıyor." : "Yönetici bu bilgisayarı kapatıyor.")
                                         : "Mesai bitti, bilgisayar otomatik olarak kapanacak.";
-                    if (EkranaGonder("UYARI", ((int)kalan.TotalSeconds).ToString(), hak.ToString(), ayar.ErteleDk.ToString(), neden))
+                    // 6. alan: yöneticinin elle verdiği kapatma ("Bugün kapanmasın" düğmesi gösterilmez)
+                    if (EkranaGonder("UYARI", ((int)kalan.TotalSeconds).ToString(), hak.ToString(), ayar.ErteleDk.ToString(), neden, elle ? "1" : "0"))
                         uyariGosterildi = true;
                 }
             }
@@ -305,6 +497,7 @@ namespace Sem.Ajan
                 var simdi = DateTime.Now;
                 if (elleHedef != null) return (elleYenidenBaslat ? "Yeniden başlatma " : "Kapatma ") + elleHedef.Value.ToString("HH:mm");
                 if (ayar.BugunKapatmaTarihi == simdi.ToString("yyyy-MM-dd")) return "Bugün kapanmayacak";
+                if (bakimBekleme != null) return "Bakım bitince (en geç " + bakimBekleme.Value.AddHours(2).ToString("HH:mm") + ")";
                 var h = OtomatikHedef(simdi);
                 if (h == null) return ayar.OtomatikKapanma ? "Bugün kapanma yok" : "Kapanmaz";
                 return h.Value.ToString("HH:mm") + (erteleSayisi > 0 ? " (" + erteleSayisi + " kez ertelendi)" : "");
@@ -334,6 +527,13 @@ namespace Sem.Ajan
                     using (var p = new NamedPipeServerStream(Sabitler.PipeAdi, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, g))
                     {
                         p.WaitForConnection();
+                        string istemci;
+                        if (!BizimSurecMi(p, out istemci))
+                        {
+                            Gunluk.Yaz("Ekran kanalı: tanınmayan süreç bağlandı, reddedildi (" + istemci + ")");
+                            Thread.Sleep(500);
+                            continue;
+                        }
                         var oku = new StreamReader(p, new UTF8Encoding(false));
                         var yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
                         lock (ekranKilit) ekranYaz = yaz;
@@ -342,6 +542,7 @@ namespace Sem.Ajan
                         EkranaGonder("PAYLASIM", ayar.Paylasim ? "1" : "0", Klasorler.Kok);
                         EkranaGonder("KABUK", ayar.KlasikMenu ? "1" : "0");
                         EkranaGonder("TUS_GOSTERGE", ayar.TusGosterge ? "1" : "0", ayar.AltQ ? "1" : "0");
+                        ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); try { BekleyenDuyurular(); } catch { } });
                         string satir;
                         while ((satir = oku.ReadLine()) != null) EkrandanGelen(EkranHatti.Coz(satir));
                     }
@@ -381,6 +582,38 @@ namespace Sem.Ajan
                 }
                 catch { }
             }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle boru, out uint pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr OpenProcess(uint erisim, bool miras, uint pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern bool QueryFullProcessImageName(IntPtr surec, uint bayrak, StringBuilder ad, ref uint boy);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+        /// <summary>Kanala bağlanan sürecin yolu: hizmetle aynı Sem.exe mi.</summary>
+        internal static bool BizimSurecMi(PipeStream p, out string yol)
+        {
+            yol = "?";
+            try
+            {
+                uint pid;
+                if (!GetNamedPipeClientProcessId(p.SafePipeHandle, out pid)) return false;
+                yol = "pid " + pid;
+                var h = OpenProcess(0x1000 /*PROCESS_QUERY_LIMITED_INFORMATION*/, false, pid);
+                if (h == IntPtr.Zero) return false;
+                try
+                {
+                    var sb = new StringBuilder(1024); uint n = (uint)sb.Capacity;
+                    if (!QueryFullProcessImageName(h, 0, sb, ref n)) return false;
+                    yol = sb.ToString();
+                }
+                finally { CloseHandle(h); }
+                string ben; using (var b = Process.GetCurrentProcess()) ben = b.MainModule.FileName;
+                return string.Equals(Path.GetFullPath(yol), Path.GetFullPath(ben), StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
         }
 
         public bool EkranaGonder(params string[] parcalar)
@@ -427,35 +660,60 @@ namespace Sem.Ajan
                         if (elleHedef == null && erteleSayisi < ayar.ErteleHak)
                         {
                             erteleSayisi++; toplamErteleDk += ayar.ErteleDk; uyariGosterildi = false;
+                            KapanmaDurumunuKaydet();
                             Gunluk.Yaz("Kapanma ertelendi (" + erteleSayisi + ")");
                         }
                     }
                     break;
                 case "SORUN":
                 {
-                    string not = p.Length > 1 ? p[1] : "", resim = p.Length > 2 ? p[2] : "", kim = p.Length > 3 ? p[3] : "", ip;
+                    // 5. alan: ekranın verdiği kimlik; aynı bildirim tekrar gelirse (yeniden deneme) ikinci kez kaydedilmez
+                    string not = p.Length > 1 ? p[1] : "", resim = p.Length > 2 ? p[2] : "", kim = p.Length > 3 ? p[3] : "", istemciId = p.Length > 4 ? p[4] : "", ip;
                     lock (kilit) ip = ayar.YaziciIp;
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
-                        bool ok = true;
-                        try { SorunBildir.Kaydet(not, resim, kim, ip); } catch (Exception e) { ok = false; Gunluk.Yaz("Sorun bildir: " + e.Message); }
-                        EkranaGonder("SORUN_SONUC", ok ? "1" : "0");
+                        string id = null;
+                        lock (sorunlar)
+                        {
+                            if (istemciId != "" && sorunlar.TryGetValue(istemciId, out id)) { EkranaGonder("SORUN_SONUC", "1", istemciId); return; }
+                            try { id = SorunBildir.Kaydet(not, resim, kim); if (istemciId != "") { sorunlar[istemciId] = id; if (sorunlar.Count > 50) sorunlar.Remove(sorunlar.Keys.First()); } }
+                            catch (Exception e) { Gunluk.Yaz("Sorun bildir: " + e.Message); }
+                        }
+                        EkranaGonder("SORUN_SONUC", id != null ? "1" : "0", istemciId);
+                        if (id != null) try { SorunBildir.Ekle(id, ip); } catch (Exception e) { Gunluk.Yaz("Sorun bildir (ek bilgi): " + e.Message); }
                     });
                     break;
                 }
                 case "IPTAL":
+                {
+                    // Şifre denemesi sınırlı: 5 yanlış → 5 dakika kilit
+                    if (DateTime.Now < iptalKilitBitis)
+                    {
+                        EkranaGonder("IPTAL_SONUC", "2", Math.Max(1, (int)Math.Ceiling((iptalKilitBitis - DateTime.Now).TotalMinutes)).ToString());
+                        break;
+                    }
                     bool dogru = p.Length > 1 && ayar.Anahtar != null && Sifreleme.Esit(Sifreleme.AnahtarUret(p[1]), ayar.Anahtar);
+                    if (!dogru && ++iptalHata >= 5)
+                    {
+                        iptalHata = 0; iptalKilitBitis = DateTime.Now.AddMinutes(5);
+                        Gunluk.Yaz("Kapanma iptali: 5 kez yanlış şifre girildi, 5 dakika kilitlendi");
+                        EkranaGonder("IPTAL_SONUC", "2", "5");
+                        break;
+                    }
+                    if (dogru) iptalHata = 0;
                     if (dogru)
                     {
                         lock (kilit)
                         {
-                            ayar.BugunKapatmaTarihi = DateTime.Now.ToString("yyyy-MM-dd"); ayar.Yaz();
-                            elleHedef = null; uyariGosterildi = false;
+                            ayar.BugunKapatmaTarihi = DateTime.Now.ToString("yyyy-MM-dd");
+                            elleHedef = null; uyariGosterildi = false; bakimBekleme = null;
+                            KapanmaDurumunuKaydet();
                         }
                         Gunluk.Yaz("Kapanma yönetici şifresiyle bugün için iptal edildi");
                     }
                     EkranaGonder("IPTAL_SONUC", dogru ? "1" : "0");
                     break;
+                }
             }
         }
 
@@ -532,36 +790,82 @@ namespace Sem.Ajan
             }
         }
 
+        int baglantiSayisi;
+        DateTime sonBuyukUyari = DateTime.MinValue;
+
         void Karsila(TcpClient c)
         {
             using (c)
             {
+                if (Interlocked.Increment(ref baglantiSayisi) > Sabitler.EnFazlaBaglanti)
+                {
+                    Interlocked.Decrement(ref baglantiSayisi);
+                    return; // çok fazla eş zamanlı bağlantı: yenisi hemen kapatılır
+                }
+                string uzakIp = "";
+                try { uzakIp = ((IPEndPoint)c.Client.RemoteEndPoint).Address.ToString(); } catch { }
                 try
                 {
-                    c.ReceiveTimeout = 120000; c.SendTimeout = 120000;
+                    // Şifre doğrulanana kadar kısa süre ve küçük çerçeve
+                    c.ReceiveTimeout = 15000; c.SendTimeout = 120000;
                     var s = c.GetStream();
                     var nonce = new byte[16];
                     using (var r = new RNGCryptoServiceProvider()) r.GetBytes(nonce);
                     s.Write(nonce, 0, 16);
-                    var paket = Ag.CerceveOku(s);
+                    byte[] paket;
+                    try { paket = Ag.CerceveOku(s, Sabitler.OnCerceve); }
+                    catch (InvalidDataException)
+                    {
+                        if ((DateTime.Now - sonBuyukUyari).TotalMinutes > 10) { sonBuyukUyari = DateTime.Now; Gunluk.Yaz("Bağlantı: şifre doğrulanmadan büyük veri geldi, kapatıldı (" + uzakIp + ")"); }
+                        return;
+                    }
+                    // Cevap, isteği açan anahtarla şifrelenir (SIFRE komutu anahtarı değiştirse de yönetici cevabı okuyabilsin)
+                    var anahtar = ayar.Anahtar;
                     Mesaj istek;
                     try
                     {
-                        if (ayar.Anahtar == null) throw new CryptographicException();
-                        istek = Mesaj.Coz(Sifreleme.Ac(ayar.Anahtar, nonce, "Y", paket));
+                        if (anahtar == null) throw new CryptographicException();
+                        istek = Mesaj.Coz(Sifreleme.Ac(anahtar, nonce, "Y", paket));
                     }
                     catch (CryptographicException)
                     {
                         Ag.CerceveYaz(s, new byte[] { 0 }); // yönetici "şifre uyuşmuyor" anlasın
                         return;
                     }
+                    c.ReceiveTimeout = 120000;
+                    if (istek.Komut == "_BUYUK")
+                    {
+                        // Büyük veri ancak şifre doğrulandıktan sonra okunur
+                        int boyut;
+                        if (!int.TryParse(istek["boyut"], out boyut) || boyut < 64 || boyut > Sabitler.MaxCerceve) return;
+                        Ag.CerceveYaz(s, Sifreleme.Kilitle(anahtar, nonce, "AB", Mesaj.Basari().Paketle()));
+                        var govde = Ag.CerceveOku(s, boyut);
+                        if (govde.Length != boyut) return;
+                        try { istek = Mesaj.Coz(Sifreleme.Ac(anahtar, nonce, "YB", govde)); }
+                        catch (CryptographicException) { return; }
+                        govde = null;
+                    }
+                    paket = null;
                     Mesaj cevap;
                     try { cevap = Isle(istek, c); }
                     catch (Exception e) { cevap = Mesaj.Hata(e.Message); }
-                    Ag.CerceveYaz(s, Sifreleme.Kilitle(ayar.Anahtar, nonce, "A", cevap.Paketle()));
+                    Ag.CerceveYaz(s, Sifreleme.Kilitle(anahtar, nonce, "A", cevap.Paketle()));
                 }
+                catch (IOException e) { AgHatasi(e); }
+                catch (SocketException e) { AgHatasi(e); }
                 catch (Exception e) { Gunluk.Yaz("Bağlantı: " + e.Message); }
+                finally { Interlocked.Decrement(ref baglantiSayisi); }
             }
+        }
+
+        // Ağ hataları (bağlantı koptu, zaman aşımı) çok tekrarlanır: yalnız kısa metin, aynısı 10 dakikada bir
+        string sonAgHatasi = ""; DateTime sonAgHatasiZaman = DateTime.MinValue;
+        void AgHatasi(Exception e)
+        {
+            var m = e.Message;
+            if (m == sonAgHatasi && (DateTime.Now - sonAgHatasiZaman).TotalMinutes < 10) return;
+            sonAgHatasi = m; sonAgHatasiZaman = DateTime.Now;
+            Gunluk.Yaz("Bağlantı: " + m);
         }
 
         Mesaj Isle(Mesaj m, TcpClient c)
@@ -583,11 +887,27 @@ namespace Sem.Ajan
                     return Mesaj.Basari("Ad kaydedildi");
 
                 case "DUYURU":
-                    return EkranaGonder("DUYURU", m["metin"], m["baslik"], m["id"]) ? Mesaj.Basari("Duyuru ekrana geldi") : Mesaj.Hata("Ekranda açık oturum yok");
+                {
+                    if (EkranaGonder("DUYURU", m["metin"], m["baslik"], m["id"])) return Mesaj.Basari("Duyuru ekrana geldi");
+                    // Oturum yok (ya da ekran tarafı henüz bağlanmadı): diske yazılır, ekran bağlanınca gösterilir
+                    DuyuruBiriktir(m["metin"], m["baslik"], m["id"]);
+                    var r = Mesaj.Basari("Oturum açılınca gösterilecek"); r["bekliyor"] = "1";
+                    return r;
+                }
 
                 case "EKRAN_RESMI":
+                {
                     if (!ayar.EkranIzni) return Mesaj.Hata("Ekran görme kapalı");
-                    return EkranResmi(m["genislik"], "72", false);
+                    var r = EkranResmi(m["genislik"], "72", false);
+                    // "goster=1": yönetici ekranı açıkça büyüttü (arka plandaki küçük önizlemeler değil). Kullanıcıya köşede kısa
+                    // bir işaret çıkar; en çok 10 dakikada bir.
+                    if (r.Tamam && m["goster"] == "1")
+                    {
+                        bool goster; lock (kilit) { goster = (DateTime.Now - sonIzlendi).TotalMinutes >= 10; if (goster) sonIzlendi = DateTime.Now; }
+                        if (goster) EkranaGonder("IZLENDI", "Yönetici ekranı görüntüledi");
+                    }
+                    return r;
+                }
 
                 case "UZAK_KARE":
                 {
@@ -615,8 +935,8 @@ namespace Sem.Ajan
                 {
                     var ad = m["ad"];
                     if (string.IsNullOrWhiteSpace(ad)) return Mesaj.Hata("Program adı yok");
-                    Arkaplan("Kaldır: " + ad, () => Programlar.Kaldir(ad));
-                    return Mesaj.Basari("Kaldırma başladı, sonucu Etkinlik sayfasında görünecek");
+                    var isId = Arkaplan("Kaldır: " + ad, () => Programlar.Kaldir(ad), wingetSirasi);
+                    return Basladi("Kaldırma başladı, sonucu Etkinlik sayfasında görünecek", isId);
                 }
 
                 case "PROGRAM_WINGET":
@@ -624,8 +944,9 @@ namespace Sem.Ajan
                     var id = m["id"]; var ad = m["ad"]; var islem = m["islem"] == "guncelle" ? "upgrade" : "install";
                     if (!System.Text.RegularExpressions.Regex.IsMatch(id, @"^[A-Za-z0-9.\-_+]+$")) return Mesaj.Hata("Geçersiz paket");
                     if (Programlar.Winget() == null) return Mesaj.Hata("Bu bilgisayarda winget (Uygulama Yükleyicisi) yok");
-                    Arkaplan((islem == "upgrade" ? "Güncelleme: " : "Kurulum: ") + ad, () => Programlar.WingetCalistir(islem, id));
-                    return Mesaj.Basari((islem == "upgrade" ? "Güncelleme" : "Kurulum") + " başladı, sonucu Etkinlik sayfasında görünecek");
+                    bool sirada = wingetSirasi.CurrentCount == 0;
+                    var isId = Arkaplan((islem == "upgrade" ? "Güncelleme: " : "Kurulum: ") + ad, () => Programlar.WingetCalistir(islem, id), wingetSirasi);
+                    return Basladi((islem == "upgrade" ? "Güncelleme" : "Kurulum") + (sirada ? " sıraya alındı (önceki iş bitince başlayacak)" : " başladı") + ", sonucu Etkinlik sayfasında görünecek", isId);
                 }
 
                 case "SABAH_PLANI":
@@ -640,27 +961,57 @@ namespace Sem.Ajan
                     return Mesaj.Basari(ayar.SabahMacler == "" ? "Sabah açılma kapatıldı" : "Sabah açılma kaydedildi");
 
                 case "KILITLE":
-                    return EkranaGonder("KILITLE") ? Mesaj.Basari("Kilitlendi") : Mesaj.Hata("Ekranda açık oturum yok");
+                    if (EkranaGonder("KILITLE")) return Mesaj.Basari("Kilitlendi");
+                    return OturumVar() ? Mesaj.Hata("Ekran tarafı bağlı değil, biraz sonra tekrar deneyin") : Mesaj.Basari("Oturum açık değil, zaten kilitli");
 
                 case "KAPAT":
                 {
                     int gecikme; int.TryParse(m["gecikme"], out gecikme);
                     bool yeniden = m["tip"] == "yeniden";
+                    int suren = SurenIs();
+                    var isNotu = suren > 0 ? " (dikkat: " + suren + " iş sürüyordu, yarıda kaldı)" : "";
                     if (gecikme <= 0)
                     {
-                        lock (kilit) kapaniyor = true;
-                        new Thread(() => { Thread.Sleep(1500); Calistir("shutdown.exe", (yeniden ? "/r" : "/s") + " /f /t 0", false); }) { IsBackground = true }.Start();
-                        return Mesaj.Basari(yeniden ? "Yeniden başlatılıyor" : "Kapatılıyor");
+                        lock (kilit) { kapaniyor = true; elleHedef = null; KapanmaDurumunuKaydet(); }
+                        Gunluk.Yaz("Yönetici hemen " + (yeniden ? "yeniden başlattı" : "kapattı") + (suren > 0 ? ", " + suren + " iş sürüyordu" : ""));
+                        new Thread(() => { Thread.Sleep(1500); KapatKomutu(yeniden); }) { IsBackground = true }.Start();
+                        return Mesaj.Basari((yeniden ? "Yeniden başlatılıyor" : "Kapatılıyor") + isNotu);
                     }
-                    lock (kilit) { elleHedef = DateTime.Now.AddSeconds(gecikme); elleYenidenBaslat = yeniden; uyariGosterildi = false; }
+                    lock (kilit) { elleHedef = DateTime.Now.AddSeconds(gecikme); elleYenidenBaslat = yeniden; uyariGosterildi = false; KapanmaDurumunuKaydet(); }
+                    EkranaGonder("UYARI_KAPAT");
                     KapanmaKontrol();
-                    return Mesaj.Basari((yeniden ? "Yeniden başlatma " : "Kapatma ") + gecikme + " sn sonra, uyarı gösterildi");
+                    bool gosterildi; lock (kilit) gosterildi = uyariGosterildi;
+                    string uyariMetni = gosterildi ? "ekranda uyarı gösterildi"
+                        : gecikme > 3600 ? "uyarı kapanmadan 1 saat önce çıkacak"
+                        : OturumVar() ? "uyarı gösterilemedi (ekran tarafı bağlı değil)" : "oturum açık değil, uyarı gösterilmedi";
+                    return Mesaj.Basari((yeniden ? "Yeniden başlatma " : "Kapatma ") + SureMetni(gecikme) + " sonra, " + uyariMetni + (suren > 0 ? " (şu an " + suren + " iş sürüyor)" : ""));
                 }
 
                 case "KAPAT_IPTAL":
-                    lock (kilit) { elleHedef = null; uyariGosterildi = false; }
+                {
+                    var iptal = new List<string>();
+                    lock (kilit)
+                    {
+                        var simdi = DateTime.Now;
+                        if (elleHedef != null) { iptal.Add(elleYenidenBaslat ? "yönetici yeniden başlatması" : "yönetici kapatması"); elleHedef = null; }
+                        // Bugünkü otomatik kapanma: uyarısı çıktıysa, yaklaştıysa ya da bakım yüzünden bekliyorsa o da iptal
+                        var oto = OtomatikHedef(simdi);
+                        if (oto != null && (bakimBekleme != null || (uyariGosterildi && iptal.Count == 0) || oto.Value - simdi <= TimeSpan.FromMinutes(Math.Max(15, ayar.UyariDk + 1))))
+                        {
+                            ayar.BugunKapatmaTarihi = simdi.ToString("yyyy-MM-dd");
+                            iptal.Add("bugünkü otomatik kapanma (" + oto.Value.ToString("HH:mm") + ")");
+                            bakimBekleme = null;
+                        }
+                        uyariGosterildi = false;
+                        KapanmaDurumunuKaydet();
+                    }
                     EkranaGonder("UYARI_KAPAT");
-                    return Mesaj.Basari("Bekleyen kapatma iptal edildi");
+                    if (iptal.Count == 0) { var o = KapanmaMetni(); return Mesaj.Basari("Bekleyen kapatma yoktu (" + o + ")"); }
+                    Gunluk.Yaz("İptal edildi: " + string.Join(", ", iptal));
+                    var r = Mesaj.Basari("İptal edildi: " + string.Join(" ve ", iptal));
+                    r["iptal"] = string.Join(";", iptal);
+                    return r;
+                }
 
                 case "BUGUN_KAPATMA":
                     lock (kilit)
@@ -700,7 +1051,7 @@ namespace Sem.Ajan
 
                 case "DUVAR":
                 {
-                    Directory.CreateDirectory(AjanAyar.Klasor);
+                    Directory.CreateDirectory(AjanAyar.OrtakKlasor);
                     using (var ms = new MemoryStream(m.Veri))
                     using (var img = Image.FromStream(ms))
                         img.Save(AjanAyar.DuvarKagidi, ImageFormat.Png);
@@ -730,7 +1081,7 @@ namespace Sem.Ajan
                     var hedef = Klasorler.Benzersiz(klasor, m["ad"]);
                     File.WriteAllBytes(hedef, m.Veri);
                     EkranaGonder("GELDI", "Yönetici", "1", klasor, Path.GetFileName(hedef));
-                    return Mesaj.Basari("Dosya masaüstünde Sem Dosyalar > Gelen > Yönetici klasörüne kondu");
+                    return Mesaj.Basari("Dosya masaüstündeki Sem Dosyalar klasörüne kondu");
                 }
 
                 case "DOSYA_LISTE": return DosyaListe(m["yol"]);
@@ -780,6 +1131,7 @@ namespace Sem.Ajan
                     var klasor = Path.Combine(AjanAyar.Klasor, "kurulum");
                     Directory.CreateDirectory(klasor);
                     var dosya = Path.Combine(klasor, Path.GetFileName(m["ad"]));
+                    if (File.Exists(dosya)) File.Delete(dosya); // önceden konmuş dosyanın yerine yenisi
                     File.WriteAllBytes(dosya, m.Veri);
                     return Performans.Kurulum(dosya, m["arguman"]);
                 }
@@ -793,14 +1145,15 @@ namespace Sem.Ajan
                     using (var z = new ZipArchive(ms))
                         z.ExtractToDirectory(klasor);
                     string ip = m["ip"], ad = m["ad"], surucu = m["surucu"];
-                    Arkaplan("Yazıcı kurulumu", () => YaziciKur(klasor, ip, ad, surucu));
-                    return Mesaj.Basari("Yazıcı kurulumu başladı, sonucu Etkinlik sayfasında görünecek");
+                    var isId = Arkaplan("Yazıcı kurulumu", () => YaziciKur(klasor, ip, ad, surucu));
+                    return Basladi("Yazıcı kurulumu başladı, sonucu Etkinlik sayfasında görünecek", isId);
                 }
 
                 case "YAZICI_PAKET": return YaziciPaketi();
 
                 case "YAZICI_ONAR":
-                    Arkaplan("Yazıcı onarımı", () =>
+                {
+                    var isId = Arkaplan("Yazıcı onarımı", () =>
                     {
                         Calistir("net.exe", "stop spooler /y", true);
                         int silinen = 0;
@@ -813,7 +1166,8 @@ namespace Sem.Ajan
                         Calistir("net.exe", "start spooler", true);
                         return "tamamlandı, " + (silinen / 2) + " takılı iş temizlendi";
                     });
-                    return Mesaj.Basari("Yazıcı onarımı başladı");
+                    return Basladi("Yazıcı onarımı başladı, sonucu Etkinlik sayfasında görünecek", isId);
+                }
 
                 case "SIFRE":
                     if (m.Veri.Length != 32) return Mesaj.Hata("Geçersiz anahtar");
@@ -821,8 +1175,11 @@ namespace Sem.Ajan
                     return Mesaj.Basari("Şifre güncellendi");
 
                 case "GUNCELLE":
+                {
+                    var engel = GuncellemeEngeli();
                     GuncellemeBaslat(m.Veri);
-                    return Mesaj.Basari("Güncelleme başladı, birkaç saniye içinde yeni sürümle açılacak");
+                    return Mesaj.Basari("Güncelleme başladı, birkaç saniye içinde yeni sürümle açılacak" + (engel != null ? " (dikkat: " + engel + ", yarıda kalabilir)" : ""));
+                }
 
                 default: return Mesaj.Hata("Bilinmeyen komut: " + m.Komut);
             }
@@ -841,6 +1198,7 @@ namespace Sem.Ajan
             r["kapanma"] = KapanmaMetni();
             r["ekran"] = EkranBagli ? "1" : "0";
             r["son"] = sonIslem;
+            r["isler"] = IsListesi();
             try { r["yazicilar"] = string.Join(";", System.Drawing.Printing.PrinterSettings.InstalledPrinters.Cast<string>()); } catch { }
             for (int g = 0; g < 7; g++) r["kapanma_" + AjanAyar.GunKod[g]] = ayar.Kapanma[g];
             r["uyari_dk"] = ayar.UyariDk.ToString(); r["ertele_dk"] = ayar.ErteleDk.ToString(); r["ertele_hak"] = ayar.ErteleHak.ToString();
@@ -928,11 +1286,13 @@ namespace Sem.Ajan
             try
             {
                 var t = Sem.Arayuz.Duvar.Sec(ayar.DuvarKip, DateTime.Now, ayar.DuvarTon, KullaniciKoyuTemada());
-                var yol = Path.Combine(AjanAyar.Klasor, "kilit_" + DateTime.Now.ToString("yyyyMMdd") + ".png");
+                Directory.CreateDirectory(AjanAyar.OrtakKlasor);
+                var yol = Path.Combine(AjanAyar.OrtakKlasor, "kilit_" + DateTime.Now.ToString("yyyyMMdd") + ".png");
                 using (var logo = Sem.Arayuz.Tema.Logo())
                 using (var b = Sem.Arayuz.Duvar.Ciz(t, 1920, 1080, ayar.DuvarOda ? ayar.GorunenAd : "", logo)) b.Save(yol, ImageFormat.Png);
                 KilitEkrani(yol, false);
-                foreach (var f in Directory.GetFiles(AjanAyar.Klasor, "kilit_*.png")) if (!f.Equals(yol, StringComparison.OrdinalIgnoreCase)) try { File.Delete(f); } catch { }
+                foreach (var k in new[] { AjanAyar.Klasor, AjanAyar.OrtakKlasor })
+                    foreach (var f in Directory.GetFiles(k, "kilit_*.png")) if (!f.Equals(yol, StringComparison.OrdinalIgnoreCase)) try { File.Delete(f); } catch { }
             }
             catch (Exception e) { Gunluk.Yaz("Kilit ekranı: " + e.Message); }
         }
@@ -943,7 +1303,7 @@ namespace Sem.Ajan
             try
             {
                 var hedef = resim;
-                if (kopyala) { hedef = Path.Combine(AjanAyar.Klasor, "kilit.png"); File.Copy(resim, hedef, true); }
+                if (kopyala) { Directory.CreateDirectory(AjanAyar.OrtakKlasor); hedef = Path.Combine(AjanAyar.OrtakKlasor, "kilit.png"); File.Copy(resim, hedef, true); }
                 using (var k = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP"))
                 {
                     k.SetValue("LockScreenImagePath", hedef);
@@ -1055,6 +1415,7 @@ namespace Sem.Ajan
             var dosya = Path.Combine(klasor, "temizle.ps1");
             var cikis = Path.Combine(klasor, "sonuc.txt");
             try { File.Delete(cikis); } catch { }
+            File.Delete(dosya);
             // Türkçe yazıcı adları bozulmasın diye sonuç UTF-8 dosyaya yazılır
             var ps = "$ErrorActionPreference='SilentlyContinue'\r\n" +
                      $"$ip='{t(ip)}'; $port='IP_' + $ip; $yonetici=${(yonetici ? "true" : "false")}\r\n" +
@@ -1175,17 +1536,52 @@ namespace Sem.Ajan
         }
 
         // ---------------------------------------------------------------- Yardımcılar
-        void Arkaplan(string ad, Func<string> is_)
+        // ---------------------------------------------------------------- Arka plan işleri
+        // Her iş bir kimlik ("is") alır; panel DURUM'daki "isler" alanından durumunu izler.
+        // Satır: id \t ad \t durum (başladı/sırada/sürüyor/bitti/hata) \t sonuç \t zaman (yyyy-MM-ddTHH:mm:ss)
+        class ArkaIs { public string Id, Ad, Durum = "başladı", Sonuc = ""; public DateTime Zaman = DateTime.Now; }
+        readonly List<ArkaIs> isler = new List<ArkaIs>();
+        static readonly SemaphoreSlim wingetSirasi = new SemaphoreSlim(1, 1);
+
+        string Arkaplan(string ad, Func<string> is_, SemaphoreSlim sira = null)
         {
-            sonIslem = DateTime.Now.ToString("HH:mm") + " " + ad + ": sürüyor";
+            var k = new ArkaIs { Id = DateTime.Now.ToString("HHmmss") + Guid.NewGuid().ToString("N").Substring(0, 6), Ad = ad };
+            bool bekler = sira != null && sira.CurrentCount == 0;
+            if (bekler) k.Durum = "sırada";
+            lock (isler)
+            {
+                isler.Add(k);
+                // En çok 20 iş tutulur; önce bitmiş olanlar atılır
+                while (isler.Count > 20) { var eski = isler.FirstOrDefault(x => x.Durum == "bitti" || x.Durum == "hata") ?? isler[0]; isler.Remove(eski); }
+            }
+            sonIslem = DateTime.Now.ToString("HH:mm") + " " + ad + ": " + (bekler ? "sırada" : "sürüyor");
             new Thread(() =>
             {
                 string sonuc;
-                try { sonuc = is_(); } catch (Exception e) { sonuc = "HATA: " + e.Message; }
+                bool sirada = false;
+                try
+                {
+                    if (sira != null) { sira.Wait(); sirada = true; }
+                    lock (isler) { k.Durum = "sürüyor"; k.Zaman = DateTime.Now; }
+                    sonIslem = DateTime.Now.ToString("HH:mm") + " " + ad + ": sürüyor";
+                    sonuc = is_();
+                }
+                catch (Exception e) { sonuc = "HATA: " + e.Message; }
+                finally { if (sirada) sira.Release(); }
+                lock (isler) { k.Durum = (sonuc ?? "").StartsWith("HATA") ? "hata" : "bitti"; k.Sonuc = sonuc ?? ""; k.Zaman = DateTime.Now; }
                 sonIslem = DateTime.Now.ToString("HH:mm") + " " + ad + ": " + sonuc;
                 Gunluk.Yaz(sonIslem);
             }) { IsBackground = true }.Start();
+            return k.Id;
         }
+
+        string IsListesi()
+        {
+            Func<string, string> t = x => (x ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ");
+            lock (isler) return string.Join("\n", isler.Select(k => k.Id + "\t" + t(k.Ad) + "\t" + k.Durum + "\t" + t(Kisalt(k.Sonuc, 300)) + "\t" + k.Zaman.ToString("s")));
+        }
+
+        static Mesaj Basladi(string metin, string id) { var r = Mesaj.Basari(metin); r["is"] = id; return r; }
 
         static int Calistir(string exe, string arg, bool bekle) { string _; return Calistir(exe, arg, bekle, out _); }
 
@@ -1204,6 +1600,21 @@ namespace Sem.Ajan
                 return p.ExitCode;
             }
         }
+
+        static string SureMetni(int sn) => sn < 60 ? sn + " sn" : sn % 60 == 0 ? (sn / 60) + " dk" : (sn / 60) + " dk " + (sn % 60) + " sn";
+
+        /// <summary>Konsolda oturum açmış bir kullanıcı var mı (ekran tarafı bağlı olmasa da).</summary>
+        static bool OturumVar()
+        {
+            try
+            {
+                uint o = WTSGetActiveConsoleSessionId();
+                if (o == 0xFFFFFFFF) return false;
+                return Process.GetProcessesByName("explorer").Any(p => { try { return p.SessionId == o; } finally { p.Dispose(); } });
+            }
+            catch { return true; }
+        }
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint WTSGetActiveConsoleSessionId();
 
         static string Kisalt(string s, int n) => s == null ? "" : (s.Length <= n ? s : s.Substring(0, n) + "…");
     }
@@ -1224,13 +1635,30 @@ namespace Sem.Ajan
             {
                 lock (k)
                 {
-                    Directory.CreateDirectory(AjanAyar.Klasor);
-                    var f = Path.Combine(AjanAyar.Klasor, "gunluk.txt");
-                    if (File.Exists(f) && new FileInfo(f).Length > 1024 * 1024) File.Delete(f);
-                    File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + s + Environment.NewLine);
+                    var satir = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + s + Environment.NewLine;
+                    try { Ekle(AjanAyar.Klasor, satir); }
+                    catch (UnauthorizedAccessException)
+                    {
+                        // Kullanıcı oturumundaki süreçler (ekran, panel) ProgramData\Sem'e yazamaz: kendi klasörlerine yazar
+                        Ekle(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sem"), satir);
+                    }
                 }
             }
             catch { }
+        }
+
+        /// <summary>1 MB'ı geçen günlük gunluk.1.txt olarak saklanır (bir önceki silinir), yenisi baştan başlar.</summary>
+        static void Ekle(string klasor, string satir)
+        {
+            Directory.CreateDirectory(klasor);
+            var f = Path.Combine(klasor, "gunluk.txt");
+            var fi = new FileInfo(f);
+            if (fi.Exists && fi.Length > 1024 * 1024)
+            {
+                var eski = Path.Combine(klasor, "gunluk.1.txt");
+                try { File.Delete(eski); File.Move(f, eski); } catch { }
+            }
+            File.AppendAllText(f, satir);
         }
     }
 }

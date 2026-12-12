@@ -1,6 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 
 namespace Sem.Ajan
@@ -10,7 +14,9 @@ namespace Sem.Ajan
     {
         public static readonly string Klasor = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Sem");
         public static string Dosya => Path.Combine(Klasor, "ajan.ini");
-        public static string DuvarKagidi => Path.Combine(Klasor, "duvar.png");
+        /// <summary>Kullanıcıların okuyabildiği tek alt klasör (duvar kâğıdı, kilit ekranı resmi). Gizli bir şey konmaz.</summary>
+        public static string OrtakKlasor => Path.Combine(Klasor, "ortak");
+        public static string DuvarKagidi => Path.Combine(OrtakKlasor, "duvar.png");
         public static string OkunanDosya => Path.Combine(Klasor, "okunan.txt");
         public static readonly string KurulumKlasoru = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Sem");
         public static string KurulumExe => Path.Combine(KurulumKlasoru, "Sem.exe");
@@ -60,6 +66,12 @@ namespace Sem.Ajan
         public bool YaziciKilit;            // yalnız Canon (+ PDF; yöneticide USB yazıcılar da) kalsın
         public string YaziciIp = "192.168.1.50";
         public bool YaziciIlke;             // yazıcı ekleme engelleri uygulandı mı (kaldırırken geri almak için)
+
+        // Kapanma durumu: hizmet yeniden başlasa da (güncelleme) kaybolmasın
+        public string ElleHedef = "";       // yönetici kapatması/yeniden başlatması: "o" biçiminde zaman; boşsa yok
+        public bool ElleYeniden;
+        public string ErteleTarih = "";     // erteleme bilgisinin günü (yyyy-MM-dd)
+        public int ErteleSayisi, ToplamErteleDk;
         public string Isim => GorunenAd != "" ? GorunenAd : Environment.MachineName;
 
         public static AjanAyar Oku()
@@ -111,6 +123,11 @@ namespace Sem.Ajan
             if (d.TryGetValue("yazici_kilit", out v)) a.YaziciKilit = v == "1";
             if (d.TryGetValue("yazici_ip", out v) && v != "") a.YaziciIp = v;
             if (d.TryGetValue("yazici_ilke", out v)) a.YaziciIlke = v == "1";
+            if (d.TryGetValue("elle_hedef", out v)) a.ElleHedef = v;
+            if (d.TryGetValue("elle_yeniden", out v)) a.ElleYeniden = v == "1";
+            if (d.TryGetValue("ertele_tarih", out v)) a.ErteleTarih = v;
+            if (d.TryGetValue("ertele_sayisi", out v)) int.TryParse(v, out a.ErteleSayisi);
+            if (d.TryGetValue("ertele_toplam", out v)) int.TryParse(v, out a.ToplamErteleDk);
             return a;
         }
 
@@ -156,9 +173,117 @@ namespace Sem.Ajan
             sb.AppendLine("parmakizi=" + Parmakizi);
             sb.AppendLine("yazici_izinli=" + YaziciIzinli);
             sb.AppendLine("localsend_kaldirildi=" + (LocalSendKaldirildi ? "1" : "0"));
+            sb.AppendLine("elle_hedef=" + ElleHedef);
+            sb.AppendLine("elle_yeniden=" + (ElleYeniden ? "1" : "0"));
+            sb.AppendLine("ertele_tarih=" + ErteleTarih);
+            sb.AppendLine("ertele_sayisi=" + ErteleSayisi);
+            sb.AppendLine("ertele_toplam=" + ToplamErteleDk);
             var tmp = Dosya + ".tmp";
             File.WriteAllText(tmp, sb.ToString(), Encoding.UTF8);
             if (File.Exists(Dosya)) File.Replace(tmp, Dosya, null); else File.Move(tmp, Dosya);
+        }
+
+        /// <summary>
+        /// ProgramData\Sem'e yalnız SYSTEM ve Yöneticiler erişir (ajan.ini'deki anahtar, hizmetin çalıştırdığı betikler).
+        /// Kullanıcılar yalnız "ortak" alt klasörünü okuyabilir. Dosya sahipliği yazma izni vermesin diye OWNER RIGHTS kısıtlanır.
+        /// Değişiklik yapıldıysa true döner.
+        /// </summary>
+        public static bool KlasoruKoru()
+        {
+            Directory.CreateDirectory(Klasor);
+            Directory.CreateDirectory(OrtakKlasor);
+            bool degisti = false;
+            var di = new DirectoryInfo(Klasor);
+            var mevcut = di.GetAccessControl();
+            var sistem = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            var yoneticiler = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+            var sahip = new SecurityIdentifier("S-1-3-4"); // OWNER RIGHTS
+            var kurallar = mevcut.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
+            bool dogru = mevcut.AreAccessRulesProtected
+                && kurallar.All(r => r.IdentityReference.Equals(sistem) || r.IdentityReference.Equals(yoneticiler) || r.IdentityReference.Equals(sahip))
+                && kurallar.Any(r => r.IdentityReference.Equals(sahip));
+            if (!dogru)
+            {
+                var acl = new DirectorySecurity();
+                acl.SetAccessRuleProtection(true, false);
+                const InheritanceFlags miras = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+                acl.AddAccessRule(new FileSystemAccessRule(sistem, FileSystemRights.FullControl, miras, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(new FileSystemAccessRule(yoneticiler, FileSystemRights.FullControl, miras, PropagationFlags.None, AccessControlType.Allow));
+                acl.AddAccessRule(new FileSystemAccessRule(sahip, FileSystemRights.ReadPermissions, miras, PropagationFlags.None, AccessControlType.Allow));
+                di.SetAccessControl(acl);
+                degisti = true;
+            }
+            // ortak: kullanıcılar okur, yazamaz
+            var od = new DirectoryInfo(OrtakKlasor);
+            var oacl = od.GetAccessControl();
+            var kullanicilar = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            bool okur = oacl.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+                .Any(r => r.IdentityReference.Equals(kullanicilar) && r.AccessControlType == AccessControlType.Allow);
+            if (!okur)
+            {
+                oacl.AddAccessRule(new FileSystemAccessRule(kullanicilar, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+                od.SetAccessControl(oacl);
+                degisti = true;
+            }
+            // Eski yerdeki duvar kâğıdı ortak klasöre taşınır
+            var eskiDuvar = Path.Combine(Klasor, "duvar.png");
+            if (File.Exists(eskiDuvar))
+            {
+                try { if (!File.Exists(DuvarKagidi)) File.Copy(eskiDuvar, DuvarKagidi); File.Delete(eskiDuvar); } catch { }
+            }
+            return degisti;
+        }
+
+        // ---------------------------------------------------------------- Yönetim paneli anahtarı
+        // Panel kullanıcı oturumunda çalışır ve ajan.ini'yi okuyamaz. Şifre bir kez doğru girilince anahtar
+        // bu kullanıcının hesabına bağlı olarak (DPAPI) %LocalAppData%\Sem içinde saklanır.
+        static string PanelAnahtarDosya => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sem", "panel.anahtar");
+        static readonly byte[] PanelEk = Encoding.UTF8.GetBytes("Sem-Panel-Anahtar-v1");
+
+        /// <summary>Panelin kullanacağı anahtar: ajan.ini okunabiliyorsa oradan, yoksa kullanıcının sakladığı kopyadan; yoksa null.</summary>
+        public static byte[] PanelAnahtari()
+        {
+            try { var a = Oku(); if (a.Anahtar != null) return a.Anahtar; } catch { }
+            try { if (File.Exists(PanelAnahtarDosya)) return Dpapi(File.ReadAllBytes(PanelAnahtarDosya), false); } catch { }
+            return null;
+        }
+
+        public static void PanelAnahtariSakla(byte[] anahtar)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(PanelAnahtarDosya));
+                File.WriteAllBytes(PanelAnahtarDosya, Dpapi(anahtar, true));
+            }
+            catch { }
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct VeriBlogu { public int Boy; public IntPtr Veri; }
+        [System.Runtime.InteropServices.DllImport("crypt32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern bool CryptProtectData(ref VeriBlogu giris, string ad, ref VeriBlogu ek, IntPtr r, IntPtr p, int bayrak, ref VeriBlogu cikis);
+        [System.Runtime.InteropServices.DllImport("crypt32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern bool CryptUnprotectData(ref VeriBlogu giris, IntPtr ad, ref VeriBlogu ek, IntPtr r, IntPtr p, int bayrak, ref VeriBlogu cikis);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+
+        /// <summary>Windows veri koruması (DPAPI, geçerli kullanıcı): yalnız bu kullanıcı hesabı açabilir.</summary>
+        static byte[] Dpapi(byte[] veri, bool kilitle)
+        {
+            var h1 = System.Runtime.InteropServices.GCHandle.Alloc(veri, System.Runtime.InteropServices.GCHandleType.Pinned);
+            var h2 = System.Runtime.InteropServices.GCHandle.Alloc(PanelEk, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try
+            {
+                var g = new VeriBlogu { Boy = veri.Length, Veri = h1.AddrOfPinnedObject() };
+                var e = new VeriBlogu { Boy = PanelEk.Length, Veri = h2.AddrOfPinnedObject() };
+                var c = new VeriBlogu();
+                const int UI_YOK = 1;
+                bool ok = kilitle ? CryptProtectData(ref g, "Sem", ref e, IntPtr.Zero, IntPtr.Zero, UI_YOK, ref c)
+                                  : CryptUnprotectData(ref g, IntPtr.Zero, ref e, IntPtr.Zero, IntPtr.Zero, UI_YOK, ref c);
+                if (!ok) throw new CryptographicException("Veri koruması başarısız");
+                try { var b = new byte[c.Boy]; System.Runtime.InteropServices.Marshal.Copy(c.Veri, b, 0, c.Boy); return b; }
+                finally { LocalFree(c.Veri); }
+            }
+            finally { h1.Free(); h2.Free(); }
         }
 
         static string Tek(string s) => (s ?? "").Replace("\r", " ").Replace("\n", " ").Trim();

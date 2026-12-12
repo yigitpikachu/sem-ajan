@@ -1084,7 +1084,7 @@ namespace Sem.Yonetici
                 Image img = null; string hata = null;
                 try
                 {
-                    var m = new Mesaj("EKRAN_RESMI"); m["genislik"] = "1280";
+                    var m = new Mesaj("EKRAN_RESMI"); m["genislik"] = "1280"; m["goster"] = "1"; // açıkça büyütüldü: kullanıcıya köşede işaret çıkar
                     var c = Baglanti.Gonder(pc.Ip, m, 10000);
                     if (c.Tamam) using (var ms = new MemoryStream(c.Veri)) img = new Bitmap(Image.FromStream(ms)); else hata = c["aciklama"];
                 }

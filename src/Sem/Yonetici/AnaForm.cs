@@ -282,9 +282,10 @@ namespace Sem.Yonetici
 
         void TepsideBasla()
         {
-            var ayar = AjanAyar.Oku();
-            if (ayar.Anahtar == null) { Cik(); return; }
-            Baglanti.Anahtar = ayar.Anahtar; // durum için; işlem yapmadan önce şifre sorulur
+            // ajan.ini kullanıcıya kapalı: anahtar ilk girişte bu kullanıcı için saklanır; yoksa bir kez şifre sorulur
+            var anahtar = AjanAyar.PanelAnahtari();
+            if (anahtar == null) { if (!Giris()) { Cik(); return; } anahtar = Baglanti.Anahtar; }
+            Baglanti.Anahtar = anahtar; // durum için; işlem yapmadan önce şifre sorulur
             Basla();
             // Güncelleme sonrası yeniden açılış: pencere açıktıysa şifre sormadan geri gelsin
             if (acJetonu != "" && JetonGecerli(acJetonu))
@@ -992,16 +993,24 @@ namespace Sem.Yonetici
         // ------------------------------------------------------------------ Giriş
         bool Giris()
         {
-            var ayar = AjanAyar.Oku();
-            if (ayar.Anahtar == null)
+            var bilinen = AjanAyar.PanelAnahtari();
+            if (bilinen == null && !File.Exists(AjanAyar.KurulumExe))
             {
                 MK.Bilgi(null, "Sem Ajan kurulu değil", "Bu bilgisayarda Sem Ajan kurulu değil. Önce Sem.exe'yi çalıştırıp kurulum yapın.", true);
                 return false;
             }
-            using (var f = new GirisFormu(s => Sifreleme.Esit(Sifreleme.AnahtarUret(s), ayar.Anahtar)))
+            // Saklı anahtar yoksa şifre bu bilgisayardaki hizmete sorularak doğrulanır
+            Func<string, bool> dogrula = s =>
+            {
+                var k = Sifreleme.AnahtarUret(s);
+                if (bilinen != null) return Sifreleme.Esit(k, bilinen);
+                try { return Ag.Gonder("127.0.0.1", k, new Mesaj("DURUM"), 5000).Tamam; } catch { return false; }
+            };
+            using (var f = new GirisFormu(dogrula))
             {
                 if (f.ShowDialog() != DialogResult.OK) return false;
                 Baglanti.Anahtar = Sifreleme.AnahtarUret(f.Sifre);
+                AjanAyar.PanelAnahtariSakla(Baglanti.Anahtar);
                 oturumAcik = true;
                 return true;
             }
@@ -1844,6 +1853,7 @@ namespace Sem.Yonetici
                     });
                     Depo.EskiAnahtarEkle(eskiAnahtar);
                     Baglanti.Anahtar = yeni;
+                    if (buPc) AjanAyar.PanelAnahtariSakla(yeni);
                     Tost(buPc ? "Yeni şifre geçerli. Kapalı bilgisayarlar açılınca otomatik güncellenir."
                               : "Dikkat: bu bilgisayarın şifresi değiştirilemedi. Ayrıntı Etkinlik sayfasında.");
                 });

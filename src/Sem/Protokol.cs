@@ -26,6 +26,10 @@ namespace Sem.Ortak
             return a.Major + "." + a.Minor + "." + a.Build;
         }
         public const int MaxCerceve = 400 * 1024 * 1024; // 400 MB
+        /// <summary>Şifre doğrulanmadan kabul edilen en büyük çerçeve. Büyük veri önce küçük, imzalı bir "_BUYUK" isteğiyle duyurulur.</summary>
+        public const int OnCerceve = 64 * 1024;
+        /// <summary>Ajanın aynı anda karşıladığı en fazla bağlantı.</summary>
+        public const int EnFazlaBaglanti = 32;
         public const string PipeAdi = "SemAjanEkran";
         public const string PaylasPipe = "SemAjanPaylas";
     }
@@ -157,11 +161,13 @@ namespace Sem.Ortak
             s.Flush();
         }
 
-        public static byte[] CerceveOku(Stream s)
+        public static byte[] CerceveOku(Stream s) => CerceveOku(s, Sabitler.MaxCerceve);
+
+        public static byte[] CerceveOku(Stream s, int sinir)
         {
             var l = TamOku(s, 4);
             int len = BitConverter.ToInt32(l, 0);
-            if (len < 0 || len > Sabitler.MaxCerceve) throw new InvalidDataException("Çok büyük veri");
+            if (len < 0 || len > sinir) throw new InvalidDataException("Çok büyük veri");
             return TamOku(s, len);
         }
 
@@ -177,18 +183,66 @@ namespace Sem.Ortak
             return b;
         }
 
-        /// <summary>Yönetici tarafı: bir ajana komut gönderip cevabı alır.</summary>
+        /// <summary>
+        /// Yönetici tarafı: bir ajana komut gönderip cevabı alır. Büyük istekte (dosya vb.) önce küçük, imzalı bir "_BUYUK"
+        /// duyurusu gider; ajan şifreyi doğruladıktan sonra büyük çerçeveyi kabul eder. Eski sürüm ajan bunu tanımazsa
+        /// istek eski yolla (tek çerçeve) yeniden gönderilir.
+        /// </summary>
         public static Mesaj Gonder(string ip, byte[] anahtar, Mesaj m, int zamanAsimiMs = 4000)
         {
-            using (var c = new TcpClient())
+            var paket = m.Paketle();
+            if (paket.Length + 128 <= Sabitler.OnCerceve) return TekGonder(ip, anahtar, paket, zamanAsimiMs);
+            bool eskiAjan;
+            var c = BuyukGonder(ip, anahtar, paket, zamanAsimiMs, out eskiAjan);
+            return eskiAjan ? TekGonder(ip, anahtar, paket, zamanAsimiMs) : c;
+        }
+
+        static TcpClient Baglan(string ip, int zamanAsimiMs)
+        {
+            var c = new TcpClient();
+            try
             {
                 var ar = c.BeginConnect(ip, Sabitler.TcpPort, null, null);
                 if (!ar.AsyncWaitHandle.WaitOne(Math.Min(zamanAsimiMs, 2500))) throw new TimeoutException("Bilgisayara ulaşılamadı");
                 c.EndConnect(ar);
                 c.ReceiveTimeout = zamanAsimiMs; c.SendTimeout = Math.Max(zamanAsimiMs, 60000);
+                return c;
+            }
+            catch { c.Close(); throw; }
+        }
+
+        static Mesaj TekGonder(string ip, byte[] anahtar, byte[] paket, int zamanAsimiMs)
+        {
+            using (var c = Baglan(ip, zamanAsimiMs))
+            {
                 var s = c.GetStream();
                 var nonce = TamOku(s, 16);
-                CerceveYaz(s, Sifreleme.Kilitle(anahtar, nonce, "Y", m.Paketle()));
+                CerceveYaz(s, Sifreleme.Kilitle(anahtar, nonce, "Y", paket));
+                return Mesaj.Coz(Sifreleme.Ac(anahtar, nonce, "A", CerceveOku(s)));
+            }
+        }
+
+        static Mesaj BuyukGonder(string ip, byte[] anahtar, byte[] paket, int zamanAsimiMs, out bool eskiAjan)
+        {
+            eskiAjan = false;
+            using (var c = Baglan(ip, zamanAsimiMs))
+            {
+                var s = c.GetStream();
+                var nonce = TamOku(s, 16);
+                var govde = Sifreleme.Kilitle(anahtar, nonce, "YB", paket);
+                var duyuru = new Mesaj("_BUYUK"); duyuru["boyut"] = govde.Length.ToString();
+                CerceveYaz(s, Sifreleme.Kilitle(anahtar, nonce, "Y", duyuru.Paketle()));
+                var ilk = CerceveOku(s);
+                try { Sifreleme.Ac(anahtar, nonce, "AB", ilk); }
+                catch (CryptographicException)
+                {
+                    // Eski ajan "_BUYUK"u tanımaz ve normal cevap verir; şifre yanlışsa bu da açılmaz.
+                    var eski = Mesaj.Coz(Sifreleme.Ac(anahtar, nonce, "A", ilk));
+                    if (eski.Tamam) return eski;
+                    eskiAjan = true;
+                    return null;
+                }
+                CerceveYaz(s, govde);
                 return Mesaj.Coz(Sifreleme.Ac(anahtar, nonce, "A", CerceveOku(s)));
             }
         }

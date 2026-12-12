@@ -29,6 +29,8 @@ namespace Sem.Ajan
             int metinY;
             using (var g = CreateGraphics()) metinY = (int)Math.Ceiling(g.MeasureString(metin, metinFont, metinG).Height);
             int maksMetin = (int)(ekran.Height * 0.55);
+            // Uzun metin kesilmez: kart en fazla ekranın %55'i kadar metin alanı kaplar, kalanı kaydırılarak okunur
+            bool kaydir = metinY > maksMetin;
             metinY = Math.Min(metinY, maksMetin);
             int ky = Tema.S(40 + 72 + 24) + metinY + Tema.S(40 + 52 + 36);
             var kart = new Rectangle((ekran.Width - kg) / 2, (ekran.Height - ky) / 2, kg, ky);
@@ -80,11 +82,22 @@ namespace Sem.Ajan
                 y += Tema.S(72 + 24);
                 using (var pen = new Pen(Renk.Cizgi)) g.DrawLine(pen, x, y, kart.Right - Tema.S(40), y);
                 y += Tema.S(24);
-                Tema.YaziCiz(g, metin, metinFont, Renk.Yazi, new RectangleF(x, y, metinG, metinY), StringAlignment.Near, StringAlignment.Near, false);
+                if (!kaydir) Tema.YaziCiz(g, metin, metinFont, Renk.Yazi, new RectangleF(x, y, metinG, metinY), StringAlignment.Near, StringAlignment.Near, false);
                 Tema.YaziCiz(g, "Sem Özel Eğitim ve Rehabilitasyon Merkezi", Tema.Yazi(9f), Renk.Yazi3,
                     new RectangleF(x, kart.Bottom - Tema.S(36 + 52), kg / 2f, Tema.S(52)));
             }
             BackgroundImage = zemin; BackgroundImageLayout = ImageLayout.None;
+            if (kaydir)
+            {
+                var kutu = new TextBox
+                {
+                    Text = (metin ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n"), ReadOnly = true, Multiline = true, BorderStyle = BorderStyle.None,
+                    ScrollBars = ScrollBars.Vertical, BackColor = Renk.Yuzey, ForeColor = Renk.Yazi, Font = metinFont, TabStop = false,
+                };
+                kutu.SetBounds(kart.X + Tema.S(40), kart.Y + Tema.S(40 + 72 + 24 + 24), metinG, metinY);
+                Controls.Add(kutu);
+                Shown += (s, e) => kutu.Select(0, 0);
+            }
 
             var tamam = new Buton("Tamam", Ik.Tik, ButonTuru.Birincil) { Font = Tema.YaziKalin(12f), Size = Tema.S(170, 52), Yaricap = 14 };
             tamam.Location = new Point(kart.Right - Tema.S(40) - tamam.Width, kart.Bottom - Tema.S(36) - tamam.Height);
@@ -111,7 +124,7 @@ namespace Sem.Ajan
         readonly Giris sifre;
         readonly Label hata;
 
-        public UyariForm(Ekran ekran, int kalanSn, int erteleHak, int erteleDk, string neden) : base(null, 440, 470, false)
+        public UyariForm(Ekran ekran, int kalanSn, int erteleHak, int erteleDk, string neden, bool elle = false) : base(null, 440, 470, false)
         {
             this.ekran = ekran;
             hedef = DateTime.Now.AddSeconds(kalanSn); toplamSn = Math.Max(1, kalanSn);
@@ -139,7 +152,8 @@ namespace Sem.Ajan
             }
             y += Tema.S(78);
 
-            var yonetici = new Buton("Yönetici: bugün kapatma", Ik.Anahtar, ButonTuru.Sade) { Font = Tema.Yazi(9.5f) };
+            // Yöneticinin elle verdiği kapatma/yeniden başlatmada gösterilmez (yalnız otomatik kapanma için)
+            var yonetici = new Buton("Bugün kapanmasın (yönetici)", Ik.Anahtar, ButonTuru.Sade) { Font = Tema.Yazi(9.5f), Visible = !elle };
             yonetici.BoyutAyarla(); yonetici.Location = new Point((g - yonetici.Width) / 2, y);
             Icerik.Controls.Add(yonetici);
 
@@ -175,9 +189,11 @@ namespace Sem.Ajan
             if (!TopMost) TopMost = true;
         }
 
-        public void IptalSonucu(bool dogru)
+        /// <summary>sonuc: "1" doğru, "0" yanlış, "2" çok fazla yanlış deneme (dk: kalan kilit süresi)</summary>
+        public void IptalSonucu(string sonuc, string dk = "")
         {
-            if (dogru) { Close(); new BildirimForm("Kapanma iptal edildi", "Bu bilgisayar bugün otomatik kapanmayacak.", Ik.TikDaire, Renk.Yesil).Show(); }
+            if (sonuc == "1") { Close(); new BildirimForm("Kapanma iptal edildi", "Bu bilgisayar bugün otomatik kapanmayacak.", Ik.TikDaire, Renk.Yesil).Show(); }
+            else if (sonuc == "2") { hata.Text = "Çok fazla yanlış deneme. " + (dk != "" ? dk : "5") + " dakika bekleyin."; sifre.Text = ""; }
             else { hata.Text = "Şifre yanlış, tekrar deneyin."; sifre.Text = ""; sifre.Focus(); }
         }
 
@@ -234,6 +250,8 @@ namespace Sem.Ajan
         readonly Anahtar ekle;
         readonly Buton gonder;
         readonly Label durum;
+        readonly string kimlik = Guid.NewGuid().ToString("N"); // tekrar denemede aynı bildirim ikinci kez kaydedilmesin
+        Timer bekle;
 
         public SorunForm(Ekran ekran, string resim) : base("Sorun bildir", 460, 380)
         {
@@ -271,17 +289,34 @@ namespace Sem.Ajan
             var metin = not.Text.Trim();
             if (metin == "" && !ekle.Acik) { durum.Text = "Lütfen kısaca ne olduğunu yazın."; durum.ForeColor = Renk.HataKoyu; return; }
             gonder.Enabled = false; durum.Text = "Gönderiliyor…"; durum.ForeColor = Renk.Yazi2;
-            ekran.Gonder("SORUN", metin, ekle.Acik ? resim : "", Environment.UserName);
-            var t = new Timer { Interval = 8000 };
-            t.Tick += (s, e) => { t.Dispose(); if (!IsDisposed && !gonder.Enabled) Sonuc(false); };
-            t.Start();
+            if (!ekran.Gonder("SORUN", metin, ekle.Acik ? resim : "", Environment.UserName, kimlik))
+            {
+                gonder.Enabled = true; durum.Text = "Sem Ajan hizmetine ulaşılamadı. Biraz sonra tekrar deneyin."; durum.ForeColor = Renk.HataKoyu;
+                return;
+            }
+            // Kayıt anında yapılır; cevap gecikirse vazgeçilmez, yalnız bilgi verilir
+            int gecen = 0;
+            bekle?.Dispose();
+            bekle = new Timer { Interval = 1000 };
+            bekle.Tick += (s, e) =>
+            {
+                gecen++;
+                if (IsDisposed || gonder.Enabled) { bekle.Dispose(); return; }
+                if (gecen == 8) durum.Text = "Gönderiliyor… (biraz uzun sürdü, bekleyin)";
+                if (gecen >= 45) { bekle.Dispose(); gonder.Enabled = true; durum.Text = "Cevap gelmedi. Tekrar deneyin (iki kez kaydedilmez)."; durum.ForeColor = Renk.HataKoyu; }
+            };
+            bekle.Start();
+            FormClosed += (s, e) => bekle?.Dispose();
         }
 
-        public void Sonuc(bool ok)
+        /// <summary>Hizmetten sonuç: yalnız kayıt diske yazıldıysa ok=true gelir.</summary>
+        public void Sonuc(bool ok, string id = "")
         {
             if (IsDisposed) return;
+            if (id != "" && id != kimlik) return; // başka bir pencerenin cevabı
+            bekle?.Dispose();
             if (ok) { Close(); new BildirimForm("Sorun bildirildi", "Yönetime iletildi. En kısa sürede bakılacak.", Ik.TikDaire, Renk.YesilKoyu).Show(); return; }
-            gonder.Enabled = true; durum.Text = "Gönderilemedi. Biraz sonra tekrar deneyin."; durum.ForeColor = Renk.HataKoyu;
+            gonder.Enabled = true; durum.Text = "Kaydedilemedi. Biraz sonra tekrar deneyin."; durum.ForeColor = Renk.HataKoyu;
         }
     }
 }

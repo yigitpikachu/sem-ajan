@@ -51,6 +51,17 @@ namespace Sem.Ajan
             return yol;
         }
 
+        /// <summary>Klasörde yeni bir dosya açar; aynı adla eş zamanlı gelen başka dosyanın üstüne yazmaz (CreateNew + yeni ad).</summary>
+        public static FileStream YeniDosya(string klasor, string ad, out string yol)
+        {
+            for (int deneme = 0; ; deneme++)
+            {
+                yol = Benzersiz(klasor, ad);
+                try { return new FileStream(yol, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16); }
+                catch (IOException) when (deneme < 50 && File.Exists(yol)) { }
+            }
+        }
+
         /// <summary>Klasörü oluşturur; ortak hesap yönetici izni istemeden dosyaları silip düzenleyebilsin diye herkese değiştirme izni verir.</summary>
         public static void HerkeseAc(string klasor)
         {
@@ -101,6 +112,17 @@ namespace Sem.Ajan
         volatile bool calisiyor;
 
         public Paylasim(AjanServis s) { servis = s; }
+
+        // Süren dosya aktarımları: güncelleme bunları yarıda bırakmasın diye bekler
+        static int aktarim;
+        static DateTime sonGelen = DateTime.MinValue;
+        public static bool AktarimVar => Volatile.Read(ref aktarim) > 0 || (DateTime.Now - sonGelen).TotalMinutes < 2;
+        static void AktarimBasla() { Interlocked.Increment(ref aktarim); }
+        static void AktarimBitti() { Interlocked.Decrement(ref aktarim); sonGelen = DateTime.Now; }
+
+        // Ortak klasör: yönetici bilgisayarında aynı anda tek dosya verilir (bellek), en çok 200 MB
+        const long OrtakSinir = 200L * 1024 * 1024;
+        static readonly SemaphoreSlim ortakSira = new SemaphoreSlim(1, 1);
 
         public void Baslat()
         {
@@ -167,7 +189,9 @@ namespace Sem.Ajan
             public DateTime Bitis = DateTime.Now.AddHours(2);
             public Dictionary<string, (string ad, long boyut, string jeton)> Dosyalar = new Dictionary<string, (string, long, string)>();
             public List<string> Gelenler = new List<string>();
-            public int Kalan;
+            public int Kalan, Hatali;
+            public DateTime SonEtkinlik = DateTime.Now;
+            public bool Bitti;
         }
         readonly Dictionary<string, Oturum> oturumlar = new Dictionary<string, Oturum>();
 
@@ -187,14 +211,31 @@ namespace Sem.Ajan
         void DosyaBitti(Oturum o, string yol)
         {
             bool son;
-            lock (o) { o.Gelenler.Add(yol); o.Kalan--; son = o.Kalan <= 0; }
-            if (!son) return;
+            lock (o) { if (yol != null) o.Gelenler.Add(yol); else o.Hatali++; o.Kalan--; o.SonEtkinlik = DateTime.Now; son = o.Kalan <= 0; }
+            if (son) OturumuBitir(o);
+        }
+
+        /// <summary>Oturumu kapatır ve gelen dosyaları kullanıcıya bildirir (bir dosya gelmese de gelenler için kart çıkar).</summary>
+        void OturumuBitir(Oturum o)
+        {
+            List<string> gelen;
+            lock (o) { if (o.Bitti) return; o.Bitti = true; gelen = o.Gelenler.ToList(); }
             lock (oturumlar) oturumlar.Remove(o.Id);
+            if (gelen.Count == 0) { if (o.Hatali > 0 || o.Kalan > 0) Gunluk.Yaz("Dosya gelmedi: " + o.Kimden + " (aktarım yarım kaldı)"); return; }
             if (o.Yazdir)
-                foreach (var f in o.Gelenler) servis.EkranaGonder("YAZDIR", f, o.Kimden);
+                foreach (var f in gelen) servis.EkranaGonder("YAZDIR", f, o.Kimden);
             else
-                servis.EkranaGonder("GELDI", o.Kimden, o.Gelenler.Count.ToString(), o.Klasor, o.Gelenler.Count == 1 ? Path.GetFileName(o.Gelenler[0]) : "");
-            Gunluk.Yaz((o.Yazdir ? "Yazdırma: " : "Dosya geldi: ") + o.Kimden + ", " + o.Gelenler.Count + " dosya");
+                servis.EkranaGonder("GELDI", o.Kimden, gelen.Count.ToString(), o.Klasor, gelen.Count == 1 ? Path.GetFileName(gelen[0]) : "");
+            int eksik = Math.Max(0, o.Kalan) + o.Hatali;
+            Gunluk.Yaz((o.Yazdir ? "Yazdırma: " : "Dosya geldi: ") + o.Kimden + ", " + gelen.Count + " dosya" + (eksik > 0 ? " (" + eksik + " dosya gelmedi)" : ""));
+        }
+
+        /// <summary>3 dakikadır yeni dosya gelmeyen yarım oturumlar kapatılır; gelenler için kart yine çıkar.</summary>
+        public void OturumlariDenetle()
+        {
+            List<Oturum> l;
+            lock (oturumlar) l = oturumlar.Values.Where(o => (DateTime.Now - o.SonEtkinlik).TotalMinutes >= 3).ToList();
+            foreach (var o in l) { bool var_; lock (o) var_ = o.Gelenler.Count > 0 || o.Hatali > 0; if (var_ || (DateTime.Now - o.SonEtkinlik).TotalHours >= 2) OturumuBitir(o); }
         }
 
         // ================================================================== Sem bilgisayarları arası (şifreli TCP)
@@ -226,10 +267,29 @@ namespace Sem.Ajan
                 {
                     var o = OturumBul(m["oturum"]);
                     if (o == null) return Mesaj.Hata("Oturum bulunamadı");
-                    var yol = Klasorler.Benzersiz(o.Klasor, m["ad"]);
-                    File.WriteAllBytes(yol, m.Veri);
-                    DateTime t; if (DateTime.TryParse(m["degisme"], null, System.Globalization.DateTimeStyles.RoundtripKind, out t)) try { File.SetLastWriteTime(yol, t); } catch { }
+                    lock (o) { if (o.Kalan <= 0 || o.Bitti) return Mesaj.Hata("Oturumdaki dosyalar zaten geldi"); o.SonEtkinlik = DateTime.Now; }
+                    string yol = null;
+                    AktarimBasla();
+                    try
+                    {
+                        using (var fs = Klasorler.YeniDosya(o.Klasor, m["ad"], out yol)) fs.Write(m.Veri, 0, m.Veri.Length);
+                        DateTime t; if (DateTime.TryParse(m["degisme"], null, System.Globalization.DateTimeStyles.RoundtripKind, out t)) try { File.SetLastWriteTime(yol, t); } catch { }
+                    }
+                    catch (Exception e)
+                    {
+                        if (yol != null) try { File.Delete(yol); } catch { }
+                        DosyaBitti(o, null);
+                        return Mesaj.Hata("Dosya kaydedilemedi: " + e.Message);
+                    }
+                    finally { AktarimBitti(); }
                     DosyaBitti(o, yol);
+                    return Mesaj.Basari();
+                }
+                case "PAYLAS_BITTI":
+                {
+                    // Gönderen yarıda kaldı (bir dosya okunamadı vb.): gelenler için kart yine çıksın
+                    var o = OturumBul(m["oturum"]);
+                    if (o != null) OturumuBitir(o);
                     return Mesaj.Basari();
                 }
                 case "ORTAK_LISTE":
@@ -240,6 +300,7 @@ namespace Sem.Ajan
                     foreach (var f in new DirectoryInfo(kok).GetFiles("*", SearchOption.AllDirectories))
                     {
                         if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || f.Name.StartsWith("~$")) continue;
+                        if (f.Length > OrtakSinir) { BuyukOrtakUyar(f.Name); continue; }
                         sb.Append(f.FullName.Substring(kok.Length).TrimStart('\\', '/')).Append('|').Append(f.Length).Append('|').Append(f.LastWriteTimeUtc.Ticks).Append('\n');
                     }
                     var r = Mesaj.Basari(); r["liste"] = sb.ToString(); return r;
@@ -251,10 +312,17 @@ namespace Sem.Ajan
                     var yol = Path.GetFullPath(Path.Combine(kok, m["yol"]));
                     if (!yol.StartsWith(kok, StringComparison.OrdinalIgnoreCase) || !File.Exists(yol)) return Mesaj.Hata("Dosya bulunamadı");
                     var fi = new FileInfo(yol);
-                    if (fi.Length > Sabitler.MaxCerceve - 1024 * 1024) return Mesaj.Hata("Dosya çok büyük");
-                    var r = Mesaj.Basari();
-                    using (var fs = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) r.Veri = Ag.TamOku(fs, (int)fi.Length);
-                    return r;
+                    if (fi.Length > OrtakSinir) return Mesaj.Hata("Dosya çok büyük (en fazla 200 MB)");
+                    // Aynı anda tek dosya: birkaç bilgisayar birden isteyince bellek dolmasın
+                    if (!ortakSira.Wait(90000)) return Mesaj.Hata("Meşgul, sonra tekrar denenecek");
+                    AktarimBasla();
+                    try
+                    {
+                        var r = Mesaj.Basari();
+                        using (var fs = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) r.Veri = Ag.TamOku(fs, (int)fi.Length);
+                        return r;
+                    }
+                    finally { AktarimBitti(); ortakSira.Release(); }
                 }
             }
             return null;
@@ -262,6 +330,8 @@ namespace Sem.Ajan
 
         // ================================================================== Ortak klasör eşitleme (yönetici → diğerleri)
         int ortakSuruyor;
+        readonly HashSet<string> buyukUyarilan = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void BuyukOrtakUyar(string ad) { lock (buyukUyarilan) if (buyukUyarilan.Add(ad)) Gunluk.Yaz("Ortak klasör: " + ad + " 200 MB'tan büyük, eşitlenmiyor"); }
         DateTime sonrakiOrtak = DateTime.Now.AddSeconds(40);
 
         public static void OrtakKaynakHazirla()
@@ -274,14 +344,16 @@ namespace Sem.Ajan
 
         public void OrtakKontrol()
         {
+            try { OturumlariDenetle(); } catch { }
             if (Ayar.Yonetici || !Ayar.Paylasim || Ayar.Anahtar == null || DateTime.Now < sonrakiOrtak) return;
             if (Interlocked.Exchange(ref ortakSuruyor, 1) == 1) return;
             sonrakiOrtak = DateTime.Now.AddMinutes(3);
             new Thread(() =>
             {
+                AktarimBasla();
                 try { OrtakEsitle(); }
                 catch (Exception e) { Gunluk.Yaz("Ortak klasör: " + e.Message); }
-                finally { Interlocked.Exchange(ref ortakSuruyor, 0); }
+                finally { AktarimBitti(); Interlocked.Exchange(ref ortakSuruyor, 0); }
             }) { IsBackground = true }.Start();
         }
 
@@ -303,6 +375,7 @@ namespace Sem.Ajan
                 if (!yol.StartsWith(tamKok, StringComparison.OrdinalIgnoreCase)) continue;
                 var fi = new FileInfo(yol);
                 if (fi.Exists && fi.Length == kv.Value.boyut && Math.Abs((fi.LastWriteTimeUtc - kv.Value.zaman).TotalSeconds) < 2) continue;
+                if (kv.Value.boyut > OrtakSinir) continue;
                 var m = new Mesaj("ORTAK_AL"); m["yol"] = kv.Key;
                 var d = Ag.Gonder(yon.Ip, Ayar.Anahtar, m, 120000);
                 if (!d.Tamam) continue;
@@ -595,28 +668,60 @@ namespace Sem.Ajan
 
             var o = OturumAc(kimden, yazdir);
             var jetonlar = new Dictionary<string, object>();
-            foreach (var x in dosyalar)
+            lock (o)
             {
-                var j = Guid.NewGuid().ToString("N");
-                o.Dosyalar[x.id] = (x.ad, x.boyut, j);
-                jetonlar[x.id] = j;
+                foreach (var x in dosyalar)
+                {
+                    var j = Guid.NewGuid().ToString("N");
+                    o.Dosyalar[x.id] = (x.ad, Math.Max(0, x.boyut), j);
+                    jetonlar[x.id] = j;
+                }
+                o.Kalan = o.Dosyalar.Count;
             }
-            o.Kalan = dosyalar.Count;
             Yanit(r, 200, new Dictionary<string, object> { ["sessionId"] = o.Id, ["files"] = jetonlar });
         }
 
         void YuklemeIsle(HttpListenerRequest q, HttpListenerResponse r, string ip)
         {
             var o = OturumBul(q.QueryString["sessionId"]);
-            (string ad, long boyut, string jeton) f;
-            if (o == null || !o.Dosyalar.TryGetValue(q.QueryString["fileId"] ?? "", out f) || f.jeton != q.QueryString["token"]) { Yanit(r, 403, null); return; }
-            lock (o) o.Dosyalar.Remove(q.QueryString["fileId"]); // aynı jetonla ikinci kez yazılamasın
-            var yol = Klasorler.Benzersiz(o.Klasor, f.ad);
+            (string ad, long boyut, string jeton) f = default((string, long, string));
+            bool gecerli = false;
+            if (o != null)
+                lock (o)
+                {
+                    var fid = q.QueryString["fileId"] ?? "";
+                    // aynı jetonla ikinci kez yazılamasın
+                    if (o.Dosyalar.TryGetValue(fid, out f) && f.jeton == q.QueryString["token"]) { o.Dosyalar.Remove(fid); gecerli = true; o.SonEtkinlik = DateTime.Now; }
+                }
+            if (!gecerli) { Yanit(r, 403, null); return; }
+            // Duyurulan boyut aşılamaz (telefon bildirdiğinden fazlasını yollarsa kesilir)
+            if (q.ContentLength64 > f.boyut) { DosyaBitti(o, null); Yanit(r, 413, null); return; }
+            string yol = null; long yazilan = 0;
+            AktarimBasla();
             try
             {
-                using (var fs = File.Create(yol)) q.InputStream.CopyTo(fs, 1 << 16);
+                using (var fs = Klasorler.YeniDosya(o.Klasor, f.ad, out yol))
+                {
+                    var tampon = new byte[1 << 16]; int n;
+                    while ((n = q.InputStream.Read(tampon, 0, tampon.Length)) > 0)
+                    {
+                        yazilan += n;
+                        if (yazilan > f.boyut) throw new InvalidDataException("Duyurulandan büyük dosya");
+                        fs.Write(tampon, 0, n);
+                        lock (o) o.SonEtkinlik = DateTime.Now;
+                    }
+                }
+                if (yazilan != f.boyut) throw new InvalidDataException("Dosya eksik geldi (" + yazilan + "/" + f.boyut + ")");
             }
-            catch { try { File.Delete(yol); } catch { } throw; }
+            catch (Exception e)
+            {
+                if (yol != null) try { File.Delete(yol); } catch { }
+                Gunluk.Yaz("Telefondan dosya alınamadı (" + f.ad + "): " + e.Message);
+                DosyaBitti(o, null);
+                try { Yanit(r, e is InvalidDataException ? 400 : 500, null); } catch { }
+                return;
+            }
+            finally { AktarimBitti(); }
             Yanit(r, 200, null);
             DosyaBitti(o, yol);
         }
@@ -662,7 +767,14 @@ namespace Sem.Ajan
                         else if (a[0] == "GONDER" && a.Length >= 4)
                         {
                             var hedef = a[1]; var dosyalar = a[2].Split('\n').Where(x => x != "").ToList(); var metin = a[3];
-                            new Thread(() => Gonder(hedef, dosyalar, metin, gonder)) { IsBackground = true }.Start();
+                            // Dosyalar isteyen kullanıcının kimliğiyle açılır: hizmet (SYSTEM) yetkisiyle başkasının dosyası gönderilemez
+                            List<Kaynak> kaynaklar; string red;
+                            if (!DosyalariAc(p, dosyalar, out kaynaklar, out red)) { gonder(new[] { "BITTI", hedef, "0", red }); continue; }
+                            new Thread(() =>
+                            {
+                                try { Gonder(hedef, kaynaklar, metin, gonder); }
+                                finally { foreach (var k in kaynaklar) k.Akis.Dispose(); }
+                            }) { IsBackground = true }.Start();
                         }
                     }
                 }
@@ -716,13 +828,86 @@ namespace Sem.Ajan
             gonder(new[] { "SON" });
         }
 
-        void Gonder(string hedef, List<string> dosyalar, string metin, Action<string[]> gonder)
+        /// <summary>Gönderilecek dosya: kullanıcının kimliğiyle açılmış akış.</summary>
+        class Kaynak
         {
-            string ad = hedef;
+            public string Ad, Yol; public long Length; public DateTime Degisme; public FileStream Akis;
+            public string Name => Ad;
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        static extern uint GetFinalPathNameByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, StringBuilder yol, uint boy, uint bayrak);
+
+        static string GercekYol(FileStream fs)
+        {
+            var sb = new StringBuilder(1024);
+            uint n = GetFinalPathNameByHandle(fs.SafeFileHandle, sb, (uint)sb.Capacity, 0);
+            if (n == 0 || n >= sb.Capacity) return fs.Name;
+            var y = sb.ToString();
+            if (y.StartsWith(@"\\?\UNC\")) y = @"\\" + y.Substring(8);
+            else if (y.StartsWith(@"\\?\")) y = y.Substring(4);
+            return y;
+        }
+
+        /// <summary>Hiçbir durumda gönderilmeyen yerler: Sem'in veri klasörü (anahtar, rapor oturumu) ve rapor arşivi.</summary>
+        static List<string> YasakKlasorler()
+        {
+            var l = new List<string> { AjanAyar.Klasor };
+            try { if (Rapor.RaporArsivi.Acik) l.Add(Rapor.RaporArsivi.Kok()); } catch { }
+            return l.Where(x => !string.IsNullOrEmpty(x)).Select(x => { try { return Path.GetFullPath(x).TrimEnd('\\') + "\\"; } catch { return x; } }).ToList();
+        }
+
+        /// <summary>
+        /// Pencereden gelen yolları kanalın öbür ucundaki kullanıcının kimliğine bürünerek açar. Kullanıcının okuyamadığı
+        /// ya da yasak klasördeki dosya varsa hiçbiri gönderilmez. Bulunamayan dosya atlanır.
+        /// </summary>
+        bool DosyalariAc(NamedPipeServerStream p, List<string> yollar, out List<Kaynak> kaynaklar, out string red)
+        {
+            var l = new List<Kaynak>(); kaynaklar = l; red = "";
+            var yasak = YasakKlasorler();
+            string hata = null;
             try
             {
-                var fl = dosyalar.Select(f => new FileInfo(f)).Where(f => f.Exists).ToList();
-                if (fl.Count == 0 && metin == "") throw new Exception("Gönderilecek dosya yok");
+                foreach (var y in yollar)
+                {
+                    FileStream fs = null; string h = null;
+                    p.RunAsClient(() =>
+                    {
+                        try { fs = new FileStream(y, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+                        catch (FileNotFoundException) { }
+                        catch (DirectoryNotFoundException) { }
+                        catch (UnauthorizedAccessException) { h = Path.GetFileName(y) + ": bu dosyayı okuma izniniz yok"; }
+                        catch (Exception e) { h = Path.GetFileName(y) + ": açılamadı (" + e.Message + ")"; }
+                    });
+                    if (h != null) { hata = h; break; }
+                    if (fs == null) continue;
+                    var gercek = GercekYol(fs);
+                    if (yasak.Any(k => (gercek.TrimEnd('\\') + "\\").StartsWith(k, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        fs.Dispose();
+                        hata = Path.GetFileName(y) + ": bu klasörden dosya gönderilemez";
+                        break;
+                    }
+                    var fi = new FileInfo(gercek);
+                    l.Add(new Kaynak { Ad = Path.GetFileName(y), Yol = gercek, Length = fs.Length, Degisme = fi.Exists ? fi.LastWriteTime : DateTime.Now, Akis = fs });
+                }
+            }
+            catch (Exception e) { hata = "Dosyalar açılamadı: " + e.Message; }
+            if (hata == null) return true;
+            foreach (var k in l) k.Akis.Dispose();
+            l.Clear();
+            red = hata;
+            Gunluk.Yaz("Paylaş: gönderim reddedildi: " + hata);
+            return false;
+        }
+
+        void Gonder(string hedef, List<Kaynak> fl, string metin, Action<string[]> gonder)
+        {
+            string ad = hedef;
+            AktarimBasla();
+            try
+            {
+                if (fl.Count == 0 && metin == "") throw new KullaniciHatasi("Gönderilecek dosya yok");
                 if (hedef.StartsWith("sem:")) ad = SemGonder(hedef.Substring(4), fl, metin, (y) => gonder(new[] { "ILERLEME", hedef, y.ToString() }));
                 else if (hedef.StartsWith("ls:")) ad = TelefonaGonder(hedef.Substring(3), fl, metin, (y) => gonder(new[] { "ILERLEME", hedef, y.ToString() }));
                 else throw new Exception("Bilinmeyen hedef");
@@ -735,6 +920,7 @@ namespace Sem.Ajan
                 Gunluk.Yaz("Gönderilemedi (" + ad + "): " + HataDetayi(e));
                 gonder(new[] { "BITTI", hedef, "0", e is KullaniciHatasi ? e.Message : "Gönderilemedi: " + HataDetayi(e) });
             }
+            finally { AktarimBitti(); }
         }
 
         /// <summary>Kullanıcıya olduğu gibi gösterilecek, açıklaması hazır hata.</summary>
@@ -747,7 +933,7 @@ namespace Sem.Ajan
             return string.Join(" → ", l);
         }
 
-        string SemGonder(string ip, List<FileInfo> fl, string metin, Action<int> ilerleme)
+        string SemGonder(string ip, List<Kaynak> fl, string metin, Action<int> ilerleme)
         {
             if (Ayar.Anahtar == null) throw new Exception("Sem Ajan kurulu değil");
             var buyuk = fl.FirstOrDefault(f => f.Length > Sabitler.MaxCerceve - 2 * 1024 * 1024);
@@ -762,14 +948,25 @@ namespace Sem.Ajan
             if (!c.Tamam) throw new Exception(c["aciklama"]);
             if (fl.Count == 0) return ad;
             long toplam = Math.Max(1, fl.Sum(f => f.Length)), giden = 0;
-            foreach (var f in fl)
+            try
             {
-                var m = new Mesaj("PAYLAS_DOSYA"); m["oturum"] = c["oturum"]; m["ad"] = f.Name; m["degisme"] = f.LastWriteTime.ToString("o");
-                using (var fs = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) m.Veri = Ag.TamOku(fs, (int)f.Length);
-                var d = Ag.Gonder(ip, Ayar.Anahtar, m, 300000);
-                if (!d.Tamam) throw new Exception(d["aciklama"]);
-                giden += f.Length;
-                ilerleme((int)(giden * 100 / toplam));
+                foreach (var f in fl)
+                {
+                    var m = new Mesaj("PAYLAS_DOSYA"); m["oturum"] = c["oturum"]; m["ad"] = f.Name; m["degisme"] = f.Degisme.ToString("o");
+                    f.Akis.Position = 0;
+                    m.Veri = Ag.TamOku(f.Akis, (int)f.Length);
+                    var d = Ag.Gonder(ip, Ayar.Anahtar, m, 300000);
+                    m.Veri = null;
+                    if (!d.Tamam) throw new Exception(d["aciklama"]);
+                    giden += f.Length;
+                    ilerleme((int)(giden * 100 / toplam));
+                }
+            }
+            catch
+            {
+                // Karşı taraf gelen dosyalar için yine kart göstersin (eski sürüm tanımazsa önemsiz)
+                try { var b = new Mesaj("PAYLAS_BITTI"); b["oturum"] = c["oturum"]; Ag.Gonder(ip, Ayar.Anahtar, b, 8000); } catch { }
+                throw;
             }
             return ad;
         }
@@ -792,14 +989,14 @@ namespace Sem.Ajan
             }
         }
 
-        string TelefonaGonder(string parmak, List<FileInfo> fl, string metin, Action<int> ilerleme)
+        string TelefonaGonder(string parmak, List<Kaynak> fl, string metin, Action<int> ilerleme)
         {
             LsCihaz c; lock (cihazlar) cihazlar.TryGetValue(parmak, out c);
             if (c == null) throw new KullaniciHatasi("Telefon artık görünmüyor. Telefonda LocalSend açık mı?");
             Tazele(c);
             var taban = c.Protokol + "://" + c.Ip + ":" + c.Port + "/api/localsend/v2/";
             var files = new Dictionary<string, object>();
-            var idler = new Dictionary<string, FileInfo>();
+            var idler = new Dictionary<string, Kaynak>();
             foreach (var f in fl)
             {
                 var id = Guid.NewGuid().ToString("N");
@@ -830,7 +1027,7 @@ namespace Sem.Ajan
                 if (!jetonlar.ContainsKey(kv.Key)) continue; // telefon bu dosyayı istemedi
                 var url = taban + "upload?sessionId=" + Uri.EscapeDataString(oturum) + "&fileId=" + kv.Key + "&token=" + Uri.EscapeDataString(Str(jetonlar, kv.Key));
                 long onceki = giden; int son = -1;
-                using (var fs = new FileStream(kv.Value.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                var fs = kv.Value.Akis; fs.Position = 0;
                 {
                     try
                     {

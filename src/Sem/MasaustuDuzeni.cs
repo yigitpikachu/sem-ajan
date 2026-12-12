@@ -33,7 +33,9 @@ namespace Sem.Ajan
         }
 
         static readonly Regex Kurulum = new Regex(@"setup|install|kurulum|yükle|yukle|_x64|_x86|driver|sürücü|surucu|pcl6", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        static readonly Regex SurucuKlasoru = new Regex(@"driver|sürücü|surucu|drİver|pcl6", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        // Sürücü adı: İngilizce "driver(s)", yazıcı dili/paket adları. Türkçe "sürücü" tek başına sayılmaz ("Sürücü kursu" klasörü öğretmenindir).
+        static readonly Regex SurucuAdi = new Regex(@"(^|[^a-z])(drivers?|drv|pcl6|pcl5|ufr ?ii|ufrii|postscript|ps3)([^a-z]|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        static readonly Regex SurucuTr = new Regex(@"sürücü|surucu", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         static readonly string[] Cop = { ".tmp", ".crdownload", ".part", ".partial", ".download", ".bak", ".old" };
 
         /// <summary>Bilgisayardaki kullanıcı masaüstleri (ortak masaüstü hariç).</summary>
@@ -127,7 +129,8 @@ namespace Sem.Ajan
                 if (d.Name.Equals(Toplama, StringComparison.OrdinalIgnoreCase)) { kod = "K"; neden = "Toplama klasörü"; return; }
                 bool bos = !d.EnumerateFiles("*", SearchOption.AllDirectories).Any();
                 if (bos && d.LastWriteTime < sinir) { kod = "S"; neden = "Boş klasör"; return; }
-                if (SurucuKlasoru.IsMatch(d.Name) || IcindeInfVar(d)) { kod = "S"; neden = "Sürücü paketi"; return; }
+                // Gerçek sürücü paketi: içinde .inf var ya da adı sürücü adı ve içinde kurulum programı var
+                if (IcindeInfVar(d) || (SurucuAdi.IsMatch(d.Name) && IcindeKurulumVar(d))) { kod = "S"; neden = "Sürücü paketi"; return; }
                 // Kaydedilmiş web sayfasının "_files" klasörü sayfasıyla birlikte toplanır
                 if (d.Name.EndsWith("_files", StringComparison.OrdinalIgnoreCase))
                 {
@@ -153,7 +156,7 @@ namespace Sem.Ajan
             if (f.Length == 0) { kod = "S"; neden = "Boş dosya"; return; }
             if (uz == ".bat" || uz == ".cmd" || uz == ".vbs" || uz == ".ps1") { kod = "S"; neden = "Komut dosyası"; return; }
 
-            if ((uz == ".exe" || uz == ".zip" || uz == ".msi") && SurucuKlasoru.IsMatch(adsiz)) { kod = "S"; neden = "Sürücü kurulumu"; return; }
+            if (((uz == ".exe" || uz == ".msi") && (SurucuAdi.IsMatch(adsiz) || SurucuTr.IsMatch(adsiz))) || (uz == ".zip" && SurucuAdi.IsMatch(adsiz))) { kod = "S"; neden = "Sürücü kurulumu"; return; }
             bool yeni = Yeni(f, son, sinir);
             if (uz == ".msi" || (uz == ".exe" && Kurulum.IsMatch(adsiz)))
             {
@@ -172,6 +175,12 @@ namespace Sem.Ajan
         static bool IcindeInfVar(DirectoryInfo d)
         {
             try { return d.EnumerateFiles("*.inf", SearchOption.AllDirectories).Take(1).Any(); } catch { return false; }
+        }
+
+        static bool IcindeKurulumVar(DirectoryInfo d)
+        {
+            try { return d.EnumerateFiles("*", SearchOption.AllDirectories).Take(2000).Any(f => f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase)); }
+            catch { return false; }
         }
 
         /// <summary>Son günlerde değiştirildi ya da açıldı mı (açılma: kullanıcının son kullanılanlar listesi; erişim tarihine güvenilmez).</summary>

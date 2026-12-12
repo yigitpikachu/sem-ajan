@@ -108,6 +108,44 @@ namespace Sem.Ajan
         }
     }
 
+    /// <summary>Yönetici ekranı açıkça görüntüleyince köşede 5 saniye görünen küçük işaret (tıklamayı engellemez).</summary>
+    class IzlemeIsareti : Form
+    {
+        static IzlemeIsareti acik;
+        readonly string metin;
+        protected override bool ShowWithoutActivation => true;
+        protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x20; return c; } } // noactivate, toolwindow, transparent
+
+        public static void Goster(string metin)
+        {
+            if (acik != null && !acik.IsDisposed) acik.Close();
+            acik = new IzlemeIsareti(metin); acik.Show();
+        }
+
+        IzlemeIsareti(string metin)
+        {
+            this.metin = metin;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+            BackColor = Color.FromArgb(32, 33, 36); Opacity = 0.88;
+            using (var g = CreateGraphics()) Size = new Size((int)g.MeasureString(metin, Tema.YaziKalin(9f)).Width + Tema.S(48), Tema.S(30));
+            var e = Screen.PrimaryScreen.WorkingArea;
+            Location = new Point(e.Right - Width - Tema.S(12), e.Top + Tema.S(12));
+            Region = Region.FromHrgn(CreateRoundRectRgn(0, 0, Width + 1, Height + 1, Height, Height));
+            var t = new Timer { Interval = 5000 };
+            t.Tick += (s, a) => { t.Dispose(); Close(); };
+            t.Start();
+        }
+
+        [DllImport("gdi32.dll")] static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int w, int h);
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Tema.Kaliteli(g);
+            using (var b = new SolidBrush(Color.FromArgb(10, 132, 255))) g.FillEllipse(b, Tema.S(14), (Height - Tema.S(8)) / 2f, Tema.S(8), Tema.S(8));
+            Tema.YaziCiz(g, metin, Tema.YaziKalin(9f), Color.White, new RectangleF(Tema.S(30), 0, Width - Tema.S(36), Height));
+        }
+    }
+
     /// <summary>
     /// Uzaktan kontrolde yalnızca değişen ekran bölgelerini gönderir. Ekran 64 piksellik karelere bölünür,
     /// önceki kareyle karşılaştırılır; değişen kareler yatay ve dikey birleştirilip ayrı JPEG parçaları olarak paketlenir.

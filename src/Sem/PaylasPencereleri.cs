@@ -100,10 +100,10 @@ namespace Sem.Ajan
             {
                 var k = (son - DateTime.Now).TotalSeconds;
                 cubuk.Width = (int)(Width * Math.Max(0, k / sure));
-                if (k <= 0) Bitir(0);
+                if (k <= 0) Bitir(-1); // süre doldu: gönderene "Cevap verilmedi" gider, "Reddedildi" değil
             };
             t.Start();
-            FormClosed += (s, e) => { t.Dispose(); Bitir(0); };
+            FormClosed += (s, e) => { t.Dispose(); Bitir(-1); };
             Shown += (s, e) => SystemSounds.Asterisk.Play();
         }
 
@@ -357,7 +357,8 @@ namespace Sem.Ajan
         {
             try
             {
-                p = new NamedPipeClientStream(".", Sabitler.PaylasPipe, PipeDirection.InOut, PipeOptions.Asynchronous);
+                // Hizmet dosyaları bu kullanıcının kimliğiyle açar (bürünme izni gerekir)
+                p = new NamedPipeClientStream(".", Sabitler.PaylasPipe, PipeDirection.InOut, PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Impersonation);
                 p.Connect(3000);
                 yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
                 var oku = new StreamReader(p, new UTF8Encoding(false));
@@ -386,6 +387,7 @@ namespace Sem.Ajan
         readonly PaylasKanali kanal = new PaylasKanali();
         readonly Dictionary<string, CihazKarti> kartlar = new Dictionary<string, CihazKarti>();
         int bekleyen;
+        bool tekrar; // son gönderimde başarısız olan var: "Tekrar gönder" yalnız onlara gider
 
         public PaylasForm(IEnumerable<string> ilk) : base("Sem Paylaş", 640, 620)
         {
@@ -394,11 +396,11 @@ namespace Sem.Ajan
 
             alan = new BirakmaAlani { Location = new Point(0, 0), Size = new Size(g, Tema.S(108)) };
             alan.Click += (s, e) => DosyaSec();
-            alan.Temizle += () => { dosyalar.Clear(); alan.Dosyalar = dosyalar; Guncelle(); };
+            alan.Temizle += () => { dosyalar.Clear(); alan.Dosyalar = dosyalar; YeniGonderim(); Guncelle(); };
             Icerik.Controls.Add(alan);
 
             mesaj = new Giris(false) { Location = new Point(0, Tema.S(120)), Width = g, Ipucu = "Mesaj ekle (isteğe bağlı)" };
-            mesaj.TextChanged += (s, e) => Guncelle();
+            mesaj.TextChanged += (s, e) => { YeniGonderim(); Guncelle(); };
             Icerik.Controls.Add(mesaj);
 
             var bas = Yazi.UstBaslik("Kime gönderilsin?", Renk.Yazi3); bas.Location = new Point(0, Tema.S(178));
@@ -507,7 +509,16 @@ namespace Sem.Ajan
                 else if (File.Exists(y) && !dosyalar.Contains(y)) dosyalar.Add(y);
             }
             alan.Dosyalar = dosyalar;
+            YeniGonderim();
             Guncelle();
+        }
+
+        /// <summary>Dosya, mesaj ya da seçim değişti: sonraki gönderim seçili herkese gider.</summary>
+        void YeniGonderim()
+        {
+            if (!tekrar) return;
+            tekrar = false;
+            if (gonder != null) gonder.Text = "Gönder";
         }
 
         void Ara()
@@ -527,7 +538,7 @@ namespace Sem.Ajan
                 {
                     if (kartlar.ContainsKey(a[1])) break;
                     var k = new CihazKarti(a[1], a[2], a[3], a[4], a[5], a.Length > 6 ? a[6] : "");
-                    k.Click += (s, e) => { if (bekleyen == 0) { k.Secili = !k.Secili; Guncelle(); } };
+                    k.Click += (s, e) => { if (bekleyen == 0) { k.Secili = !k.Secili; YeniGonderim(); Guncelle(); } };
                     kartlar[a[1]] = k; liste.Controls.Add(k);
                     break;
                 }
@@ -556,7 +567,8 @@ namespace Sem.Ajan
                         durum.Text = hata == 0 ? "Gönderildi" + (ok > 1 ? " (" + ok + " cihaz)" : "") : (ok > 0 ? ok + " başarılı. " : "") + hataMetni;
                         durum.AutoEllipsis = true; durum.Cursor = hata > 0 ? Cursors.Hand : Cursors.Default;
                         durum.ForeColor = hata == 0 ? Renk.YesilKoyu : Renk.Hata;
-                        gonder.Text = "Tekrar gönder";
+                        tekrar = hata > 0;
+                        gonder.Text = tekrar ? "Tekrar gönder" : "Gönder";
                         Guncelle();
                     }
                     break;
@@ -575,10 +587,12 @@ namespace Sem.Ajan
 
         void Gonder()
         {
-            var hedefler = kartlar.Values.Where(k => k.Secili).ToList();
+            var hedefler = kartlar.Values.Where(k => k.Secili && (!tekrar || k.Durum == 3)).ToList();
             if (hedefler.Count == 0) return;
             bekleyen = hedefler.Count;
-            foreach (var k in kartlar.Values) { k.Durum = 0; k.Not = ""; k.Ilerleme = 0; k.Invalidate(); }
+            // Tekrar gönderirken başarılı olanların durumu kalır, yalnız başarısızlar yeniden denenir
+            foreach (var k in kartlar.Values) if (!tekrar || k.Durum == 3 || !k.Secili) { k.Durum = 0; k.Not = ""; k.Ilerleme = 0; k.Invalidate(); }
+            tekrar = false;
             durum.Text = "Gönderiliyor… Karşı tarafın onaylaması bekleniyor."; durum.ForeColor = Renk.Yazi2;
             foreach (var k in hedefler) { k.Durum = 1; k.Invalidate(); kanal.Gonder("GONDER", k.Id, string.Join("\n", dosyalar), mesaj.Text.Trim()); }
             Guncelle();

@@ -133,7 +133,8 @@ namespace Sem
             DefenderIstisnasi();
             PaylasimPortlari(true);
 
-            if (!File.Exists(AjanAyar.DuvarKagidi))
+            Directory.CreateDirectory(AjanAyar.OrtakKlasor);
+            if (!File.Exists(AjanAyar.DuvarKagidi) && !File.Exists(Path.Combine(AjanAyar.Klasor, "duvar.png")))
                 using (var s = typeof(Kurulum).Assembly.GetManifestResourceStream("duvar.png"))
                 using (var f = File.Create(AjanAyar.DuvarKagidi)) s.CopyTo(f);
 

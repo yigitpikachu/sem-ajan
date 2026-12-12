@@ -603,8 +603,11 @@ namespace Sem.Ajan
     {
         static string Klasor => Path.Combine(AjanAyar.Klasor, "sorun");
 
-        /// <summary>Ekrandan gelen bildirimi kaydeder; yönetim paneli DURUM'da görüp alır.</summary>
-        public static void Kaydet(string not, string resim, string kullanici, string yaziciIp)
+        /// <summary>
+        /// Ekrandan gelen bildirimi hemen kaydeder ve kimliğini döndürür; yönetim paneli DURUM'da görüp alır.
+        /// Yavaş bilgiler (yazıcı durumu, sağlık) sonradan Ekle ile eklenir.
+        /// </summary>
+        public static string Kaydet(string not, string resim, string kullanici)
         {
             Directory.CreateDirectory(Klasor);
             var id = DateTime.Now.ToString("yyyyMMddHHmmss") + new Random().Next(10, 99);
@@ -612,11 +615,21 @@ namespace Sem.Ajan
             sb.AppendLine("zaman=" + Satir.Zaman(DateTime.Now));
             sb.AppendLine("kullanici=" + Satir.T(kullanici));
             sb.AppendLine("not=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(not ?? "")));
-            sb.AppendLine("yazici=" + Satir.T(YaziciDurumu(yaziciIp)));
-            sb.AppendLine("saglik=" + Satir.T(Saglik.Ozet().Replace(";", " · ")));
-            File.WriteAllText(Path.Combine(Klasor, id + ".txt"), sb.ToString());
             if (!string.IsNullOrEmpty(resim)) try { File.WriteAllBytes(Path.Combine(Klasor, id + ".jpg"), Convert.FromBase64String(resim)); } catch { }
+            // Metin dosyası en son yazılır: panel onu görünce resim de hazırdır
+            File.WriteAllText(Path.Combine(Klasor, id + ".txt"), sb.ToString());
             Gunluk.Yaz("Sorun bildirildi: " + id);
+            return id;
+        }
+
+        /// <summary>Kaydedilmiş bildirime yazıcı ve sağlık durumunu ekler (WMI/SNMP yavaş olabilir).</summary>
+        public static void Ekle(string id, string yaziciIp)
+        {
+            var yazici = YaziciDurumu(yaziciIp);
+            string saglik = ""; try { saglik = Saglik.Ozet().Replace(";", " · "); } catch { }
+            var f = Path.Combine(Klasor, id + ".txt");
+            if (!File.Exists(f)) return; // panel bu arada almış ve silmiş olabilir
+            File.AppendAllText(f, "yazici=" + Satir.T(yazici) + Environment.NewLine + "saglik=" + Satir.T(saglik) + Environment.NewLine);
         }
 
         static string YaziciDurumu(string ip)

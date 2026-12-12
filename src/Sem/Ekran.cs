@@ -48,6 +48,7 @@ namespace Sem.Ajan
             var simgeBekci = new System.Windows.Forms.Timer { Interval = 10000 };
             simgeBekci.Tick += (s, e) => TepsiAyarla(paylasimAcik);
             simgeBekci.Start();
+            TepsiAyarla(false); // paylaşım ayarı gelmeden de "Sorun bildir" hazır olsun
         }
 
         /// <summary>Dosyaya sağ tık > Gönder > "Sem Paylaş".</summary>
@@ -86,6 +87,7 @@ namespace Sem.Ajan
 
         void KlasorAc(string k)
         {
+            if (string.IsNullOrEmpty(k) || !Directory.Exists(k)) k = Klasorler.Kok; // hizmetten bilgi gelmediyse ya da klasör taşındıysa o an bulunur
             try { if (Directory.Exists(k)) System.Diagnostics.Process.Start("explorer.exe", "\"" + k + "\""); } catch { }
         }
 
@@ -118,21 +120,32 @@ namespace Sem.Ajan
             return false;
         }
 
+        ToolStripItem[] paylasimOgeleri = new ToolStripItem[0];
+
+        /// <summary>
+        /// Saatin yanındaki simge her zaman vardır ("Sorun bildir" için); paylaşım kapalıysa yalnız paylaşım öğeleri gizlenir.
+        /// Ana bilgisayarda yönetim paneli açıkken simge onun simgesinde birleşir.
+        /// </summary>
         void TepsiAyarla(bool acik)
         {
             paylasimAcik = acik;
-            if (acik && PanelAcik()) acik = false;
-            if (!acik) { if (tepsi != null) { tepsi.Visible = false; tepsi.Dispose(); tepsi = null; } return; }
-            if (tepsi != null) return;
-            tepsi = new NotifyIcon { Text = "Sem Paylaş: dosya gönder", Visible = true };
-            try { tepsi.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
-            var m = new ContextMenuStrip();
-            m.Items.Add("Dosya gönder…", null, (s, e) => PaylasAc());
-            m.Items.Add("Sem Dosyalar klasörünü aç", null, (s, e) => KlasorAc(kokKlasor));
-            m.Items.Add(new ToolStripSeparator());
-            m.Items.Add("Sorun bildir…", null, (s, e) => SorunAc());
-            tepsi.ContextMenuStrip = m;
-            tepsi.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) PaylasAc(); };
+            if (PanelAcik()) { if (tepsi != null) { tepsi.Visible = false; tepsi.Dispose(); tepsi = null; } return; }
+            if (tepsi == null)
+            {
+                tepsi = new NotifyIcon { Visible = true };
+                try { tepsi.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+                var m = new ContextMenuStrip();
+                var gonder = new ToolStripMenuItem("Dosya gönder…", null, (s, e) => PaylasAc());
+                var klasor = new ToolStripMenuItem("Sem Dosyalar klasörünü aç", null, (s, e) => KlasorAc(kokKlasor));
+                var ayirac = new ToolStripSeparator();
+                m.Items.Add(gonder); m.Items.Add(klasor); m.Items.Add(ayirac);
+                m.Items.Add("Sorun bildir…", null, (s, e) => SorunAc());
+                paylasimOgeleri = new ToolStripItem[] { gonder, klasor, ayirac };
+                tepsi.ContextMenuStrip = m;
+                tepsi.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (paylasimAcik) PaylasAc(); else SorunAc(); } };
+            }
+            foreach (var o in paylasimOgeleri) o.Visible = acik;
+            tepsi.Text = acik ? "Sem Paylaş: dosya gönder" : "Sem: sorun bildir";
         }
 
         /// <summary>Ekran görüntüsü pencere açılmadan önce alınır (pencerenin kendisi görünmesin).</summary>
@@ -187,9 +200,14 @@ namespace Sem.Ajan
             }
         }
 
-        public void Gonder(params string[] p)
+        /// <summary>Hizmete satır gönderir; hizmete bağlı değilse false.</summary>
+        public bool Gonder(params string[] p)
         {
-            lock (yazKilit) { try { yaz?.WriteLine(EkranHatti.Paketle(p)); } catch { } }
+            lock (yazKilit)
+            {
+                if (yaz == null) return false;
+                try { yaz.WriteLine(EkranHatti.Paketle(p)); return true; } catch { return false; }
+            }
         }
 
         void Isle(string[] p)
@@ -204,7 +222,7 @@ namespace Sem.Ajan
                 }
                 case "UYARI":
                     uyari?.Close();
-                    uyari = new UyariForm(this, int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), p[4]);
+                    uyari = new UyariForm(this, int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), p[4], p.Length > 5 && p[5] == "1");
                     uyari.FormClosed += (s, e) => { if (s == uyari) uyari = null; };
                     uyari.Show();
                     break;
@@ -219,10 +237,16 @@ namespace Sem.Ajan
                     try { if (p.Length > 1 && p[1] != "" && VarsayilanYazici() != p[1]) SetDefaultPrinter(p[1]); } catch { }
                     break;
                 case "SORUN_SONUC":
-                    SorunForm.Acik?.Sonuc(p.Length > 1 && p[1] == "1");
+                    SorunForm.Acik?.Sonuc(p.Length > 1 && p[1] == "1", p.Length > 2 ? p[2] : "");
                     break;
                 case "IPTAL_SONUC":
-                    uyari?.IptalSonucu(p[1] == "1");
+                    uyari?.IptalSonucu(p[1], p.Length > 2 ? p[2] : "");
+                    break;
+                case "BILDIRIM":
+                    new BildirimForm(p[1], p.Length > 2 ? p[2] : "", p.Length > 3 && p[3] == "1" ? Ik.Saat : Ik.Zil, Renk.Mavi).Show();
+                    break;
+                case "IZLENDI":
+                    IzlemeIsareti.Goster(p.Length > 1 && p[1] != "" ? p[1] : "Yönetici ekranı görüntüledi");
                     break;
                 case "DUVAR":
                     duvarKip = "";
