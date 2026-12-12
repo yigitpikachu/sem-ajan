@@ -1139,14 +1139,14 @@ namespace Sem.Yonetici
                 var ad = a.Dosya != "" ? a.Dosya : a.Foto ? "Fotoğraf" : "Dosya";
                 var s = new RaporSatiri(ad + (a.YokSay ? "  · yok sayıldı" : ""), a.Neden + " · " + (a.Gonderen != "" ? a.Gonderen + " · " : "") + RaporIstemci.KisaZaman(a.Tarih), "")
                 { Ikon = a.Foto ? Ik.Resim : Ik.Belge, Width = w, Location = new Point(0, yy), Nokta = a.Neden.StartsWith("okunamadı") ? Renk.Turuncu : Color.Empty };
-                s.Click += (o, e) => Menu(a);
+                s.Click += (o, e) => IslemMenu(a);
                 kutu.Controls.Add(s); yy += s.Height + Tema.S(4);
             }
             kutu.ResumeLayout();
             if (!mesgul) { durum.ForeColor = Renk.Yazi3; durum.Text = l.Count + " dosya · tıklayın: kontrole al, aç, yok say"; }
         }
 
-        void Menu(RAtlanan a)
+        void IslemMenu(RAtlanan a)
         {
             if (mesgul) return;
             var m = new AcilirMenu();
@@ -1447,7 +1447,7 @@ namespace Sem.Yonetici
                 var (l, atlanan, hata) = Rapor.RaporOkuyucu.ListeCoz(metin);
                 if (hata != null) { Hata(hata); return; }
                 Bekle(l.Count + " öğrenci gönderiliyor…");
-                Gonder(host, new Mesaj("RAPOR_LISTE") { ["metin"] = metin, ["kullanici"] = Environment.UserName }, 60000, c =>
+                Gonder(host, new Mesaj("RAPOR_LISTE") { ["kullanici"] = Environment.UserName, Veri = Encoding.UTF8.GetBytes(metin) }, 60000, c =>
                 {
                     kutuL.Text = "";
                     var n = c["sayi"]; var inc = c["incelenecek"];

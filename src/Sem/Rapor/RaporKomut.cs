@@ -43,7 +43,13 @@ namespace Sem.Rapor
             {
                 // ---- Görüntüleme (izinli bilgisayarlar)
                 case "RAPOR_DURUM": return Izinli(yetki, false) ?? Durum(yetki);
-                case "RAPOR_DOSYA": return Izinli(yetki, false) ?? DosyaVer(m["id"], kim, kullanici, m["amac"]);
+                case "RAPOR_DOSYA":
+                    {
+                        // "Görüntüle" izni yalnız arşivdeki raporları açar (kontrol bekleyen / atlanan dosyalar "Yönet" ister)
+                        RaporKayit k; lock (kilit) k = dizin.FirstOrDefault(x => x.Id == m["id"]);
+                        bool arsivde = k != null && (k.Durum == "guncel" || k.Durum == "eski");
+                        return Izinli(yetki, !arsivde) ?? DosyaVer(m["id"], kim, kullanici, m["amac"]);
+                    }
                 case "RAPOR_OZET": return Izinli(yetki, false) ?? Ozet(yetki);
                 // ---- Yönetme ("Yönet" izni)
                 case "RAPOR_KARAR": return Izinli(yetki, true) ?? Kaydet(Karar(m), kim, kullanici, "kontrol / düzeltme", m["islem"] + " " + m["ad"]);
@@ -72,7 +78,7 @@ namespace Sem.Rapor
                     tasima = m["hedef"]; tasimaBitis = DateTime.Now.AddHours(1);
                     return Mesaj.Basari();
                 case "RAPOR_TASI_BASLA": return !panel ? Mesaj.Hata(PanelYok) : TasiBasla(m["kaynak"]);
-                case "RAPOR_LISTE": return !panel ? Mesaj.Hata(PanelYok) : ListeYukle(m["metin"]);
+                case "RAPOR_LISTE": return !panel ? Mesaj.Hata(PanelYok) : Kaydet(ListeYukle(m.Veri != null && m.Veri.Length > 0 ? Encoding.UTF8.GetString(m.Veri) : m["metin"]), kim, kullanici, "öğrenci listesini güncelledi", "");
                 case "RAPOR_ERISIM": return !panel ? Mesaj.Hata(PanelYok) : ErisimListe();
                 case "RAPOR_DENETLE": if (!panel) return Mesaj.Hata(PanelYok); denetimIste = true; uyandir.Set(); return Mesaj.Basari();
                 case "RAPOR_ONAR": return !panel ? Mesaj.Hata(PanelYok) : Kaydet(Onar(m["id"]), kim, kullanici, "yedekten geri yükledi", m["id"] == "" ? "bütün sorunlu dosyalar" : m["id"]);
