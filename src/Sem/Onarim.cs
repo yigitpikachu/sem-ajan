@@ -936,7 +936,9 @@ namespace Sem.Ajan
                 try { var rs = o["Resources"] as string[]; if (rs != null) kaynak = string.Join(", ", rs.Select(x => x.Contains("_") && x.IndexOf(":_") > 0 ? x.Substring(x.IndexOf(":_") + 2) : x).Take(3)); } catch { }
                 string seviye = t.seviye == "5" ? "ciddi" : t.seviye == "4" ? "yüksek" : t.seviye == "2" ? "orta" : t.seviye == "1" ? "düşük" : "";
                 string durum = V(o, "ThreatStatusID");
-                string ne = durum == "3" || durum == "4" ? "karantinaya alındı" : durum == "5" || durum == "6" ? "silindi" : durum == "102" ? "izin verildi" : durum == "1" ? "bulundu, temizlenmedi" : V(o, "ActionSuccess") == "True" ? "temizlendi" : "durum " + durum;
+                // ThreatStatusID: 1 bulundu, 2 temizlendi, 3 karantina, 4 silindi, 5 izin verildi, 6 engellendi, 102-107 işlem başarısız
+                string ne = durum == "2" ? "temizlendi" : durum == "3" ? "karantinaya alındı" : durum == "4" ? "silindi" : durum == "5" ? "izin verildi (kullanıcı)" : durum == "6" ? "engellendi" :
+                            durum == "102" || durum == "103" || durum == "105" || durum == "107" ? "temizlenemedi" : durum == "1" ? "bulundu, temizlenmedi" : V(o, "ActionSuccess") == "True" ? "temizlendi" : "durum " + durum;
                 l.Add("- " + z.ToString("d MMM HH:mm", new CultureInfo("tr-TR")) + " · " + (t.ad ?? "Bilinmeyen tehdit") + (seviye != "" ? " (" + seviye + ")" : "") + " · " + ne + (kaynak != "" ? " · " + kaynak : ""));
             }
             if (l.Count == 0)
