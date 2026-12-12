@@ -58,7 +58,7 @@ namespace Sem.Rapor
         public string SonDenetim = "";           // haftalık bütünlük denetimi (yyyy-MM-dd HH:mm)
         public List<string> DenetimSorun = new List<string>(); // "id|sorun"
         public string SonTemizlik = "";
-        public int SureTarama;                   // 1.9.4: süresi bilinmeyen raporlar yeni okuyucuyla bir kez yeniden okundu
+        public int SureTarama;                   // süresi bilinmeyen raporlar yeni okuyucuyla yeniden okundu (2 = 1.9.5: RAM süresiz sayılmaz)
         public string EskiRaporPc = "";          // yedekten kurulunca: eski rapor bilgisayarı (açılınca durması söylenir)
         public int YedekSahiplik;                // (yedek bilgisayarında) yedeğini tuttuğu rapor bilgisayarının sahiplik numarası
     }
@@ -274,7 +274,9 @@ namespace Sem.Rapor
         /// </summary>
         static void SureleriYenidenOku()
         {
-            if (ayar.SureTarama >= 1) return;
+            if (ayar.SureTarama >= 2) return;
+            // RAM raporu süresiz olamaz: yanlışlıkla süresiz işaretlenen RAM kaydı yeniden okunur
+            lock (kilit) foreach (var k in dizin.Where(k => k.Tur == "RAM" && k.Surekli)) { k.Surekli = false; k.Bitis = ""; }
             List<RaporKayit> l;
             lock (kilit) l = dizin.Where(k => (k.Durum == "guncel" || k.Durum == "eski") && !k.Surekli && k.Bitis == "" && k.Dosya != "").ToList();
             int duzelen = 0;
@@ -287,10 +289,11 @@ namespace Sem.Rapor
                     if (!File.Exists(yol)) continue;
                     var s = Calistir(() => RaporMetin.PdfOku(File.ReadAllBytes(yol)));
                     var b = RaporOkuyucu.Coz(s.Metin, s.Ocr);
-                    if (!b.Surekli && b.Bitis == null) continue;
+                    bool suresiz = b.Surekli && k.Tur == "ÇÖZGER";
+                    if (!suresiz && b.Bitis == null) continue;
                     lock (kilit)
                     {
-                        if (b.Surekli) k.Surekli = true;
+                        if (suresiz) k.Surekli = true;
                         else k.Bitis = b.Bitis.Value.ToString("yyyy-MM-dd");
                         if (k.Isaret != "") k.Isaret = string.Join("; ", k.Isaret.Split(new[] { "; " }, StringSplitOptions.RemoveEmptyEntries).Where(x => x != "süre bilinmiyor"));
                     }
@@ -300,8 +303,8 @@ namespace Sem.Rapor
                 catch (Exception e) { Gunluk("Süre yeniden okuma (" + k.Dosya + "): " + e.Message); }
                 Thread.Sleep(300); // zayıf bilgisayar yorulmasın
             }
-            ayar.SureTarama = 1; AyarKaydet();
-            if (duzelen > 0) DizinKaydet();
+            ayar.SureTarama = 2; AyarKaydet();
+            DizinKaydet();
         }
 
         static void Calistir(Func<Task> f) => Task.Run(f).GetAwaiter().GetResult();

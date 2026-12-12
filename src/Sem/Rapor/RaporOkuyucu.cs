@@ -127,7 +127,9 @@ namespace Sem.Rapor
                 if (r.Bitis == null)
                 {
                     SureBul(b, r);
-                    if (!r.Surekli && r.RaporTarihi != null && r.SureMetni != "")
+                    // RAM raporunun süresizi olmaz (yalnız ÇÖZGER süresiz olabilir)
+                    if (r.Surekli) { r.Surekli = false; r.SureMetni = ""; }
+                    if (r.RaporTarihi != null && r.SureMetni != "")
                     {
                         var (yil, ay) = SureCoz(r.SureMetni);
                         if (yil + ay > 0) r.Bitis = r.RaporTarihi.Value.AddYears(yil).AddMonths(ay).AddDays(-1);
