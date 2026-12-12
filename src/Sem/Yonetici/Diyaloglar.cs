@@ -682,13 +682,14 @@ namespace Sem.Yonetici
         readonly Anahtar oto;
         readonly Buton dosya, kapat;
 
-        readonly Label surumler;
+        readonly SatirListesi tablo = new SatirListesi();
+        int tabloSatir;
         readonly Buton eskiler;
 
         /// <summary>Bilgisayar sürümü: "1.9.0" → Version; okunamazsa null.</summary>
         public static Version SurumOku(string s) { Version v; return Version.TryParse((s ?? "").Trim(), out v) ? v : null; }
 
-        public GuncellemeForm(List<Pc> pcler) : base("Güncellemeler", 460, 420)
+        public GuncellemeForm(List<Pc> pcler) : base("Güncellemeler", 620, 420)
         {
             // Otomatik güncelleme: bilgisayarlarda karışıksa öyle söylenir; anahtar değişince hepsine uygulanır
             var otoDegerler = pcler.Where(p => p.Acik && !string.IsNullOrEmpty(p.SonDurum?["oto_guncelle"])).Select(p => p.SonDurum["oto_guncelle"]).ToList();
@@ -719,17 +720,40 @@ namespace Sem.Yonetici
 
             // Bilgisayarların sürümleri: bu panelin sürümünden eski olanlar tek tuşla güncellenir
             var bu = SurumOku(Sabitler.Surum);
-            var satirlar = pcler.OrderBy(p => p.Acik ? 0 : 1).ThenBy(p => p.Baslik, StringComparer.CurrentCultureIgnoreCase).Select(p =>
-            {
-                var v = p.SonDurum?["surum"] ?? "";
-                var sv = SurumOku(v);
-                string o = p.SonDurum?["oto_guncelle"] ?? "";
-                string durumu = sv == null ? (p.Acik ? "sürüm bilinmiyor" : "kapalı") : v + (bu != null && sv < bu ? "  · eski" : "") + (p.Acik ? "" : "  · kapalı");
-                return "• " + p.Baslik + ":  " + durumu + (o == "" ? "" : o == "0" ? "  · oto. güncelleme kapalı" : "");
-            }).ToList();
+            // Sürüm tablosu: Sem sürümü, otomatik güncelleme, bekleyen Windows yeniden başlatması, boş disk, son Sem güncellemesi.
+            // Kapalı bilgisayarlarda son görülen bilgiler soluk yazılır.
+            var sirali = pcler.OrderBy(p => p.Acik ? 0 : 1).ThenBy(p => p.Baslik, StringComparer.CurrentCultureIgnoreCase).ToList();
             int eskiSay = pcler.Count(p => p.Acik && SurumOku(p.SonDurum?["surum"]) is Version sv && bu != null && sv < bu);
-            surumler = Yazi.Etiket(string.Join("\n", satirlar), 9f, false, Renk.Yazi2, false);
-            Icerik.Controls.Add(surumler);
+            tabloSatir = sirali.Count;
+            tablo.Kutu.SetBounds(0, 0, g, Tema.S(40));
+            Icerik.Controls.Add(tablo.Kutu);
+            tablo.Temizle();
+            tablo.Baslik("Bilgisayarlar · sürüm, güncelleme, disk");
+            foreach (var p in sirali)
+            {
+                var d = p.SonDurum;
+                var v = d?["surum"] ?? "";
+                var sv = SurumOku(v);
+                var parca = new List<string>();
+                parca.Add(sv == null ? "sürüm bilinmiyor" : v + (bu != null && sv < bu ? " (eski)" : ""));
+                var o = d?["oto_guncelle"] ?? "";
+                if (o != "") parca.Add(o == "0" ? "oto. kapalı" : "oto. açık");
+                if (d != null && d.Alan.ContainsKey("ek"))
+                {
+                    if (d["yeniden_bekliyor"] == "1") parca.Add("yeniden başlatma bekliyor");
+                    double gb;
+                    if (double.TryParse(d["bos_gb"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out gb))
+                        parca.Add(gb.ToString("0.#") + " GB boş");
+                    DateTime t;
+                    if (DateTime.TryParseExact(d["sem_tarih"], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t))
+                        parca.Add("güncelleme " + t.ToString("d MMM", new System.Globalization.CultureInfo("tr-TR")));
+                }
+                else if (d != null) parca.Add("ayrıntı için Sem güncellenmeli");
+                if (!p.Acik) parca.Add(d == null ? "kapalı" : "kapalı, son bilinen");
+                bool uyari = d != null && (d["yeniden_bekliyor"] == "1" || (double.TryParse(d["bos_gb"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var bg) && bg < 10) || (sv != null && bu != null && sv < bu));
+                tablo.Ikili(p.Baslik, string.Join(" · ", parca), !p.Acik ? Renk.Yazi3 : uyari ? Renk.HataKoyu : (Color?)null);
+            }
+            tablo.Bitir();
             eskiler = new Buton("Yalnız eskileri güncelle (" + eskiSay + ")", Ik.Esitle, ButonTuru.Ikincil) { Width = g, Visible = eskiSay > 0 };
             eskiler.Click += (s, e) => { EskileriGuncelle = true; DialogResult = DialogResult.OK; Close(); };
             Icerik.Controls.Add(eskiler);
@@ -758,9 +782,8 @@ namespace Sem.Yonetici
             notlar.SetBounds(0, y, g, nh); notlar.Visible = nh > 0; if (nh > 0) y += nh + Tema.S(12);
             if (dagit.Visible) { dagit.Location = new Point(0, y); y += dagit.Height + Tema.S(16); }
             oto.Location = new Point(0, y); y += oto.Height + Tema.S(12);
-            int sh;
-            using (var gr = surumler.CreateGraphics()) sh = Math.Min(Tema.S(170), (int)Math.Ceiling(gr.MeasureString(surumler.Text, surumler.Font, g).Height) + Tema.S(2));
-            surumler.SetBounds(0, y, g, sh); y += sh + Tema.S(8);
+            int sh = Math.Min(Tema.S(230), Tema.S(30) + tabloSatir * Tema.S(26));
+            tablo.Kutu.SetBounds(0, y, g, sh); y += sh + Tema.S(8);
             if (eskiler.Visible) { eskiler.Location = new Point(0, y); y += eskiler.Height + Tema.S(12); }
             y += Tema.S(6);
             dosya.Location = new Point(0, y + (kapat.Height - dosya.Height) / 2);
