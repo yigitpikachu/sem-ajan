@@ -286,6 +286,21 @@ namespace Sem.Yonetici
             }
             Satir("C: sürücüsü", veri["c_bos"]);
             Satir("IP / MAC", pc.Ip + (pc.Mac != "" ? "  ·  " + pc.Mac : ""));
+            // Sorun geçmişi (öğretmenin "Sorun bildir"i ve yöneticinin görüldü/çözüldü işaretleri)
+            var sg = Izleme.SorunGecmisi(pc.Ad);
+            if (sg.Count > 0)
+            {
+                y += Tema.S(10);
+                var su = Yazi.UstBaslik("Sorun geçmişi (" + sg.Count + ")", Renk.Yazi3); su.Location = new Point(0, y); govde.Controls.Add(su);
+                y += Tema.S(24);
+                foreach (var x in sg.Take(30))
+                {
+                    DateTime z; var zm = Izleme.Zaman(x.Zaman, out z) ? z.ToString("d MMM yyyy HH:mm", new System.Globalization.CultureInfo("tr-TR")) : x.Zaman;
+                    var ad = Yazi.Etiket(x.Not == "" ? "(not yok)" : x.Not, 9f, false, x.Olay == "çözüldü" ? Renk.Yazi2 : Renk.Yazi, false); ad.SetBounds(0, y, g - Tema.S(190), Tema.S(20)); ad.AutoEllipsis = true;
+                    var sr = Yazi.Etiket(x.Olay + " · " + zm, 8.5f, false, x.Olay == "bildirildi" ? Renk.Turuncu : x.Olay == "çözüldü" ? Renk.YesilKoyu : Renk.Yazi3, false); sr.SetBounds(g - Tema.S(186), y, Tema.S(186), Tema.S(20)); sr.TextAlign = ContentAlignment.TopRight;
+                    govde.Controls.Add(ad); govde.Controls.Add(sr); y += Tema.S(21);
+                }
+            }
             var progs = veri["programlar"].Split('\n').Where(x => x.Length > 1).ToList();
             y += Tema.S(10);
             var ust = Yazi.UstBaslik("Kurulu programlar (" + progs.Count + ")", Renk.Yazi3); ust.Location = new Point(0, y); govde.Controls.Add(ust);

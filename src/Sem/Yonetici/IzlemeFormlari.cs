@@ -58,6 +58,7 @@ namespace Sem.Yonetici
                     sb.AppendLine("yazici=" + c["yazici"]); sb.AppendLine("saglik=" + c["saglik"]);
                     sb.AppendLine("not=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(c["not"])));
                     File.WriteAllText(Path.Combine(SorunKlasor, ad + ".txt"), sb.ToString());
+                    SorunGecmisiEkle(p.Ad, "bildirildi", c["zaman"], (c["kullanici"] != "" ? c["kullanici"] + ": " : "") + c["not"]);
                     if (c.Veri.Length > 0) File.WriteAllBytes(Path.Combine(SorunKlasor, ad + ".jpg"), c.Veri);
                     try { Baglanti.Gonder(p.Ip, new Mesaj("SORUN_SIL") { ["id"] = id }, 5000); } catch { }
                     var not = c["not"].Trim();
@@ -66,6 +67,35 @@ namespace Sem.Yonetici
                 catch { lock (alinan) alinan.Remove(p.Ad + "_" + id); }
             }
             return yeni;
+        }
+
+        // Sorun geçmişi: bilgisayar başına bildirildi/görüldü/çözüldü olayları (çözülen sorun dosyası silinse de kalır)
+        static string SorunGecmisDosya => Path.Combine(Depo.Klasor, "sorun_gecmisi.txt");
+        static readonly object gecmisKilit = new object();
+
+        public static void SorunGecmisiEkle(string pcAd, string olay, string bildirimZamani, string not)
+        {
+            try
+            {
+                Func<string, string> t = s => (s ?? "").Replace("\t", " ").Replace("\r", " ").Replace("\n", " ").Trim();
+                var satir = t(pcAd) + "\t" + DateTime.Now.ToString("yyyy-MM-dd HH:mm") + "\t" + olay + "\t" + t(bildirimZamani) + "\t" + (t(not).Length > 120 ? t(not).Substring(0, 120) + "…" : t(not));
+                lock (gecmisKilit)
+                {
+                    var l = Depo.GuvenliOku(SorunGecmisDosya).ToList();
+                    l.Add(satir);
+                    if (l.Count > 1000) l.RemoveRange(0, l.Count - 1000);
+                    Depo.GuvenliYaz(SorunGecmisDosya, l);
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>Bir bilgisayarın sorun geçmişi, yeniden eskiye: (işlem zamanı, olay, bildirim zamanı, not).</summary>
+        public static List<(string Zaman, string Olay, string Bildirim, string Not)> SorunGecmisi(string pcAd)
+        {
+            lock (gecmisKilit)
+                return Depo.GuvenliOku(SorunGecmisDosya).Select(x => x.Split('\t')).Where(a => a.Length >= 5 && a[0].Equals(pcAd, StringComparison.OrdinalIgnoreCase))
+                    .Select(a => (a[1], a[2], a[3], a[4])).Reverse().ToList();
         }
 
         public class Sorun { public string Dosya, Pc, PcAd, Zaman, Kullanici, Not, Yazici, Saglik, Resim, Durum; }
@@ -81,6 +111,7 @@ namespace Sem.Yonetici
         {
             var p = pcBul?.Invoke(x.PcAd);
             var ne = durum == "goruldu" ? "görüldü" : "çözüldü";
+            SorunGecmisiEkle(x.PcAd, ne, x.Zaman, x.Not);
             if (p == null || !p.Acik) { kaydet?.Invoke(x.Pc + ": sorun " + ne + " olarak işaretlendi (bilgisayar kapalı, öğretmene bildirim gitmedi)", 0); return; }
             Task.Run(() =>
             {
