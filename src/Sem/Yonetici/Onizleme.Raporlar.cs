@@ -149,6 +149,31 @@ namespace Sem.Arayuz
                 f.Onizleme.Goster(SahteSayfa());
                 return Pencere(f);
             }));
+            l.Add(("46b-raporlar-kontrol-yakinlastirma", () =>
+            {
+                var d = SahteRaporDurumu();
+                var f = new RaporKontrolForm(null, d.Kayitlar[0], d.Kayitlar.Select(k => (k.Ad, k.Tc)).Distinct().ToList());
+                f.Onizleme.Goster(SahteSayfa());
+                f.Onizleme.OnizlemeYakinlastir(2.5f, Tema.S(260), Tema.S(120));
+                return Pencere(f);
+            }));
+            l.Add(("48-raporlar-eksik-raporlar", () =>
+            {
+                var d = SahteRaporDurumu(); d.Yetki = "yonet";
+                foreach (var (tc, ad, no, eg) in new[] { (14, "Osman Kaya", "9124417", "Özel eğitim"), (27, "Ece Kaya", "", "Özel eğitim"), (35, "Yunus Emre Kılıç", "9117904", "Kaynaştırma"),
+                    (52, "Zehra Özsoy", "", "Özel eğitim"), (83, "Kerem Aydın", "", "Özel eğitim"), (91, "Selin Koç", "", "Kaynaştırma"), (95, "Ahmet Yılmaz", "8977120", "Özel eğitim"), (71, "Defne Şahin", "9001288", "Özel eğitim") })
+                    d.Ogrenciler.Add((SahteTc(tc), ad, no, eg));
+                d.ListeSayisi = d.Ogrenciler.Count; d.ListeZaman = Zaman(-2, 11);
+                RaporGorunumu.OnizlemeDurum = d;
+                var f = new RaporPenceresi(null);
+                f.CreateControl(); f.Gorunum.OnizlemeSec("liste:" + SahteTc(91), "yok");
+                return Pencere(f);
+            }));
+            l.Add(("49-raporlar-ogrenci-listesi-yapistir", () =>
+            {
+                var f = new OgrenciListesiForm(null, 112, Zaman(-2, 11));
+                return Pencere(f);
+            }));
             l.Add(("47-raporlar-atlananlar", () =>
             {
                 var d = SahteRaporDurumu();

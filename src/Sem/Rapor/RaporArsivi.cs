@@ -1142,9 +1142,9 @@ namespace Sem.Rapor
                 ["atlananlar"] = atl.Select(k => new Dictionary<string, object>
                 {
                     ["id"] = k.Id, ["neden"] = k.Neden, ["gonderen"] = k.Gonderen, ["dosya"] = k.DosyaAdi, ["tarih"] = k.MesajTarihi != "" ? k.MesajTarihi : k.Eklendi,
-                    ["yoksay"] = k.YokSay, ["foto"] = k.Foto, ["metin"] = gorme ? "" : (k.Metin ?? ""), ["var"] = k.Dosya != "" && File.Exists(Path.Combine(AtlananKlasor, k.Dosya)),
+                    ["yoksay"] = k.YokSay, ["foto"] = k.Foto, ["metin"] = gorme ? "" : (k.Metin ?? ""), ["var"] = (k.Dosya != "" && File.Exists(Path.Combine(AtlananKlasor, k.Dosya))) || k.Mesaj > 0,
                 }).ToList(),
-                ["ogrenciler"] = yetki != "tam" ? new List<Dictionary<string, object>>() : liste.Select(o => new Dictionary<string, object> { ["tc"] = o.Tc, ["ad"] = o.TamAd, ["no"] = o.No, ["egitim"] = o.Egitim }).ToList(),
+                ["ogrenciler"] = yetki != "tam" && yetki != "yonet" ? new List<Dictionary<string, object>>() : liste.Select(o => new Dictionary<string, object> { ["tc"] = o.Tc, ["ad"] = o.TamAd, ["no"] = o.No, ["egitim"] = o.Egitim }).ToList(),
                 ["olaylar"] = ol,
             };
             r.Veri = Encoding.UTF8.GetBytes(Json.Serialize(d));
@@ -1388,16 +1388,61 @@ namespace Sem.Rapor
             var yol = k.Durum == "kontrol" ? Path.Combine(Bekleyen, k.Dosya) : k.Durum == "yok" ? Path.Combine(AtlananKlasor, k.Dosya) : Path.Combine(Kok(), k.Dosya);
             if (k.Dosya == "" || !File.Exists(yol)) yol = Path.Combine(Yedek, k.Hash + ".pdf");
             if (!File.Exists(yol)) return (null, null);
-            var ad = k.Durum == "kontrol" ? "Kontrol - " + (k.Ad != "" ? k.Ad : k.Id) + ".pdf" : k.Durum == "yok" ? "Atlanan - " + (k.DosyaAdi != "" ? Path.GetFileNameWithoutExtension(k.DosyaAdi) : k.Id) + ".pdf" : Path.GetFileName(k.Dosya);
+            var uz = Path.GetExtension(yol); if (uz == "") uz = ".pdf";
+            var ad = k.Durum == "kontrol" ? "Kontrol - " + (k.Ad != "" ? k.Ad : k.Id) + ".pdf" : k.Durum == "yok" ? "Atlanan - " + (k.DosyaAdi != "" ? Path.GetFileNameWithoutExtension(k.DosyaAdi) : k.Id) + uz : Path.GetFileName(k.Dosya);
             return (ad, File.ReadAllBytes(yol));
         }
+
+        /// <summary>
+        /// Kopyası saklanmamış atlanan dosya (eski sürümlerden kalanlar, büyük/OCR'siz atlananlar): önizleme istenince Telegram'dan
+        /// mesaj numarasıyla yeniden indirilir; 5 MB'a kadar olanı 30 gün saklanır, bir daha indirilmez (Osman 1.9.8).
+        /// </summary>
+        static void AtlananiIndir(RaporKayit k)
+        {
+            if (k.Mesaj <= 0 || !bagli) return;
+            var ids = (k.Mesajlar != "" ? k.Mesajlar : k.Mesaj.ToString()).Split(',').Select(s => { int.TryParse(s, out var i); return i; }).Where(i => i > 0).Take(1).ToList();
+            try
+            {
+                Calistir(async () =>
+                {
+                    if (!await tgKilit.WaitAsync(TimeSpan.FromSeconds(40))) return;
+                    try
+                    {
+                        if (tg == null) return;
+                        var l = await tg.MesajlarAl(ids);
+                        var o = l.FirstOrDefault(); if (o == null) return;
+                        var veri = await tg.Indir(o);
+                        if (veri == null || veri.Length == 0) return;
+                        var uz = o.Pdf ? ".pdf" : Path.GetExtension(o.DosyaAdi ?? "").ToLowerInvariant();
+                        if (uz != ".png" && uz != ".jpeg" && uz != ".jpg" && uz != ".pdf") uz = ".jpg";
+                        Directory.CreateDirectory(AtlananKlasor);
+                        var ad = k.Id + uz;
+                        File.WriteAllBytes(Path.Combine(AtlananKlasor, ad), veri);
+                        lock (kilit) k.Dosya = ad;
+                        DizinKaydet();
+                        // 5 MB'tan büyükse bu seferlik gösterilir, sonra silinir (disk dolmasın)
+                        if (veri.Length > 5 * 1024 * 1024) buyukGecici = Path.Combine(AtlananKlasor, ad);
+                    }
+                    finally { tgKilit.Release(); }
+                });
+            }
+            catch (Exception e) { Gunluk("Atlanan önizleme indirilemedi (" + k.Id + "): " + e.Message); }
+        }
+        static string buyukGecici;
 
         static Mesaj DosyaVer(string id, string kim, string kullanici, string amac)
         {
             RaporKayit k; lock (kilit) k = dizin.FirstOrDefault(x => x.Id == id);
             if (k == null) return Mesaj.Hata("Rapor bulunamadı.");
             var (ad, veri) = DosyaOku(k);
-            if (veri == null) return Mesaj.Hata("Dosya bulunamadı.");
+            if (veri == null && k.Durum == "yok") { AtlananiIndir(k); (ad, veri) = DosyaOku(k); }
+            if (buyukGecici != null)
+            {
+                try { File.Delete(buyukGecici); } catch { }
+                lock (kilit) if (k.Dosya != "" && buyukGecici.EndsWith(k.Dosya)) k.Dosya = "";
+                buyukGecici = null; DizinKaydet();
+            }
+            if (veri == null) return Mesaj.Hata(k.Durum == "yok" ? (bagli ? "Dosya Telegram'da bulunamadı (mesaj silinmiş olabilir)." : "Dosya saklanmamış; Telegram bağlantısı kurulunca açılabilir.") : "Dosya bulunamadı.");
             var islem = amac == "yazdir" ? "yazdırdı" : amac == "kaydet" ? "masaüstüne kaydetti" : amac == "kontrol" ? "kontrol için açtı" : "açtı";
             ErisimYaz(kim, kullanici, islem, (k.Ad != "" ? k.Ad : "?") + " · " + (k.Tur != "" ? k.Tur : "?") + (k.Tc != "" ? " · TC " + k.Tc : "") + " (" + ad + ")");
             var r = Mesaj.Basari();

@@ -94,7 +94,7 @@ namespace Sem.Rapor
                     tasima = m["hedef"]; tasimaBitis = DateTime.Now.AddHours(1);
                     return Mesaj.Basari();
                 case "RAPOR_TASI_BASLA": return !panel ? Mesaj.Hata(PanelYok) : TasiBasla(m["kaynak"]);
-                case "RAPOR_LISTE": return !panel ? Mesaj.Hata(PanelYok) : Kaydet(ListeYukle(m.Veri != null && m.Veri.Length > 0 ? Encoding.UTF8.GetString(m.Veri) : m["metin"]), kim, kullanici, "öğrenci listesini güncelledi", "");
+                case "RAPOR_LISTE": return Izinli(yetki, true) ?? Kaydet(ListeYukle(m.Veri != null && m.Veri.Length > 0 ? Encoding.UTF8.GetString(m.Veri) : m["metin"]), kim, kullanici, "öğrenci listesini güncelledi", "");
                 case "RAPOR_ERISIM": return !panel ? Mesaj.Hata(PanelYok) : ErisimListe();
                 case "RAPOR_DENETLE": if (!panel) return Mesaj.Hata(PanelYok); denetimIste = true; uyandir.Set(); return Mesaj.Basari();
                 case "RAPOR_ONAR": return !panel ? Mesaj.Hata(PanelYok) : Kaydet(Onar(m["id"]), kim, kullanici, "yedekten geri yükledi", m["id"] == "" ? "bütün sorunlu dosyalar" : m["id"]);
@@ -392,7 +392,7 @@ namespace Sem.Rapor
             }
             if (islem != "kontrol") return Mesaj.Hata("Bilinmeyen işlem");
             // Dosyası saklanmışsa (okunamayan, yok sayılan) Telegram'a gerek kalmadan kontrole geçer
-            var yerel = k.Dosya != "" ? Path.Combine(AtlananKlasor, k.Dosya) : "";
+            var yerel = k.Dosya != "" && k.Dosya.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? Path.Combine(AtlananKlasor, k.Dosya) : "";
             if (yerel != "" && File.Exists(yerel))
             {
                 lock (kilit)

@@ -529,8 +529,13 @@ namespace Sem.Ajan
             int ly = Tema.S(150), lh = Icerik.Height - ly - Tema.S(Olcu.Buton + 20);
             var kutuZemin = new Panel { Location = new Point(0, ly), Size = new Size(g, lh), BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
             kutuZemin.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.Doldur(e.Graphics, new RectangleF(0, 0, kutuZemin.Width - 1, kutuZemin.Height - 1), Tema.S(Olcu.KartYaricap), Renk.Alan); };
-            liste = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Renk.Alan, Padding = new Padding(0) };
-            liste.ControlAdded += (s, e) => e.Control.Width = liste.ClientSize.Width - liste.Padding.Horizontal;
+            // Cihazlar küçük kartlar halinde, satır başına 3 (Osman 1.9.8): adlar sığar, çok cihaz tek bakışta görünür
+            liste = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoScroll = true, BackColor = Renk.Alan, Padding = new Padding(0) };
+            liste.ControlAdded += (s, e) =>
+            {
+                int ara = Tema.S(6), w = (liste.ClientSize.Width - liste.Padding.Horizontal - 2 * ara - SystemInformation.VerticalScrollBarWidth - Tema.S(2)) / 3;
+                e.Control.Width = w; e.Control.Margin = new Padding(0, 0, (liste.Controls.Count - 1) % 3 == 2 ? 0 : ara, ara);
+            };
             liste.Paint += (s, e) =>
             {
                 if (liste.Controls.Count > 0) return;
@@ -809,8 +814,8 @@ namespace Sem.Ajan
             static string Boyut(long b) => b >= 1024 * 1024 ? (b / 1024.0 / 1024).ToString("0.0") + " MB" : Math.Max(1, b / 1024) + " KB";
         }
 
-        /// <summary>Cihaz satırı (B10): renkli simge karesi (bilgisayar mavi, telefon turuncu), ad, durum; sağda yuvarlak seçim işareti.
-        /// Gönderirken durumun altında ince ilerleme çubuğu. Üzerine gelince beyaz zemin.</summary>
+        /// <summary>Küçük cihaz kartı (1.9.8): üstte renkli simge karesi (bilgisayar mavi, telefon turuncu) ve sağda seçim dairesi,
+        /// altta ad ve durum. Seçiliyken mavi çerçeve + açık mavi zemin; gönderirken en altta ince ilerleme çubuğu.</summary>
         class CihazKarti : Control
         {
             public readonly string Id, Ad, Alt, Simge, Tur;
@@ -826,7 +831,7 @@ namespace Sem.Ajan
                 Id = id; Ad = ad; Tur = tur;
                 SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
                 BackColor = Renk.Alan; Cursor = Cursors.Hand;
-                Size = Tema.S(400, 48); Margin = Padding.Empty;
+                Size = Tema.S(160, 86); Margin = Padding.Empty;
                 if (tur == "telefon" || tur == "diger") { Simge = Ik.Telefon; Alt = (grupYaModel != "" ? grupYaModel + "  ·  " : "") + "Telefon"; renk = Renk.Turuncu; }
                 else
                 {
@@ -845,24 +850,25 @@ namespace Sem.Ajan
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics; Tema.Kaliteli(g); g.Clear(BackColor);
-                var r = new RectangleF(0, 0, Width - 1, Height - 1);
-                if (uzerinde) Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), Renk.Yuzey);
-                var ik = new RectangleF(Tema.S(8), (Height - Tema.S(32)) / 2f, Tema.S(32), Tema.S(32));
+                var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+                var zemin = Secili ? Renk.VurguZemin : uzerinde ? Color.FromArgb(0xFB, 0xFB, 0xFC) : Renk.Yuzey;
+                Tema.Doldur(g, r, Tema.S(Olcu.Yaricap + 2), zemin, Secili ? Renk.Mavi : Renk.Cizgi);
+                float p = Tema.S(10);
+                var ik = new RectangleF(p, p, Tema.S(28), Tema.S(28));
                 Tema.IkonKare(g, ik, Simge, renk);
-                float x = ik.Right + Tema.S(12), w = Width - x - Tema.S(44);
+                // Sağ üstte seçim dairesi: seçili mavi dolu + tik, değilse ince halka; hata kırmızı
+                float c = Tema.S(16);
+                var d = new RectangleF(Width - p - c, p + (ik.Height - c) / 2f, c, c);
+                if (Durum == 3) Tema.Ikon(g, Ik.HataDaire, d, 16, Renk.Hata);
+                else if (Durum == 2) Tema.Ikon(g, Ik.TikDaire, d, 16, Renk.Yesil);
+                else if (Secili) { using (var b = new SolidBrush(Renk.Mavi)) g.FillEllipse(b, d); Tema.Ikon(g, Ik.Tik, d, 10, Color.White, 2f); }
+                else using (var pen = new Pen(Renk.Yazi3, Tema.S(1.2f))) g.DrawEllipse(pen, d);
                 string alt = Durum == 2 ? "Gönderildi" : Durum == 3 ? (Not != "" ? Not : "Gönderilemedi") : Durum == 1 ? (Ilerleme > 0 ? "Gönderiliyor %" + (int)(Ilerleme * 100) : "Onay bekleniyor…") : Alt;
                 var altRenk = Durum == 2 ? Renk.YesilKoyu : Durum == 3 ? Renk.HataKoyu : Durum == 1 ? Renk.MaviKoyu : Renk.Yazi2;
-                bool cubuk = Durum == 1 && Ilerleme > 0;
-                float ust = Height / 2f - Tema.S(cubuk ? 21 : 18);
-                Tema.YaziCiz(g, Ad, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, ust, w, Tema.S(18)));
-                Tema.YaziCiz(g, alt, Tema.Yazi(Tema.Pt.Ikincil), altRenk, new RectangleF(x, ust + Tema.S(18), w, Tema.S(17)));
-                if (cubuk) Tema.Ilerleme(g, new RectangleF(x, ust + Tema.S(37), Math.Min(w, Tema.S(160)), Tema.S(3)), Ilerleme);
-                // Sağda seçim dairesi: seçili mavi dolu + tik, değilse ince halka
-                float c = Tema.S(18);
-                var d = new RectangleF(Width - Tema.S(14) - c, (Height - c) / 2f, c, c);
-                if (Durum == 3) Tema.Ikon(g, Ik.HataDaire, d, 18, Renk.Hata);
-                else if (Secili) { using (var b = new SolidBrush(Renk.Mavi)) g.FillEllipse(b, d); Tema.Ikon(g, Ik.Tik, d, 12, Color.White, 2f); }
-                else using (var pen = new Pen(Renk.Yazi3, Tema.S(1.2f))) g.DrawEllipse(pen, d);
+                float w = Width - 2 * p, y = ik.Bottom + Tema.S(8);
+                Tema.YaziCiz(g, Ad, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(p, y, w, Tema.S(18)));
+                Tema.YaziCiz(g, alt, Tema.Yazi(Tema.Pt.Ikincil), altRenk, new RectangleF(p, y + Tema.S(18), w, Tema.S(16)));
+                if (Durum == 1 && Ilerleme > 0) Tema.Ilerleme(g, new RectangleF(p, Height - Tema.S(7), w, Tema.S(3)), Ilerleme);
             }
         }
     }
