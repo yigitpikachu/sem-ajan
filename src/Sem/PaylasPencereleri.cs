@@ -478,6 +478,8 @@ namespace Sem.Ajan
                 // Hizmet dosyaları bu kullanıcının kimliğiyle açar (bürünme izni gerekir)
                 p = new NamedPipeClientStream(".", Sabitler.PaylasPipe, PipeDirection.InOut, PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Impersonation);
                 p.Connect(3000);
+                // Kimliğimize bürünebilecek sunucu yalnız Sem hizmeti olabilir (hizmet dururken açılan sahte boruya bağlanılmaz)
+                if (!Yerel.BoruSunucusuHizmetMi(p)) { p.Dispose(); p = null; return false; }
                 yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
                 var oku = new StreamReader(p, new UTF8Encoding(false));
                 new Thread(() =>

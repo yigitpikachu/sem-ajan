@@ -74,7 +74,7 @@ namespace Sem.Yonetici
             FormBorderStyle = FormBorderStyle.None; Padding = new Padding(1);
             // Kenara yakın fare olayları (iç denetimlerin üstünde olsa bile) pencereyi boyutlandırır
             Application.AddMessageFilter(new KenarFiltresi(this, () => Tema.S(7)));
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            if (ModernForm.UygulamaIkonu != null) Icon = ModernForm.UygulamaIkonu;
 
             // ------------------------------------------------ Yan menü (216 px, #F2F2F4)
             yan = new Panel { Dock = DockStyle.Left, Width = Tema.S(Olcu.YanMenu), BackColor = Renk.YanMenu };
@@ -115,8 +115,8 @@ namespace Sem.Yonetici
             gorunumSec.Degisti += (s, e) => GorunumDegistir(gorunumSec.Secili == 1);
             yenileBtn = new Buton("", Ik.Yenile, ButonTuru.Sade) { Size = Tema.S(30, 28) };
             tumunuSec = new Buton("", Ik.HepsiniSec, ButonTuru.Sade) { Size = Tema.S(30, 28) };
-            var ipucu = new ToolTip();
-            ipucu.SetToolTip(gorunumSec, "Kart ya da liste görünümü"); ipucu.SetToolTip(yenileBtn, "Yenile"); ipucu.SetToolTip(tumunuSec, "Tümünü seç");
+            islemIpucu.SetToolTip(gorunumSec, "Kart ya da liste görünümü"); islemIpucu.SetToolTip(yenileBtn, "Yenile"); islemIpucu.SetToolTip(tumunuSec, "Tümünü seç");
+            Disposed += (s, e) => islemIpucu.Dispose();
             pencereDugmeleri = new PencereDugmeleri(this);
             arac.Controls.AddRange(new Control[] { araKutu, gorunumSec, yenileBtn, tumunuSec, pencereDugmeleri });
             ToplantiDugmesiKur(arac);
@@ -325,13 +325,20 @@ namespace Sem.Yonetici
 
         static string JetonDosyasi => Path.Combine(Depo.Klasor, "yeniden.jeton");
 
+        /// <summary>Dosyada jetonun kendisi değil özeti durur: dosyayı okuyan biri jetonu kullanamaz.</summary>
+        static string JetonOzeti(string jeton)
+        {
+            using (var h = System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(h.ComputeHash(System.Text.Encoding.UTF8.GetBytes("sem-jeton:" + jeton)));
+        }
+
         static bool JetonGecerli(string jeton)
         {
             try
             {
                 if (!File.Exists(JetonDosyasi)) return false;
                 bool taze = (DateTime.Now - File.GetLastWriteTime(JetonDosyasi)).TotalSeconds < 90;
-                bool esit = File.ReadAllText(JetonDosyasi).Trim() == jeton;
+                bool esit = File.ReadAllText(JetonDosyasi).Trim() == JetonOzeti(jeton);
                 File.Delete(JetonDosyasi); // tek kullanımlık
                 return taze && esit;
             }
@@ -347,7 +354,7 @@ namespace Sem.Yonetici
             if (pencereAcik && oturumAcik)
             {
                 var jeton = Guid.NewGuid().ToString("N");
-                try { File.WriteAllText(JetonDosyasi, jeton); arg += " /ac:" + jeton; } catch { }
+                try { File.WriteAllText(JetonDosyasi, JetonOzeti(jeton)); arg += " /ac:" + jeton; } catch { }
             }
             else if (pencereAcik) arg = "/yonetim /yeniden";
             if (pencereAcik && WindowState == FormWindowState.Minimized) arg += " /kucuk";
@@ -373,7 +380,7 @@ namespace Sem.Yonetici
                 }
             }
             catch { }
-            ListeyiCiz(); SecimGuncelle(); Yenile(); yenile.Start(); onizlemeZaman.Start();
+            ListeyiCiz(); SecimGuncelle(); Yenile(); yenile.Start(); onizlemeZaman.Start(); BostaKilitKur();
             try { SorunRozeti(); } catch { }
             try { SaglikTaramasiKur(); } catch { }
             try { OzellikZamaniKur(); } catch { }
@@ -384,7 +391,47 @@ namespace Sem.Yonetici
             });
         }
 
-        /// <summary>Şifre bu oturumda bir kez sorulur.</summary>
+        // ------------------------------------------------------------------ Boşta kilit
+        // Panel açıkken bilgisayar 15 dakika kullanılmazsa ya da Windows kilitlenirse oturum kapanır: pencere gizlenir,
+        // tekrar açınca şifre sorulur. Başka bir Sem penceresi (uzak masaüstü, dosya aktarımı vb.) açıkken kilitlenmez.
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref SonGirdi g);
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct SonGirdi { public uint Boy; public uint Zaman; }
+        const int BostaKilitDakika = 15;
+        System.Windows.Forms.Timer bostaZaman;
+
+        static double BostaDakika()
+        {
+            var g = new SonGirdi { Boy = 8 };
+            if (!GetLastInputInfo(ref g)) return 0;
+            return unchecked((uint)Environment.TickCount - g.Zaman) / 60000.0;
+        }
+
+        void BostaKilitKur()
+        {
+            if (bostaZaman != null) return;
+            bostaZaman = new System.Windows.Forms.Timer { Interval = 30000 };
+            bostaZaman.Tick += (s, e) => { if (oturumAcik && BostaDakika() >= BostaKilitDakika) OturumuKilitle("boşta kaldı"); };
+            bostaZaman.Start();
+            Microsoft.Win32.SystemEvents.SessionSwitch += WindowsKilitlendi;
+            Disposed += (s, e) => { Microsoft.Win32.SystemEvents.SessionSwitch -= WindowsKilitlendi; bostaZaman.Dispose(); };
+        }
+
+        void WindowsKilitlendi(object s, Microsoft.Win32.SessionSwitchEventArgs e)
+        {
+            if (e.Reason != Microsoft.Win32.SessionSwitchReason.SessionLock) return;
+            try { BeginInvoke((Action)(() => { if (oturumAcik) OturumuKilitle("Windows kilitlendi"); })); } catch { }
+        }
+
+        void OturumuKilitle(string neden)
+        {
+            if (cikiliyor) return;
+            foreach (Form f in Application.OpenForms) if (f != this && f.Visible) return;
+            oturumAcik = false;
+            if (Visible) Hide();
+            try { PanelKaydi("oturum kilitlendi (" + neden + ")"); } catch { }
+        }
+
+        /// <summary>Şifre oturumda bir kez sorulur; boşta kalınca ya da Windows kilitlenince yeniden sorulur.</summary>
         bool Yetki()
         {
             if (oturumAcik) return true;
@@ -444,10 +491,13 @@ namespace Sem.Yonetici
             }
         }
 
+        bool golgeVerildi;
+
         void KoseleriAyarla()
         {
             if (!IsHandleCreated) return;
             if (!dwmYuvarlak) dwmYuvarlak = Tema.KoseleriYuvarla(Handle); // Windows 11: sistemin yumuşak köşesi
+            if (!golgeVerildi) golgeVerildi = Tema.YumusakGolge(Handle); // pencerenin etrafında hafif gölge (Osman 1.9.10)
             bool tam = WindowState == FormWindowState.Maximized;
             // Kenar payı yok: boyutlandırma KenarFiltresi ile içerik üstünden de çalışır. Windows 10'da yalnız 1 piksellik kenar çizgisi.
             var pd = new Padding(tam || dwmYuvarlak ? 0 : 1);
@@ -739,7 +789,7 @@ namespace Sem.Yonetici
                 try { BeginInvoke((Action)(() => { if (ayarlar.RaporPc == "") { ayarlar.RaporPc = ad; ayarlar.Yaz(); } })); } catch { }
                 return;
             }
-            else if (ayarlar.RaporPc != p.Ad)
+            else if (!string.Equals(ayarlar.RaporPc, p.Ad, StringComparison.OrdinalIgnoreCase))
             {
                 // Seçili rapor bilgisayarı başkası (taşındı ya da yedekten kuruldu): bu eski kopya durur, iki yerden alınmaz
                 lock (raporKisayolGonderildi)
@@ -786,15 +836,15 @@ namespace Sem.Yonetici
         {
             if (!d.Alan.ContainsKey("rapor_kisayol") || raporPc == null) return;
             Mesaj gonder = null, yedek = null;
-            if (p.Ad == raporPc.Ad && d.Alan.ContainsKey("rapor_izin") && !string.Equals(d["rapor_izin"], ayarlar.RaporIzinMetni(), StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(p.Ad, raporPc.Ad, StringComparison.OrdinalIgnoreCase) && d.Alan.ContainsKey("rapor_izin") && !string.Equals(d["rapor_izin"], ayarlar.RaporIzinMetni(), StringComparison.OrdinalIgnoreCase))
                 gonder = new Mesaj("RAPOR_IZINLER") { ["izinler"] = ayarlar.RaporIzinMetni() };
             // Yedek bilgisayarı: adı (ve açıksa güncel adresi) rapor bilgisayarında doğru mu
-            if (p.Ad == raporPc.Ad && d.Alan.ContainsKey("rapor_yedek"))
+            if (string.Equals(p.Ad, raporPc.Ad, StringComparison.OrdinalIgnoreCase) && d.Alan.ContainsKey("rapor_yedek"))
             {
-                Pc yp = null; if (ayarlar.RaporYedek != "") lock (pcKilit) yp = pcler.FirstOrDefault(x => x.Ad == ayarlar.RaporYedek);
+                Pc yp = null; if (ayarlar.RaporYedek != "") lock (pcKilit) yp = pcler.FirstOrDefault(x => string.Equals(x.Ad, ayarlar.RaporYedek, StringComparison.OrdinalIgnoreCase));
                 var olan = d["rapor_yedek"].Split('|');
                 bool dogru = ayarlar.RaporYedek == "" ? d["rapor_yedek"] == ""
-                    : olan[0] == ayarlar.RaporYedek && (yp == null || !yp.Acik || (olan.Length > 1 && olan[1] == yp.Ip));
+                    : string.Equals(olan[0], ayarlar.RaporYedek, StringComparison.OrdinalIgnoreCase) && (yp == null || !yp.Acik || (olan.Length > 1 && olan[1] == yp.Ip));
                 if (!dogru) yedek = new Mesaj("RAPOR_YEDEK") { ["hedef"] = ayarlar.RaporYedek == "" ? "" : (yp?.Ip ?? "") + "|" + ayarlar.RaporYedek }; // "ip|ad"
             }
             string seviye; ayarlar.RaporErisim.TryGetValue(p.Ad, out seviye);
@@ -1320,9 +1370,21 @@ namespace Sem.Yonetici
                         {
                             // Pencere gizli ya da simge durumundayken kartlar çizilmez (açılınca PaneliAc/OnResize çizer)
                             if (!Gorunur) return;
-                            ListeyiCiz();
+                            var imza = ListeImzasi();
+                            // Değişiklik yoksa yeniden çizilmez; imzada olmayan bir alan eskimesin diye en geç dakikada bir çizilir
+                            if (imza != sonListeImza || (DateTime.Now - sonCizim).TotalSeconds >= 60) { sonListeImza = imza; ListeyiCiz(); }
                             if (duyuruDegisti && sayfaDuyuru.Visible) DuyurulariCiz();
-                            bool bekleyen; lock (pcKilit) bekleyen = pcler.Any(p => p.Acik && p.Onizleme == null && p.OnizlemeHata == "");
+                            bool bekleyen;
+                            if (ayarlar.Liste)
+                            {
+                                var sec = kartlar.Values.Where(k => k.Secili).Select(k => k.Pc).ToList();
+                                bekleyen = sec.Count == 1 && sec[0].Acik && sec[0].Onizleme == null && sec[0].OnizlemeHata == "";
+                            }
+                            else
+                            {
+                                var gorunum = izgara.ClientRectangle;
+                                bekleyen = kartlar.Values.Any(k => k.Visible && k.Parent == izgara && gorunum.IntersectsWith(k.Bounds) && k.Pc.Acik && k.Pc.Onizleme == null && k.Pc.OnizlemeHata == "");
+                            }
                             if (bekleyen) OnizlemeYenile();
                         }));
                     }
@@ -1331,15 +1393,48 @@ namespace Sem.Yonetici
             });
         }
 
+        string sonListeImza = "";
+        DateTime sonCizim = DateTime.MinValue;
+
+        string ListeImzasi()
+        {
+            List<Pc> kopya;
+            lock (pcKilit) kopya = pcler.OrderBy(p => p.Ad, StringComparer.OrdinalIgnoreCase).ToList();
+            var sb = new System.Text.StringBuilder();
+            sb.Append(ToplantiAcik ? "T:" + ToplantiSaati : "T0").Append('|').Append(araKutu.Text.Trim());
+            foreach (var p in kopya)
+            {
+                var d = p.SonDurum;
+                sb.Append('\n').Append(p.Ad).Append('|').Append(p.Baslik).Append('|').Append(p.Grup).Append('|').Append(p.Simge)
+                  .Append('|').Append(p.Ip).Append('|').Append(p.Acik ? '1' : '0').Append('|').Append(p.Hata)
+                  .Append('|').Append(PcBilgi.Durum(p).metin).Append('|').Append(PcBilgi.Kapanis(p))
+                  .Append('|').Append(PcBilgi.AcikSure(p, false))
+                  .Append('|').Append(d?["otomatik"]).Append('|').Append(d?["kullanici"]).Append('|').Append(d?["surum"])
+                  .Append('|').Append(d?["yazici"]).Append('|').Append(d?["isler"]);
+            }
+            return sb.ToString();
+        }
+
         /// <summary>Açık bilgisayarların ekranından küçük görüntü alır (kartlardaki canlı önizleme).</summary>
         void OnizlemeYenile()
         {
             if (!ayarlar.Onizleme || !Visible || WindowState == FormWindowState.Minimized || !sayfaPc.Visible) return;
-            // Liste görünümünde yalnız denetçide gösterilen (tek seçili) bilgisayarın görüntüsü alınır: Müdür bilgisayarı yorulmasın
-            var tek = ayarlar.Liste ? kartlar.Values.Where(k => k.Secili).Select(k => k.Pc).ToList() : null;
-            if (tek != null && tek.Count != 1) return;
+            // Liste görünümünde yalnız denetçide gösterilen (tek seçili), kart görünümünde yalnız ekranda görünen kartların görüntüsü alınır
+            List<Pc> hedefler;
+            if (ayarlar.Liste)
+            {
+                hedefler = kartlar.Values.Where(k => k.Secili).Select(k => k.Pc).ToList();
+                if (hedefler.Count != 1) return;
+            }
+            else
+            {
+                var gorunum = izgara.ClientRectangle;
+                hedefler = kartlar.Values.Where(k => k.Visible && k.Parent == izgara && gorunum.IntersectsWith(k.Bounds)).Select(k => k.Pc).ToList();
+                if (hedefler.Count == 0) return;
+            }
             if (Interlocked.Exchange(ref onizleniyor, 1) == 1) return;
-            List<Pc> acik; lock (pcKilit) acik = (tek ?? pcler).Where(p => p.Acik).ToList();
+            List<Pc> acik; lock (pcKilit) acik = hedefler.Where(p => p.Acik).ToList();
+            if (acik.Count == 0) { Interlocked.Exchange(ref onizleniyor, 0); return; }
             Task.Run(() =>
             {
                 try
@@ -1396,7 +1491,13 @@ namespace Sem.Yonetici
                         if (e.Button != MouseButtons.Right) return;
                         // Seçili olmayan karta sağ tık: önceki seçim bırakılır, menü yalnız bu bilgisayar için açılır
                         var kk = (PcKart)s;
-                        if (!kk.Secili) { foreach (var x in kartlar.Values) if (x != kk && x.Secili) x.Secili = false; kk.Secili = true; }
+                        if (!kk.Secili)
+                        {
+                            secimDegisiyor = true;
+                            try { foreach (var x in kartlar.Values) if (x != kk && x.Secili) x.Secili = false; kk.Secili = true; }
+                            finally { secimDegisiyor = false; }
+                            SecimGuncelle();
+                        }
                         DigerMenu().ImlecteGoster(this);
                     };
                     kartlar[p.Ad] = k; izgara.Controls.Add(k);
@@ -1460,6 +1561,8 @@ namespace Sem.Yonetici
             tepsi.Text = "Sem Ajan  ·  " + acik + " / " + toplam + " açık" + (ToplantiAcik ? " · toplantı" : "");
             DenetciGuncelle();
             Yerlestir();
+            sonListeImza = ListeImzasi();
+            sonCizim = DateTime.Now;
         }
 
         void GrupSec(string kod)
@@ -1692,7 +1795,7 @@ namespace Sem.Yonetici
             {
                 if (f.ShowDialog(this) != DialogResult.OK || !f.TekrarGonder) return;
                 // Okumayanlar: ulaştığı hâlde okumayanlar ve gönderirken kapalı olup ulaşmayanlar
-                Func<Pc, bool> hedefte = p => (k.Ulasan.Contains(p.Ad) || k.Hedef.Contains(p.Ad, StringComparer.OrdinalIgnoreCase)) && !k.Okuyan.ContainsKey(p.Ad);
+                Func<Pc, bool> hedefte = p => (k.Ulasan.Contains(p.Ad, StringComparer.OrdinalIgnoreCase) || k.Hedef.Contains(p.Ad, StringComparer.OrdinalIgnoreCase)) && !k.Okuyan.ContainsKey(p.Ad);
                 List<Pc> h, kapali; lock (pcKilit) { h = pcler.Where(p => p.Acik && hedefte(p)).ToList(); kapali = pcler.Where(p => !p.Acik && hedefte(p)).ToList(); }
                 if (h.Count == 0) { Tost("Okumayan bilgisayarların hepsi şu an kapalı."); return; }
                 HedefKaydet(h, kapali);
@@ -2299,7 +2402,7 @@ namespace Sem.Yonetici
                     var d = Baglanti.Gonder(ip, new Mesaj("DURUM"), 4000);
                     lock (pcKilit)
                     {
-                        var p = pcler.FirstOrDefault(x => x.Ad == d["ad"]);
+                        var p = pcler.FirstOrDefault(x => string.Equals(x.Ad, d["ad"], StringComparison.OrdinalIgnoreCase));
                         if (p == null) pcler.Add(p = new Pc { Ad = d["ad"] });
                         p.Ip = ip; p.Mac = d["mac"]; p.SonDurum = d; p.Acik = true; p.SonGorulme = DateTime.Now;
                         Depo.ListeYaz(pcler);
@@ -2316,6 +2419,7 @@ namespace Sem.Yonetici
             var h = Hedefler(false); if (h == null) return;
             if (MK.Sor(this, "Listeden çıkarılsın mı?", string.Join(", ", h.Select(p => p.Baslik)) + "\n\nSem Ajan açık olduğu sürece tekrar görünür. Tamamen kaldırmak için o bilgisayarda Sem.exe'yi çalıştırıp \"Kaldır\" deyin.", "Çıkar", true) != true) return;
             lock (pcKilit) { pcler.RemoveAll(p => h.Contains(p)); Depo.ListeYaz(pcler); }
+            foreach (var p in h) { var img = p.Onizleme; p.Onizleme = null; img?.Dispose(); }
             ListeyiCiz(); SecimGuncelle();
         }
 

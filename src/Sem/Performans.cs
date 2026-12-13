@@ -431,7 +431,7 @@ namespace Sem.Ajan
             lock (ik)
                 if ((Uzun.Contains(islem) || islem == "diskonar") && KayitlariOku().Any(x => (x.Islem == islem || x.Islem == "checkup" || islem == "checkup") && Uzun.Contains(x.Islem) && x.Durum == "s" && suren.Contains(x.Id)))
                     return Mesaj.Hata("Bu işlem (ya da check-up) zaten sürüyor");
-            var r = new Kayit { Id = DateTime.Now.Ticks.ToString("x"), Bas = Simdi(), Islem = islem, Ad = ad ?? "" };
+            var r = new Kayit { Id = YeniId(), Bas = Simdi(), Islem = islem, Ad = ad ?? "" };
             lock (ik) suren.Add(r.Id);
             Yaz(r);
             // Uzun işler arka planda; kısa olanlar hemen sonuçlanır
@@ -509,20 +509,32 @@ namespace Sem.Ajan
             return KisaYeni(islem, ad, kayit);
         }
 
+        static bool BaglantiMi(string yol) { try { return (File.GetAttributes(yol) & FileAttributes.ReparsePoint) != 0; } catch { return true; } }
+
         static void TempTemizle(Kayit r)
         {
             long silinen = 0; int adet = 0;
             var klasorler = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") };
-            try { foreach (var u in Directory.GetDirectories(@"C:\Users")) klasorler.Add(Path.Combine(u, @"AppData\Local\Temp")); } catch { }
+            try { foreach (var u in Directory.GetDirectories(@"C:\Users")) if (!BaglantiMi(u)) klasorler.Add(Path.Combine(u, @"AppData\Local\Temp")); } catch { }
             var dosyalar = new List<string>();
             r.Asama = "Dosyalar listeleniyor"; Yaz(r);
             foreach (var kl in klasorler.Where(Directory.Exists))
-                try { dosyalar.AddRange(Directory.EnumerateFiles(kl, "*", SearchOption.AllDirectories)); } catch { }
+            {
+                if (BaglantiMi(kl)) continue;
+                var yigin = new Stack<string>();
+                yigin.Push(kl);
+                while (yigin.Count > 0)
+                {
+                    var cur = yigin.Pop();
+                    try { foreach (var f in Directory.GetFiles(cur)) if (!BaglantiMi(f)) dosyalar.Add(f); } catch { }
+                    try { foreach (var alt in Directory.GetDirectories(cur)) if (!BaglantiMi(alt)) yigin.Push(alt); } catch { }
+                }
+            }
             r.Asama = dosyalar.Count + " dosya inceleniyor"; Yaz(r);
             var sonYaz = DateTime.Now;
             for (int i = 0; i < dosyalar.Count; i++)
             {
-                try { var fi = new FileInfo(dosyalar[i]); if (fi.LastWriteTime < DateTime.Now.AddDays(-2)) { long b = fi.Length; fi.Delete(); silinen += b; adet++; } } catch { }
+                try { var fi = new FileInfo(dosyalar[i]); if ((fi.Attributes & FileAttributes.ReparsePoint) == 0 && fi.LastWriteTime < DateTime.Now.AddDays(-2)) { long b = fi.Length; fi.Delete(); silinen += b; adet++; } } catch { }
                 if ((DateTime.Now - sonYaz).TotalSeconds > 2) { sonYaz = DateTime.Now; r.Ilerleme = (i * 100 / Math.Max(1, dosyalar.Count)).ToString(); r.Asama = adet + " dosya silindi (" + silinen / 1048576 + " MB)"; Yaz(r); }
             }
             r.Asama = "";

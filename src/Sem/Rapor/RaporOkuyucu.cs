@@ -467,12 +467,14 @@ namespace Sem.Rapor
         public static (List<Ogrenci> l, int atlanan, string hata) ListeCoz(string metin)
         {
             var satirlar = (metin ?? "").Replace("\r", "").Split('\n').Select(x => x.Split('\t')).ToList();
-            int bas = satirlar.FindIndex(s => s.Any(h => Katla(h).Contains("KIMLIKNO")) && s.Any(h => Katla(h) == "ADI"));
+            bool OgrenciTcBaslik(string k) => k.Contains("KIMLIKNO") && !k.Contains("ANNE") && !k.Contains("BABA") && !k.Contains("VELI");
+            int bas = satirlar.FindIndex(s => s.Any(h => OgrenciTcBaslik(Katla(h))) && s.Any(h => Katla(h) == "ADI"));
             if (bas < 0) return (null, 0, "Başlık satırı bulunamadı. Listeyi başlığıyla birlikte (T.C. Kimlik No, Adı, Soyadı …) kopyalayıp yapıştırın.");
             var h = satirlar[bas].Select(x => Katla(x)).ToList();
             int Sutun(Func<string, bool> f) => h.FindIndex(x => f(x));
-            int cTc = Sutun(x => x.Contains("KIMLIKNO")), cNo = Sutun(x => x.Contains("RAPORKAYITNO") || x == "RAPORNO"),
+            int cTc = Sutun(OgrenciTcBaslik), cNo = Sutun(x => x.Contains("RAPORKAYITNO") || x == "RAPORNO"),
                 cAd = Sutun(x => x == "ADI"), cSoyad = Sutun(x => x == "SOYADI"), cEgitim = Sutun(x => x.Contains("EGITIMTURU"));
+            if (cTc < 0) return (null, 0, "Öğrenci \"T.C. Kimlik No\" sütunu bulunamadı.");
             if (cSoyad < 0) return (null, 0, "\"Soyadı\" sütunu bulunamadı.");
             var l = new Dictionary<string, Ogrenci>(); int atlanan = 0;
             foreach (var s in satirlar.Skip(bas + 1))

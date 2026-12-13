@@ -58,6 +58,29 @@ namespace Sem.Yonetici
         {
             var l = Yazi.Etiket(metin, 9.5f, true, Renk.Yazi2); l.Location = new Point(0, y); kap.Controls.Add(l); return l;
         }
+
+        /// <summary>Saat metnini çözer ("H:mm", "HH:mm" veya tek saat "18" → 18:00). 00:00–23:59 dışı geçersiz.</summary>
+        public static bool SaatCoz(string metin, out TimeSpan saat)
+        {
+            saat = TimeSpan.Zero;
+            if (string.IsNullOrWhiteSpace(metin)) return false;
+            var s = metin.Trim().Replace('.', ':');
+            int h;
+            if (s.Length <= 2 && int.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out h))
+            {
+                if (h < 0 || h > 23) return false;
+                saat = new TimeSpan(h, 0, 0);
+                return true;
+            }
+            var p = s.Split(':');
+            int m;
+            if (p.Length != 2 || p[0].Length < 1 || p[0].Length > 2 || p[1].Length != 2) return false;
+            if (!int.TryParse(p[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out h) ||
+                !int.TryParse(p[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out m)) return false;
+            if (h < 0 || h > 23 || m < 0 || m > 59) return false;
+            saat = new TimeSpan(h, m, 0);
+            return true;
+        }
     }
 
     /// <summary>Yönetim ekranına giriş.</summary>
@@ -203,7 +226,7 @@ namespace Sem.Yonetici
             foreach (int d in new[] { 1, 2, 3, 4, 5, 6, 0 })
             {
                 var deger = ornek.Alan.ContainsKey("kapanma_" + AjanAyar.GunKod[d]) ? ornek["kapanma_" + AjanAyar.GunKod[d]] : (d == 6 ? "17:00" : "18:00");
-                TimeSpan t; bool var_ = TimeSpan.TryParse(deger, out t);
+                TimeSpan t; bool var_ = Diyalog.SaatCoz(deger, out t);
                 saat[d] = new Giris { Text = var_ ? t.ToString(@"hh\:mm") : (d == 6 ? "17:00" : "18:00"), Width = Tema.S(92), Location = new Point(g - Tema.S(110), y), Height = Tema.S(36), Enabled = var_ };
                 saat[d].Kutu.TextAlign = HorizontalAlignment.Center; saat[d].Kutu.MaxLength = 5;
                 gun[d] = new Anahtar(AjanAyar.GunAd[d], "") { Location = new Point(Tema.S(18), y + Tema.S(2)), Width = g - Tema.S(150), Acik = var_, BackColor = Renk.Yuzey };
@@ -226,9 +249,9 @@ namespace Sem.Yonetici
                 var m = new Mesaj("AYAR");
                 for (int d = 0; d < 7; d++)
                 {
-                    TimeSpan t;
-                    if (gun[d].Acik && !TimeSpan.TryParse(saat[d].Text, out t)) { MesajKutusu.Bilgi(this, "Saat hatalı", AjanAyar.GunAd[d] + " için saati 18:00 biçiminde yazın.", true); return; }
-                    m["kapanma_" + AjanAyar.GunKod[d]] = gun[d].Acik ? TimeSpan.Parse(saat[d].Text).ToString(@"hh\:mm") : "";
+                    TimeSpan t = TimeSpan.Zero;
+                    if (gun[d].Acik && !Diyalog.SaatCoz(saat[d].Text, out t)) { MesajKutusu.Bilgi(this, "Saat hatalı", AjanAyar.GunAd[d] + " için saati 18:00 biçiminde yazın.", true); return; }
+                    m["kapanma_" + AjanAyar.GunKod[d]] = gun[d].Acik ? t.ToString(@"hh\:mm") : "";
                 }
                 m["uyari_dk"] = uyari.Deger.ToString(); m["ertele_dk"] = erteleDk.Deger.ToString(); m["ertele_hak"] = erteleHak.Deger.ToString();
                 m["otomatik"] = otomatik.Acik ? "1" : "0";
@@ -303,7 +326,7 @@ namespace Sem.Yonetici
             int y = Tema.S(8);
             foreach (int d in new[] { 1, 2, 3, 4, 5, 6, 0 })
             {
-                TimeSpan t; bool acik = TimeSpan.TryParse(ayar.Kapanma[d], out t) && ayar.Kapanma[d] != "";
+                TimeSpan t; bool acik = Diyalog.SaatCoz(ayar.Kapanma[d], out t);
                 kapSaat[d] = SaatKutusu(acik ? t.ToString(@"hh\:mm") : (d == 6 ? "17:00" : "18:00"), new Point(kolKap, y), acik, "");
                 acSaat[d] = SaatKutusu(acik ? ayar.Acilis[d] : "", new Point(kolAc, y), acik, "yok");
                 gun[d] = new Anahtar(AjanAyar.GunAd[d]) { Location = new Point(Tema.S(16), y + Tema.S(1)), Width = kolAc - Tema.S(24), Acik = acik, BackColor = Renk.Yuzey };
@@ -420,18 +443,22 @@ namespace Sem.Yonetici
 
         void Kaydet()
         {
-            TimeSpan t;
+            var kap = new string[7]; var ac = new string[7];
             for (int d = 0; d < 7; d++)
             {
-                if (!gun[d].Acik) continue;
-                if (!TimeSpan.TryParse(kapSaat[d].Text, out t) || t.TotalHours >= 24) { MesajKutusu.Bilgi(this, "Saat hatalı", AjanAyar.GunAd[d] + " kapanış saatini 18:00 biçiminde yazın.", true); return; }
-                if (acSaat[d].Text.Trim() != "" && (!TimeSpan.TryParse(acSaat[d].Text, out t) || t.TotalHours >= 24)) { MesajKutusu.Bilgi(this, "Saat hatalı", AjanAyar.GunAd[d] + " açılış saatini 08:30 biçiminde yazın ya da boş bırakın.", true); return; }
+                if (!gun[d].Acik) { kap[d] = ""; ac[d] = ""; continue; }
+                TimeSpan tk;
+                if (!Diyalog.SaatCoz(kapSaat[d].Text, out tk)) { MesajKutusu.Bilgi(this, "Saat hatalı", AjanAyar.GunAd[d] + " kapanış saatini 18:00 biçiminde yazın.", true); return; }
+                kap[d] = tk.ToString(@"hh\:mm");
+                if (acSaat[d].Text.Trim() != "")
+                {
+                    TimeSpan ta;
+                    if (!Diyalog.SaatCoz(acSaat[d].Text, out ta)) { MesajKutusu.Bilgi(this, "Saat hatalı", AjanAyar.GunAd[d] + " açılış saatini 08:30 biçiminde yazın ya da boş bırakın.", true); return; }
+                    ac[d] = ta.ToString(@"hh\:mm");
+                }
+                else ac[d] = "";
             }
-            for (int d = 0; d < 7; d++)
-            {
-                ayar.Kapanma[d] = gun[d].Acik ? TimeSpan.Parse(kapSaat[d].Text).ToString(@"hh\:mm") : "";
-                ayar.Acilis[d] = gun[d].Acik && acSaat[d].Text.Trim() != "" ? TimeSpan.Parse(acSaat[d].Text).ToString(@"hh\:mm") : "";
-            }
+            for (int d = 0; d < 7; d++) { ayar.Kapanma[d] = kap[d]; ayar.Acilis[d] = ac[d]; }
             ayar.AcilistaAc = acilista.Acik;
             ayar.SabahSaat = "";
             ayar.UyariDk = uyari.Deger; ayar.ErteleDk = erteleDk.Deger; ayar.ErteleHak = erteleHak.Deger;
@@ -467,7 +494,7 @@ namespace Sem.Yonetici
             Action tamam = () =>
             {
                 TimeSpan t;
-                if (!TimeSpan.TryParse(kutu.Text.Trim(), out t) || t.TotalHours >= 24) { MesajKutusu.Bilgi(this, "Saat hatalı", "Saati 08:30 biçiminde yazın.", true); return; }
+                if (!Diyalog.SaatCoz(kutu.Text, out t)) { MesajKutusu.Bilgi(this, "Saat hatalı", "Saati 08:30 biçiminde yazın.", true); return; }
                 Saat = t.ToString(@"hh\:mm"); DialogResult = DialogResult.OK; Close();
             };
             ok.Click += (s, e) => tamam();
@@ -544,7 +571,7 @@ namespace Sem.Yonetici
             ok.Click += (s, e) =>
             {
                 if (!Sifreleme.Esit(Sifreleme.AnahtarUret(eski.Text), mevcutAnahtar)) { hata.Text = "Şu anki şifre yanlış."; return; }
-                if (yeni1.Text.Length < 4) { hata.Text = "Yeni şifre en az 4 karakter olmalı."; return; }
+                if (yeni1.Text.Length < 8) { hata.Text = "Yeni şifre en az 8 karakter olmalı."; return; }
                 if (yeni1.Text != yeni2.Text) { hata.Text = "Yeni şifreler aynı değil."; return; }
                 DialogResult = DialogResult.OK; Close();
             };
@@ -643,11 +670,14 @@ namespace Sem.Yonetici
                         foreach (var s in c["liste"].Split('\n').Where(x => x.Length > 2))
                         {
                             var a = s.Split('|');
+                            if (a.Length < 2) continue;
+                            long boy = 0;
+                            if (a[0] == "F" && (a.Length <= 2 || !long.TryParse(a[2], out boy))) continue;
                             l.Items.Add(new DosyaListesi.Oge
                             {
                                 Klasor = a[0] == "D", Yol = a[1],
                                 Ad = p == "" ? KisaAd(a[1]) : Path.GetFileName(a[1]),
-                                Boyut = a[0] == "F" && a.Length > 2 ? Boyut(long.Parse(a[2])) : "",
+                                Boyut = a[0] == "F" ? Boyut(boy) : "",
                                 Tarih = a.Length > 3 ? a[3] : ""
                             });
                         }
@@ -976,7 +1006,10 @@ namespace Sem.Yonetici
         public string Grup => Gruplar.Liste[grup.Secili].Kod;
         public string Simge { get; private set; }
         readonly Anahtar altQ;
+        readonly ToolTip tip = new ToolTip();
         public bool AltQ => altQ.Acik;
+
+        protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
 
         public PcDuzenleForm(Pc pc, bool altQAcik) : base("Bilgisayarı düzenle", 520, 556)
         {
@@ -993,7 +1026,7 @@ namespace Sem.Yonetici
             foreach (var (ikon, ipucu) in Simgeler.Liste)
             {
                 var b = new Buton("", ikon, ikon == pc.Ikon ? ButonTuru.Birincil : ButonTuru.Ikincil) { Size = Tema.S(46, 44), Margin = Tema.Pd(3, 3, 3, 3), Tag = ikon };
-                new ToolTip().SetToolTip(b, ipucu);
+                tip.SetToolTip(b, ipucu);
                 b.Click += (s, e) => { Simge = (string)b.Tag; foreach (var x in simgeler) { x.Tur = x == b ? ButonTuru.Birincil : ButonTuru.Ikincil; x.Invalidate(); } };
                 simgeler.Add(b); akis.Controls.Add(b);
             }
@@ -1013,7 +1046,10 @@ namespace Sem.Yonetici
         readonly List<Satir> satirlar = new List<Satir>();
         readonly Buton ekle;
         readonly Label aciklama;
+        readonly ToolTip tip = new ToolTip();
         const int Ust = 44, SatirH = 46;
+
+        protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
 
         public List<(string Kod, string Ad)> Sonuc =>
             satirlar.Select(x => (x.Kod, x.Ad.Text.Trim() != "" ? x.Ad.Text.Trim() : Gruplar.Ad(x.Kod))).ToList();
@@ -1049,8 +1085,8 @@ namespace Sem.Yonetici
             sat.Ad = new Giris { Text = ad, Width = g - Tema.S(76), Ipucu = "Grup adı, ör. Öğretmenler odası" };
             sat.Ad.Kutu.MaxLength = 30;
             sat.Sil = new Buton("", Ik.Sil, ButonTuru.Sade) { Size = Tema.S(38, 38), ForeColorOzel = Renk.Hata, TabStop = false };
-            if (kod == Gruplar.Varsayilan) { sat.Sil.Visible = false; new ToolTip().SetToolTip(sat.Ad.Kutu, "Gruba atanmamış bilgisayarlar burada durur."); }
-            else new ToolTip().SetToolTip(sat.Sil, "Grubu sil");
+            if (kod == Gruplar.Varsayilan) { sat.Sil.Visible = false; tip.SetToolTip(sat.Ad.Kutu, "Gruba atanmamış bilgisayarlar burada durur."); }
+            else tip.SetToolTip(sat.Sil, "Grubu sil");
             sat.Sil.Click += (s, e) =>
             {
                 satirlar.Remove(sat);
@@ -1283,7 +1319,7 @@ namespace Sem.Yonetici
             var ust = Yazi.UstBaslik("Okuma durumu", Renk.Yazi3); ust.Location = new Point(0, y); Icerik.Controls.Add(ust);
             y += Tema.S(24);
             // Ulaşmayanlar (gönderirken kapalıydı) da listelenir, "tekrar gönder" onlara da gider
-            var satirlar = k.Ulasan.Union(k.Hedef, StringComparer.OrdinalIgnoreCase).OrderBy(a => k.Okuyan.ContainsKey(a) ? 0 : k.Ulasan.Contains(a) ? 1 : 2).ThenBy(gorunenAd).ToList();
+            var satirlar = k.Ulasan.Union(k.Hedef, StringComparer.OrdinalIgnoreCase).OrderBy(a => k.Okuyan.ContainsKey(a) ? 0 : k.Ulasan.Contains(a, StringComparer.OrdinalIgnoreCase) ? 1 : 2).ThenBy(gorunenAd).ToList();
             var kart = new KartPanel { Location = new Point(0, y), Size = new Size(g, Math.Max(1, satirlar.Count) * Tema.S(40) + Tema.S(12)), BackColor = Renk.Zemin, Golge = false };
             int sy = Tema.S(6);
             if (satirlar.Count == 0)
@@ -1292,7 +1328,7 @@ namespace Sem.Yonetici
             }
             foreach (var a in satirlar)
             {
-                DateTime z; bool okudu = k.Okuyan.TryGetValue(a, out z); bool ulasti = k.Ulasan.Contains(a);
+                DateTime z; bool okudu = k.Okuyan.TryGetValue(a, out z); bool ulasti = k.Ulasan.Contains(a, StringComparer.OrdinalIgnoreCase);
                 var satir = new Panel { Location = new Point(Tema.S(8), sy), Size = new Size(g - Tema.S(16), Tema.S(40)), BackColor = Renk.Yuzey };
                 string ad = gorunenAd(a);
                 satir.Paint += (s, e) =>

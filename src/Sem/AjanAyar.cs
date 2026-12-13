@@ -273,7 +273,7 @@ namespace Sem.Ajan
         [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
 
         /// <summary>Windows veri koruması (DPAPI, geçerli kullanıcı): yalnız bu kullanıcı hesabı açabilir.</summary>
-        static byte[] Dpapi(byte[] veri, bool kilitle)
+        internal static byte[] Dpapi(byte[] veri, bool kilitle)
         {
             var h1 = System.Runtime.InteropServices.GCHandle.Alloc(veri, System.Runtime.InteropServices.GCHandleType.Pinned);
             var h2 = System.Runtime.InteropServices.GCHandle.Alloc(PanelEk, System.Runtime.InteropServices.GCHandleType.Pinned);

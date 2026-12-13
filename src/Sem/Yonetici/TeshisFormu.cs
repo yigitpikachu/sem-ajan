@@ -156,7 +156,7 @@ namespace Sem.Yonetici
             if (sistemSaglik == "Arızalı" || sistemSaglik == "Arızalanıyor") neden.Add("Windows sistem diskini \"arızalı\" gösteriyor");
             if (m["disk_artis"] != "") neden.Add("hata sayaçları arttı: " + m["disk_artis"]);
             if (neden.Count > 0)
-                Ekle(b, "disk_ariza", 2, "Sistem diski arızalanıyor", char.ToUpper(neden[0][0]) + string.Join("; ", neden).Substring(1) + "." + olayMetin + sayacMetin,
+                Ekle(b, "disk_ariza", 2, "Sistem diski arızalanıyor", char.ToUpper(neden[0][0], Tr) + string.Join("; ", neden).Substring(1) + "." + olayMetin + sayacMetin,
                     "Önemli dosyaların yedeğini hemen alın ve diski değiştirin.", donanim: true);
             else if (sistemSaglik == "Uyarı")
                 Ekle(b, "disk_uyari", 1, "Sistem diski uyarı veriyor", "Windows sistem diskinin sağlığını \"uyarı\" gösteriyor." + sayacMetin + olayMetin,
@@ -941,7 +941,7 @@ namespace Sem.Yonetici
                     var c = new Buton("Ayrıntılar", Ik.Belge, ButonTuru.Ikincil);
                     if (once != null) c.Location = new Point(once.Right + Tema.S(8), once.Top);
                     else { c.Location = new Point(Tema.S(14), y); y += c.Height + Tema.S(6); }
-                    c.Click += (s, e) => new IslemDetayForm(pc, x, baslik).ShowDialog(Sahip);
+                    c.Click += (s, e) => { using (var f = new IslemDetayForm(pc, x, baslik)) f.ShowDialog(Sahip); };
                     p.Controls.Add(c);
                 }
                 if (x.Ek == "geri" && x.Durum == "t")

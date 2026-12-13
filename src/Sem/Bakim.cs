@@ -7,6 +7,7 @@ using System.Linq;
 using System.Management;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 using Sem.Ortak;
 
@@ -342,14 +343,23 @@ namespace Sem.Ajan
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8 };
                 using (var p = Process.Start(psi))
                 {
-                    var cikti = p.StandardOutput.ReadToEndAsync(); p.StandardError.ReadToEnd();
-                    if (!p.WaitForExit(30 * 60 * 1000)) { try { p.Kill(); } catch { } return "HATA: zaman aşımı"; }
+                    var cikti = p.StandardOutput.ReadToEndAsync();
+                    var hata = p.StandardError.ReadToEndAsync();
+                    if (!p.WaitForExit(30 * 60 * 1000))
+                    {
+                        try { using (var tk = Process.Start(new ProcessStartInfo("taskkill.exe", "/T /F /PID " + p.Id) { UseShellExecute = false, CreateNoWindow = true })) tk?.WaitForExit(15000); } catch { }
+                        try { if (!p.HasExited) p.Kill(); } catch { }
+                        try { Task.WaitAll(new Task[] { cikti, hata }, 1000); } catch { }
+                        return "HATA: zaman aşımı";
+                    }
                     var k = p.ExitCode;
+                    try { Task.WaitAll(new Task[] { cikti, hata }, 5000); } catch { }
                     if (k == 0) return "tamamlandı";
                     if (k == -1978335189) return "zaten güncel";
                     if (k == -1978335135) return "zaten kurulu";
                     if (k == -1978335212) return "HATA: paket bulunamadı";
-                    var son = (cikti.Result ?? "").Split('\n').Select(x => x.Trim()).Where(x => x.Length > 3).LastOrDefault() ?? "";
+                    var metin = cikti.Status == TaskStatus.RanToCompletion ? (cikti.Result ?? "") : "";
+                    var son = metin.Split('\n').Select(x => x.Trim()).Where(x => x.Length > 3).LastOrDefault() ?? "";
                     return "HATA: kod " + k + (son != "" ? " (" + son + ")" : "");
                 }
             }

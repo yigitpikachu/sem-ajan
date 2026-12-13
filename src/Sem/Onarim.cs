@@ -15,6 +15,7 @@ using System.Net.NetworkInformation;
 using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Microsoft.Win32;
 using Sem.Ortak;
 
@@ -539,14 +540,28 @@ namespace Sem.Ajan
         // ================================================================ Geri al kaydı
         static string GeriKlasor => Path.Combine(AjanAyar.Klasor, "geri");
 
+        /// <summary>İşlem kimliği dosya adı olarak kullanılır: yalnız harf, rakam, - ve _ ("..\\" ile klasör dışına çıkılamasın).</summary>
+        static long sonId;
+        /// <summary>Artan, çakışmayan işlem kimliği (aynı milisaniyede başlayan iki işlem aynı kimliği almaz).</summary>
+        internal static string YeniId()
+        {
+            long t = DateTime.Now.Ticks, s;
+            do { s = Interlocked.Read(ref sonId); if (t <= s) t = s + 1; } while (Interlocked.CompareExchange(ref sonId, t, s) != s);
+            return t.ToString("x");
+        }
+
+        internal static bool GuvenliId(string id) => !string.IsNullOrEmpty(id) && id.Length <= 64 && id.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_');
+
         static void GeriYaz(string id, Dictionary<string, string> d)
         {
+            if (!GuvenliId(id)) return;
             try { Directory.CreateDirectory(GeriKlasor); File.WriteAllLines(Path.Combine(GeriKlasor, id + ".txt"), d.Select(x => x.Key + "=" + x.Value), Encoding.UTF8); } catch { }
         }
 
         static Dictionary<string, string> GeriOku(string id)
         {
             var d = new Dictionary<string, string>();
+            if (!GuvenliId(id)) return d;
             try { foreach (var x in File.ReadAllLines(Path.Combine(GeriKlasor, id + ".txt"), Encoding.UTF8)) { int i = x.IndexOf('='); if (i > 0) d[x.Substring(0, i)] = x.Substring(i + 1); } } catch { }
             return d;
         }
@@ -680,7 +695,7 @@ namespace Sem.Ajan
                 var asil = KayitlariOku().FirstOrDefault(x => x.Id == id);
                 if (asil != null) { asil.Ek = "gerialindi"; Yaz(asil); }
             }
-            try { File.Delete(Path.Combine(GeriKlasor, id + ".txt")); } catch { }
+            if (GuvenliId(id)) try { File.Delete(Path.Combine(GeriKlasor, id + ".txt")); } catch { }
             kayit.Ad = IslemAdiKisa(KayitlariOku().FirstOrDefault(x => x.Id == id)?.Islem ?? "");
             return m;
         }
@@ -694,7 +709,7 @@ namespace Sem.Ajan
         /// </summary>
         public static Mesaj Kurulum(string dosya, string arg)
         {
-            var r = new Kayit { Id = DateTime.Now.Ticks.ToString("x"), Bas = Simdi(), Islem = "kurulum", Ad = Path.GetFileName(dosya), Asama = "Kuruluyor" };
+            var r = new Kayit { Id = YeniId(), Bas = Simdi(), Islem = "kurulum", Ad = Path.GetFileName(dosya), Asama = "Kuruluyor" };
             lock (ik) suren.Add(r.Id);
             Yaz(r);
             new System.Threading.Thread(() =>
@@ -749,7 +764,7 @@ namespace Sem.Ajan
         /// İşlem kaydına da geçer: Teşhis'te görünür.</summary>
         public static (bool ok, string sonuc) Bekle(string islem, string ad = "")
         {
-            var r = new Kayit { Id = DateTime.Now.Ticks.ToString("x"), Bas = Simdi(), Islem = islem, Ad = ad ?? "" };
+            var r = new Kayit { Id = YeniId(), Bas = Simdi(), Islem = islem, Ad = ad ?? "" };
             lock (ik) suren.Add(r.Id);
             Yaz(r);
             try { UzunCalistir(r); } catch (Exception e) { Bitir(r, false, e.Message); }
@@ -907,6 +922,7 @@ namespace Sem.Ajan
         public static Mesaj IslemDetay(string id)
         {
             var r = Mesaj.Basari("");
+            if (!GuvenliId(id)) return Mesaj.Hata("Kayıt bulunamadı");
             var f = Path.Combine(DetayKlasor, id + ".txt");
             try
             {

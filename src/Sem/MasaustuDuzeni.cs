@@ -126,8 +126,9 @@ namespace Sem.Ajan
             hedef = ""; boyut = 0;
             if (o is DirectoryInfo d)
             {
+                if (BaglantiMi(d)) { kod = "K"; neden = "Bağlantı klasörü"; return; }
                 if (d.Name.Equals(Toplama, StringComparison.OrdinalIgnoreCase)) { kod = "K"; neden = "Toplama klasörü"; return; }
-                bool bos = !d.EnumerateFiles("*", SearchOption.AllDirectories).Any();
+                bool bos = KlasorBosMu(d);
                 if (bos && d.LastWriteTime < sinir) { kod = "S"; neden = "Boş klasör"; return; }
                 // Gerçek sürücü paketi: içinde .inf var ya da adı sürücü adı ve içinde kurulum programı var
                 if (IcindeInfVar(d) || (SurucuAdi.IsMatch(d.Name) && IcindeKurulumVar(d))) { kod = "S"; neden = "Sürücü paketi"; return; }
@@ -171,15 +172,61 @@ namespace Sem.Ajan
             kod = "T"; neden = "Eski dosya"; hedef = Toplama + "\\" + kat;
         }
 
+        static bool BaglantiMi(FileSystemInfo x) => (x.Attributes & FileAttributes.ReparsePoint) != 0;
+        static bool BaglantiMi(string yol) { try { return (File.GetAttributes(yol) & FileAttributes.ReparsePoint) != 0; } catch { return true; } }
+
+        static IEnumerable<FileInfo> DosyalariTara(DirectoryInfo kok, string desen = "*")
+        {
+            if (BaglantiMi(kok)) yield break;
+            var yigin = new Stack<DirectoryInfo>();
+            yigin.Push(kok);
+            while (yigin.Count > 0)
+            {
+                var cur = yigin.Pop();
+                FileInfo[] dosyalar = null;
+                try { dosyalar = cur.GetFiles(desen); } catch { }
+                if (dosyalar != null)
+                    foreach (var f in dosyalar)
+                        if (!BaglantiMi(f)) yield return f;
+                DirectoryInfo[] altlar = null;
+                try { altlar = cur.GetDirectories(); } catch { }
+                if (altlar != null)
+                    foreach (var alt in altlar)
+                        if (!BaglantiMi(alt)) yigin.Push(alt);
+            }
+        }
+
+        static bool KlasorBosMu(DirectoryInfo kok)
+        {
+            if (BaglantiMi(kok)) return false;
+            var yigin = new Stack<DirectoryInfo>();
+            yigin.Push(kok);
+            while (yigin.Count > 0)
+            {
+                var cur = yigin.Pop();
+                try
+                {
+                    if (cur.EnumerateFiles().Any()) return false;
+                    foreach (var alt in cur.EnumerateDirectories())
+                    {
+                        if (BaglantiMi(alt)) return false;
+                        yigin.Push(alt);
+                    }
+                }
+                catch { return false; }
+            }
+            return true;
+        }
+
         /// <summary>Klasörde sürücü dosyası (.inf) var mı: yazıcı vb. sürücü paketleri masaüstünde kalmaz.</summary>
         static bool IcindeInfVar(DirectoryInfo d)
         {
-            try { return d.EnumerateFiles("*.inf", SearchOption.AllDirectories).Take(1).Any(); } catch { return false; }
+            try { return DosyalariTara(d, "*.inf").Any(); } catch { return false; }
         }
 
         static bool IcindeKurulumVar(DirectoryInfo d)
         {
-            try { return d.EnumerateFiles("*", SearchOption.AllDirectories).Take(2000).Any(f => f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase)); }
+            try { return DosyalariTara(d).Take(2000).Any(f => f.Extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || f.Extension.Equals(".msi", StringComparison.OrdinalIgnoreCase)); }
             catch { return false; }
         }
 
@@ -234,6 +281,7 @@ namespace Sem.Ajan
                 if (masa == null) continue;
                 bool klasor = Directory.Exists(yol);
                 if (!klasor && !File.Exists(yol)) continue;
+                if (klasor && BaglantiMi(yol)) continue;
                 try
                 {
                     string hedefKlasor;
@@ -251,7 +299,21 @@ namespace Sem.Ajan
                         Directory.CreateDirectory(hedefKlasor);
                     }
                     var hedef = Klasorler.Benzersiz(hedefKlasor, Path.GetFileName(yol));
-                    while (Directory.Exists(hedef)) hedef = Klasorler.Benzersiz(hedefKlasor, Path.GetFileNameWithoutExtension(hedef) + "_" + Path.GetExtension(hedef));
+                    if (Directory.Exists(hedef) || (klasor && File.Exists(hedef)))
+                    {
+                        var ad = Path.GetFileName(hedef);
+                        var uz = klasor ? "" : Path.GetExtension(ad);
+                        var temel = klasor ? ad : Path.GetFileNameWithoutExtension(ad);
+                        if (temel.Length > 70) temel = temel.Substring(0, 70).TrimEnd(' ', '.');
+                        if (temel.Length == 0) temel = "oge";
+                        bool bulundu = false;
+                        for (int deneme = 2; deneme <= 101; deneme++)
+                        {
+                            var aday = Path.Combine(hedefKlasor, temel + " (" + deneme + ")" + uz);
+                            if (!Directory.Exists(aday) && !File.Exists(aday)) { hedef = aday; bulundu = true; break; }
+                        }
+                        if (!bulundu) continue;
+                    }
                     if (klasor) Directory.Move(yol, hedef); else File.Move(yol, hedef);
                     if (a[0] == "T") toplanan++;
                     else { silinen++; liste.Append(yol + "  ->  " + hedef + "\r\n"); }
@@ -264,6 +326,16 @@ namespace Sem.Ajan
 
         static DateTime sonTemizlik = DateTime.MinValue;
 
+        static void GuvenliSil(string klasor)
+        {
+            if (BaglantiMi(klasor)) return;
+            foreach (var f in Directory.GetFiles(klasor))
+                try { if (!BaglantiMi(f)) File.Delete(f); } catch { }
+            foreach (var alt in Directory.GetDirectories(klasor))
+                try { if (!BaglantiMi(alt)) GuvenliSil(alt); } catch { }
+            try { Directory.Delete(klasor, false); } catch { }
+        }
+
         /// <summary>30 günden eski "Sem Silinenler" günlerini siler (günde bir kez).</summary>
         public static void EskileriTemizle()
         {
@@ -272,9 +344,10 @@ namespace Sem.Ajan
             if (!Directory.Exists(Silinenler)) return;
             foreach (var d in Directory.GetDirectories(Silinenler))
             {
+                if (BaglantiMi(d)) continue;
                 DateTime t;
-                if (DateTime.TryParseExact(Path.GetFileName(d), "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out t) && (DateTime.Today - t).TotalDays > 30)
-                    try { Directory.Delete(d, true); Gunluk.Yaz("Sem Silinenler: " + Path.GetFileName(d) + " temizlendi"); } catch { }
+                if (DateTime.TryParseExact(Path.GetFileName(d), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out t) && (DateTime.Today - t).TotalDays > 30)
+                    try { GuvenliSil(d); Gunluk.Yaz("Sem Silinenler: " + Path.GetFileName(d) + " temizlendi"); } catch { }
             }
         }
     }

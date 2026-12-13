@@ -184,7 +184,12 @@ namespace Sem.Yonetici
             var kes = s.Where(x => x[0] == "K" && x.Length >= 4).ToList();
             var hiz = s.Where(x => x[0] == "H" && x.Length >= 5).ToList();
             var gun = s.Where(x => x[0] == "G" && x.Length >= 4).ToList();
-            long olcum = gun.Sum(x => long.Parse(x[2])), ok = gun.Sum(x => long.Parse(x[3]));
+            long olcum = 0, ok = 0;
+            foreach (var g in gun)
+            {
+                long a, b;
+                if (long.TryParse(g[2], out a) && long.TryParse(g[3], out b)) { olcum += a; ok += b; }
+            }
             var toplam = TimeSpan.Zero;
             var kesSatir = new StringBuilder();
             foreach (var k in kes)
@@ -354,10 +359,10 @@ namespace Sem.Yonetici
                 else
                 {
                     DateTime d; Izleme.Zaman(c["degisim"], out d);
-                    long basilan, kalan; long.TryParse(c["basilan"], out basilan); long.TryParse(c["kalan_sayfa"], out kalan);
+                    long basilan, kalan, verim; long.TryParse(c["basilan"], out basilan); long.TryParse(c["kalan_sayfa"], out kalan); long.TryParse(c["verim"], out verim);
                     t2 = "Son değişim " + d.ToString("d MMMM", new CultureInfo("tr-TR")) + ": o günden beri " + Izleme.Sayi(basilan) + " sayfa basıldı. " +
                          "Tahminen " + Izleme.Sayi(kalan) + " sayfa" + (c["kalan_gun"] != "" ? " (yaklaşık " + c["kalan_gun"] + " gün)" : "") + " kaldı" +
-                         (c["verim_ogrenildi"] == "1" ? "." : "; tahmin bir kartuş " + Izleme.Sayi(long.Parse(c["verim"])) + " sayfa sayılarak yapılıyor, ilk değişimden sonra öğrenilir.");
+                         (c["verim_ogrenildi"] == "1" ? "." : "; tahmin bir kartuş " + Izleme.Sayi(verim) + " sayfa sayılarak yapılıyor, ilk değişimden sonra öğrenilir.");
                 }
                 if (c["uyari"] != "") { t2 = c["uyari"] + ". " + t2; toner2.ForeColor = Renk.HataKoyu; } else toner2.ForeColor = Renk.Yazi2;
                 toner2.Text = t2;
@@ -534,7 +539,12 @@ namespace Sem.Yonetici
             }
             var ay = DateTime.Today.ToString("yyyy-MM");
             var gun = karne.Where(x => x[0] == "G" && x.Length >= 4 && x[1].StartsWith(ay)).ToList();
-            long olcum = gun.Sum(x => long.Parse(x[2])), ok = gun.Sum(x => long.Parse(x[3]));
+            long olcum = 0, ok = 0;
+            foreach (var g in gun)
+            {
+                long a, b;
+                if (long.TryParse(g[2], out a) && long.TryParse(g[3], out b)) { olcum += a; ok += b; }
+            }
             var kes = karne.Where(x => x[0] == "K" && x.Length >= 4 && x[1].StartsWith(ay)).ToList();
             var top = TimeSpan.Zero; foreach (var k in kes) { DateTime a, b; if (Izleme.Zaman(k[1], out a) && Izleme.Zaman(k[2], out b)) top += b - a; }
             liste.Metin("Bu ay: " + (olcum > 0 ? "%" + (ok * 100.0 / olcum).ToString("0.0", tr) + " erişilebilir · " : "") + kes.Count + " kesinti" + (kes.Count > 0 ? ", toplam " + Izleme.Sure(top) : ""), Renk.Yazi2);
@@ -674,7 +684,7 @@ namespace Sem.Yonetici
             Icerik.Controls.AddRange(new Control[] { ust, not, yz });
             if (x.Resim != "")
             {
-                Image im = null; try { using (var fs = File.OpenRead(x.Resim)) im = Image.FromStream(new MemoryStream(ReadAll(fs))); } catch { }
+                Image im = null; try { using (var fs = File.OpenRead(x.Resim)) using (var kaynak = Image.FromStream(fs)) im = new Bitmap(kaynak); } catch { }
                 var pb = new PictureBox { Image = im, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Renk.Yuzey, Cursor = Cursors.Hand };
                 pb.SetBounds(0, y, g, Icerik.Height - y - Tema.S(52));
                 pb.Click += (s, e) => { try { Process.Start(new ProcessStartInfo(x.Resim) { UseShellExecute = true }); } catch { } };

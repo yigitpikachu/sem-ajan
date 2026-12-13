@@ -83,6 +83,7 @@ namespace Sem.Yonetici
             using (var p = new NamedPipeClientStream(".", Sabitler.PaylasPipe, PipeDirection.InOut))
             {
                 try { p.Connect(3000); } catch { throw new Exception("Sem Ajan hizmetine ulaşılamadı. Bilgisayarı yeniden başlatmayı deneyin."); }
+                if (!Ajan.Yerel.BoruSunucusuHizmetMi(p)) throw new Exception("Sem Ajan hizmetine ulaşılamadı (kanal hizmete ait değil).");
                 var yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
                 var oku = new StreamReader(p, new UTF8Encoding(false));
                 var id = Guid.NewGuid().ToString("N");
@@ -113,13 +114,13 @@ namespace Sem.Yonetici
         public static Pc Bul(IEnumerable<Pc> pcler, string secili = "")
         {
             var l = pcler.Where(p => p.Acik && p.SonDurum != null && p.SonDurum["rapor"].StartsWith("1;")).ToList();
-            if (!string.IsNullOrEmpty(secili)) return l.FirstOrDefault(p => p.Ad == secili);
+            if (!string.IsNullOrEmpty(secili)) return l.FirstOrDefault(p => string.Equals(p.Ad, secili, StringComparison.OrdinalIgnoreCase));
             return l.OrderBy(p => p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? 0 : 1).FirstOrDefault();
         }
 
         /// <summary>Açık ve Sem'i güncel yedek bilgisayarı (rapor bilgisayarı kapalıyken yedekten kurmak için).</summary>
         public static Pc YedekPc(IEnumerable<Pc> pcler, YonetimAyar a) =>
-            a.RaporYedek == "" ? null : pcler.FirstOrDefault(p => p.Ad == a.RaporYedek && p.Acik && p.SonDurum != null && p.SonDurum.Alan.ContainsKey("rapor"));
+            a.RaporYedek == "" ? null : pcler.FirstOrDefault(p => string.Equals(p.Ad, a.RaporYedek, StringComparison.OrdinalIgnoreCase) && p.Acik && p.SonDurum != null && p.SonDurum.Alan.ContainsKey("rapor"));
 
         public static RDurum Durum(IRaporKanal k)
         {
@@ -177,8 +178,13 @@ namespace Sem.Yonetici
         /// <summary>Raporu geçici klasöre alıp varsayılan PDF programıyla açar.</summary>
         public static void Ac(IRaporKanal k, RKayit r, string amac = "ac") => AcDosya(Dosya(k, r, amac));
 
+        /// <summary>Raporlar yalnız belge/görsel olarak açılır: başka uzantılı dosya (exe, hta, lnk...) çalıştırılmaz.</summary>
+        public static readonly string[] AcilabilirUzanti = { ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic" };
+
         public static void AcDosya((string ad, byte[] veri) d)
         {
+            if (Array.IndexOf(AcilabilirUzanti, (Path.GetExtension(d.ad) ?? "").ToLowerInvariant()) < 0)
+                throw new Exception("Bu dosya türü açılamaz (" + Path.GetExtension(d.ad) + "). Yalnız PDF ve fotoğraflar açılır.");
             Directory.CreateDirectory(GeciciKlasor);
             var yol = Path.Combine(GeciciKlasor, d.ad);
             File.WriteAllBytes(yol, d.veri);
@@ -398,7 +404,10 @@ namespace Sem.Yonetici
             var k = (RKayit)Items[i]; var s = RaporSutun.Bul(Math.Min(Width, Parent?.Width ?? Width));
             var ust = GetItemRectangle(i).Y;
             if (AdTiklanir && k.Durum != "kontrol" && !k.ListeSatiri && k.Ad != "" && p.X >= s[0].X && p.Y - ust < Tema.S(24))
-                using (var g = CreateGraphics()) if (p.X <= s[0].X + Tema.Olc(g, k.Ad, Tema.YaziKalin(Tema.Pt.Govde)) + Tema.S(4)) return 0;
+            {
+                float w = TextRenderer.MeasureText(k.Ad, Tema.YaziKalin(Tema.Pt.Govde), new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                if (p.X <= s[0].X + w + Tema.S(4)) return 0;
+            }
             int c = RaporSutun.No;
             if (p.X >= s[c].X - Tema.S(6) && p.X <= s[c].Right) return k.Tur == "RAM" && k.No != "" ? c : -1;
             return -1;
@@ -865,6 +874,7 @@ namespace Sem.Yonetici
         // Eksik raporlar görünümünde ikinci satır: Tümü / İkisi de eksik / RAM eksik / ÇÖZGER eksik + listeyi güncelle (Osman 1.9.8)
         readonly List<Hap> eksikHaplar = new List<Hap>(); Hap hapListe; string eksikTur = "";
         bool aliniyor, klasorVar;
+        readonly ToolTip ipucu = new ToolTip();
         static readonly CultureInfo Tr = new CultureInfo("tr-TR");
 
         /// <summary>Kurulmamış/kapalı durumda gösterilecek açıklama (panelde rapor bilgisayarının adı).</summary>
@@ -878,9 +888,9 @@ namespace Sem.Yonetici
             ust = new RaporUst { Baslik = panelde ? "" : "Raporlar", Durum = "Bağlanıyor…" };
             cubuk = new InceCubuk { Visible = false };
             klasorBtn = new Buton("", Ik.KlasorAc, ButonTuru.Sade) { Size = Tema.S(Olcu.Buton, Olcu.Buton) };
-            new ToolTip().SetToolTip(klasorBtn, "Arşiv klasörünü aç");
+            ipucu.SetToolTip(klasorBtn, "Arşiv klasörünü aç");
             ayarBtn = new Buton("", Ik.Ayar, ButonTuru.Sade) { Size = Tema.S(Olcu.Buton, Olcu.Buton) };
-            new ToolTip().SetToolTip(ayarBtn, "Rapor arşivi ayarları");
+            ipucu.SetToolTip(ayarBtn, "Rapor arşivi ayarları");
             ust.Controls.AddRange(new Control[] { klasorBtn, ayarBtn, cubuk });
             klasorBtn.Click += (s, e) => KlasoruAc();
             ayarBtn.Click += (s, e) => ayarlar?.Invoke();
@@ -922,7 +932,7 @@ namespace Sem.Yonetici
                 h.Click += (s, e) => { sureTur = ((string)((Hap)s).Tag).Substring(5); Listele(); };
                 sureHaplar.Add(h); haplar.Insert(haplar.IndexOf(hapYazdir), h); gizli.Add(h); // ikinci satırda, "Aylık liste" ile
             }
-            foreach (var (kod, ad) in new[] { ("", "Tümü"), ("ikisi", "İkisi de eksik"), ("RAM", "RAM eksik"), ("ÇÖZGER", "ÇÖZGER eksik") })
+            foreach (var (kod, ad) in new[] { ("", "Tümü"), ("ikisi", "İkisi de eksik"), ("RAM", "RAM eksik"), ("ÇÖZGER", "ÇÖZGER eksik"), ("eski", "Süresi dolmuş") })
             {
                 var h = new Hap(ad) { Tag = "eksik:" + kod };
                 h.Click += (s, e) => { eksikTur = ((string)((Hap)s).Tag).Substring(6); Listele(); };
@@ -978,7 +988,7 @@ namespace Sem.Yonetici
             HandleCreated += (s, e) => { Diz(); Al(); zaman.Start(); };
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) { zaman.Dispose(); bilgiZaman.Dispose(); geriAlZaman.Dispose(); RaporIstemci.GeciciTemizle(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { ipucu.Dispose(); zaman.Dispose(); bilgiZaman.Dispose(); geriAlZaman.Dispose(); RaporIstemci.GeciciTemizle(); } base.Dispose(disposing); }
 
         /// <summary>B06 yerleşimi: üstte durum satırı (+ arama, klasör, ayar), altında solda sekmeler + tablo, sağda ayrıntı paneli.</summary>
         void Diz()
@@ -1145,7 +1155,7 @@ namespace Sem.Yonetici
             foreach (var h in eksikHaplar)
             {
                 var tur = ((string)h.Tag).Substring(6);
-                Goster(h, filtre == "yok" && d.Ogrenciler.Count > 0, yoklar.Count(k => tur == "" || k.Eksik == tur).ToString());
+                Goster(h, filtre == "yok" && d.Ogrenciler.Count > 0, yoklar.Count(k => EksikUyar(k, tur)).ToString());
                 bool sec = tur == eksikTur;
                 if (h.Secili != sec) { h.Secili = sec; h.Invalidate(); }
             }
@@ -1194,7 +1204,7 @@ namespace Sem.Yonetici
                 return;
             }
             // Arama her şeyde (eskiler dahil); aramasız görünümde eskiler yalnız "Eskiler"de
-            if (filtre == "yok") l = yoklar.Where(k => eksikTur == "" || k.Eksik == eksikTur);
+            if (filtre == "yok") l = yoklar.Where(k => EksikUyar(k, eksikTur));
             if (q != "") l = l.Where(k => RaporIstemci.Katla(k.Ad).Contains(q) || (k.Tc != "" && k.Tc.StartsWith(q)) || (k.No != "" && RaporIstemci.Katla(k.No).Contains(q)));
             switch (filtre)
             {
@@ -1219,7 +1229,7 @@ namespace Sem.Yonetici
             int ogrenci = guncel.Select(k => k.Tc != "" ? k.Tc : RaporIstemci.Katla(k.Ad)).Distinct().Count();
             ozet.Text = filtre == "sure"
                 ? "Dolmuş " + guncel.Count(k => k.GunKaldi < 0) + " · 30 gün " + guncel.Count(k => k.GunKaldi >= 0 && k.GunKaldi <= 30) + " · 90 gün " + guncel.Count(k => k.GunKaldi > 30 && k.GunKaldi <= 90) + " · süre bilinmiyor " + guncel.Count(k => k.SureBilinmiyor)
-                : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "" : "Listede " + d.Ogrenciler.Count + " öğrenci · " + yoklar.Count + " öğrencinin raporu eksik")
+                : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "" : "Listede " + d.Ogrenciler.Count + " öğrenci · " + yoklar.Count + " öğrencinin raporu eksik" + (yoklar.Any(k => k.Neden != "") ? " (" + yoklar.Count(k => k.Neden != "") + " tanesinin süresi dolmuş raporu Eskiler'de)" : ""))
                 : ogrenci + " öğrenci · " + guncel.Count(k => k.Tur == "ÇÖZGER") + " ÇÖZGER · " + guncel.Count(k => k.Tur == "RAM") + " RAM";
             if (!bilgiZaman.Enabled) bilgi.Text = filtre == "yok" ? liste.Count + " öğrenci · Sağ tık: TC / rapor no kopyala" : AltBilgi(liste.Count);
             Diz(); DenetciGoster();
@@ -1235,14 +1245,19 @@ namespace Sem.Yonetici
         List<RKayit> RaporuOlmayanlar()
         {
             if (d == null || d.Ogrenciler.Count == 0) return new List<RKayit>();
-            bool Var(string tc, string tur, string durum) => d.Kayitlar.Any(k => k.Tc == tc && k.Tur == tur && k.Durum == durum);
+            // Eşleşme TC ile; TC'si okunamamış (boş ya da "AD:" anahtarlı) raporlar öğrenci adıyla da eşleşir (Osman 1.9.10).
+            // Kontrol bekleyen rapor gelmiş sayılır (eksik değil, onay bekliyor).
+            var adIle = d.Kayitlar.Where(k => k.Ad != "" && (k.Tc == "" || k.Tc.StartsWith("AD:"))).ToLookup(k => RaporIstemci.Katla(k.Ad));
+            var tcIle = d.Kayitlar.Where(k => k.Tc != "" && !k.Tc.StartsWith("AD:")).ToLookup(k => k.Tc);
             var l = new List<RKayit>();
             foreach (var o in d.Ogrenciler)
             {
-                bool ram = Var(o.tc, "RAM", "guncel"), coz = Var(o.tc, "ÇÖZGER", "guncel");
+                var onun = tcIle[o.tc].Concat(o.ad != "" ? adIle[RaporIstemci.Katla(o.ad)] : Enumerable.Empty<RKayit>()).ToList();
+                bool Var(string tur, string durum) => onun.Any(k => k.Tur == tur && k.Durum == durum);
+                bool ram = Var("RAM", "guncel") || Var("RAM", "kontrol"), coz = Var("ÇÖZGER", "guncel") || Var("ÇÖZGER", "kontrol");
                 if (ram && coz) continue;
                 string eksik = !ram && !coz ? "ikisi" : !ram ? "RAM" : "ÇÖZGER";
-                var eskiler = new[] { "RAM", "ÇÖZGER" }.Where(t => (t == "RAM" ? !ram : !coz) && Var(o.tc, t, "eski")).ToList();
+                var eskiler = new[] { "RAM", "ÇÖZGER" }.Where(t => (t == "RAM" ? !ram : !coz) && Var(t, "eski")).ToList();
                 l.Add(new RKayit
                 {
                     Id = "liste:" + o.tc, Durum = "liste", Tur = "", Alt = "", Eksik = eksik, Ad = o.ad, Tc = o.tc, No = o.no, Tarih = "", Bitis = "", Dosya = "", Eklendi = "", Gonderen = "",
@@ -1251,6 +1266,9 @@ namespace Sem.Yonetici
             }
             return l;
         }
+
+        /// <summary>Eksik satırı seçili alt filtreye uyar mı: "" tümü, "eski" süresi dolmuş (Eskiler'de), diğerleri eksik tür.</summary>
+        static bool EksikUyar(RKayit k, string tur) => tur == "" || (tur == "eski" ? k.Neden != "" : k.Eksik == tur);
 
         /// <summary>Eksik rapor satırının tür hapı ve açıklaması.</summary>
         internal static string EksikHap(RKayit k) => k.Eksik == "ikisi" ? "İkisi de yok" : k.Eksik + " yok";
@@ -1523,8 +1541,8 @@ namespace Sem.Yonetici
                 KanalYokMetni = () => ayarlar.RaporPc == ""
                     ? ("Rapor arşivi kurulmadı", "Telegram grubuna atılan raporları kendiliğinden klasörler.", true)
                     : RaporIstemci.YedekPc(pcler, ayarlar) is Pc y
-                        ? ("Rapor bilgisayarı kapalı", (pcler.FirstOrDefault(p => p.Ad == ayarlar.RaporPc)?.Baslik ?? ayarlar.RaporPc) + " açılınca raporlar burada görünür. Arızalıysa arşiv " + y.Baslik + " bilgisayarındaki yedekten kurulabilir.", true)
-                        : ("Rapor bilgisayarı kapalı", (pcler.FirstOrDefault(p => p.Ad == ayarlar.RaporPc)?.Baslik ?? ayarlar.RaporPc) + " açıldığında raporlar burada görünür. Bu arada gruba atılanlar kaybolmaz.", false),
+                        ? ("Rapor bilgisayarı kapalı", (pcler.FirstOrDefault(p => string.Equals(p.Ad, ayarlar.RaporPc, StringComparison.OrdinalIgnoreCase))?.Baslik ?? ayarlar.RaporPc) + " açılınca raporlar burada görünür. Arızalıysa arşiv " + y.Baslik + " bilgisayarındaki yedekten kurulabilir.", true)
+                        : ("Rapor bilgisayarı kapalı", (pcler.FirstOrDefault(p => string.Equals(p.Ad, ayarlar.RaporPc, StringComparison.OrdinalIgnoreCase))?.Baslik ?? ayarlar.RaporPc) + " açıldığında raporlar burada görünür. Bu arada gruba atılanlar kaybolmaz.", false),
                 KurYazisi = () => ayarlar.RaporPc != "" ? "Yedekten kur" : "Kur",
             };
             Icerik.Controls.Add(gor);
@@ -1737,7 +1755,8 @@ namespace Sem.Yonetici
                     try
                     {
                         var uz = Path.GetExtension(yol).ToLowerInvariant();
-                        l = uz == ".pdf" ? Ajan.Yazdirici.PdfSayfalari(yol, 2000, 6) : new List<Image> { Image.FromStream(new MemoryStream(veri)) };
+                        if (uz == ".pdf") l = Ajan.Yazdirici.PdfSayfalari(yol, 2000, 6);
+                        else using (var ms = new MemoryStream(veri)) using (var kaynak = Image.FromStream(ms)) l = new List<Image> { new Bitmap(kaynak) };
                     }
                     finally { try { File.Delete(yol); } catch { } }
                 }
@@ -1782,6 +1801,7 @@ namespace Sem.Yonetici
         }
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            Focus();
             if (e.Button == MouseButtons.Left && sayfalar.Count > 0) { suruklen = true; surukle = e.Location; Cursor = Cursors.SizeAll; }
             base.OnMouseDown(e);
         }
@@ -1793,7 +1813,6 @@ namespace Sem.Yonetici
         }
         protected override void OnMouseUp(MouseEventArgs e) { suruklen = false; Cursor = sayfalar.Count > 0 ? Cursors.Hand : Cursors.Default; base.OnMouseUp(e); }
         protected override void OnResize(EventArgs e) { Sinirla(); base.OnResize(e); }
-        protected override void OnMouseEnter(EventArgs e) { Focus(); base.OnMouseEnter(e); }
         protected override void OnDoubleClick(EventArgs e)
         {
             if (z > 1.01f) { z = 1f; vx = vy = 0; Invalidate(); }
@@ -2139,7 +2158,7 @@ namespace Sem.Yonetici
             int yon = ayarlar.RaporErisim.Count(x => x.Value == "yonet"), gor = ayarlar.RaporErisim.Count(x => x.Value == "gor");
             Satir("Kimler açabilsin", (yon + gor == 0 ? "Henüz hiçbir bilgisayar seçilmedi" : (yon > 0 ? yon + " bilgisayar yönetir" : "") + (yon > 0 && gor > 0 ? ", " : "") + (gor > 0 ? gor + " bilgisayar görüntüler" : "")) + " · masaüstünde \"Raporlar\"", Ik.Masaustu, ErisimAdimi);
             Satir("Rapor bilgisayarı: " + host.Baslik, "Arşiv " + d.Klasor + " klasöründe · başka bilgisayara taşı", Ik.Bina, TasimaAdimi);
-            var yb = pcler.FirstOrDefault(p => p.Ad == ayarlar.RaporYedek);
+            var yb = pcler.FirstOrDefault(p => string.Equals(p.Ad, ayarlar.RaporYedek, StringComparison.OrdinalIgnoreCase));
             Satir("Yedek bilgisayarı: " + (ayarlar.RaporYedek == "" ? "seçilmedi" : yb?.Baslik ?? ayarlar.RaporYedek),
                 ayarlar.RaporYedek == "" ? "Arşivin ikinci kopyası başka bir bilgisayarda tutulsun" : d.YedekHata != "" ? d.YedekHata : d.SonYedek != "" ? "Son yedek " + RaporIstemci.KisaZaman(d.SonYedek) + " · yeni raporlar hemen kopyalanır" : "İlk yedek birkaç dakika içinde alınır",
                 Ik.Kopyala, YedekAdimi, ayarlar.RaporYedek == "" || d.YedekHata != "" ? Renk.Turuncu : (Color?)null);
@@ -2504,12 +2523,13 @@ namespace Sem.Yonetici
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, govde.Height - y), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             Kaydirmali(kutu);
             int yy = 0, sw = Tema.S(246);
-            foreach (var p in pcler.OrderBy(p => p.Ad == host.Ad ? 0 : 1).ThenBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik))
+            foreach (var p in pcler.OrderBy(p => string.Equals(p.Ad, host.Ad, StringComparison.OrdinalIgnoreCase) ? 0 : 1).ThenBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik))
             {
                 string seviye;
-                if (ilkKurulum) seviye = p.Ad == host.Ad || p.SonDurum?["yonetici"] == "1" ? "yonet" : "";
+                bool buHost = string.Equals(p.Ad, host.Ad, StringComparison.OrdinalIgnoreCase);
+                if (ilkKurulum) seviye = buHost || p.SonDurum?["yonetici"] == "1" ? "yonet" : "";
                 else ayarlar.RaporErisim.TryGetValue(p.Ad, out seviye);
-                var ad = new RaporSatiri(p.Baslik, (p.Ad == host.Ad ? "rapor bilgisayarı" : p.SonDurum?["yonetici"] == "1" ? "yönetim paneli" : "") + (p.Acik ? "" : (p.Ad == host.Ad || p.SonDurum?["yonetici"] == "1" ? " · " : "") + "kapalı, açılınca uygulanır"), "")
+                var ad = new RaporSatiri(p.Baslik, (buHost ? "rapor bilgisayarı" : p.SonDurum?["yonetici"] == "1" ? "yönetim paneli" : "") + (p.Acik ? "" : (buHost || p.SonDurum?["yonetici"] == "1" ? " · " : "") + "kapalı, açılınca uygulanır"), "")
                 { Ikon = p.Ikon, Width = kutu.Width - Tema.S(30) - sw - Tema.S(8), Location = new Point(0, yy), Cursor = Cursors.Default };
                 var sc = new UcluSecim("Yok", "Görüntüle", "Yönet") { Width = sw, Location = new Point(kutu.Width - Tema.S(30) - sw, yy + (ad.Height - Tema.S(32)) / 2), Secim = seviye == "yonet" ? 2 : seviye == "gor" ? 1 : 0 };
                 kutu.Controls.Add(ad); kutu.Controls.Add(sc); secimler.Add((p, sc)); yy += ad.Height + Tema.S(2);
@@ -2522,7 +2542,7 @@ namespace Sem.Yonetici
             string secili = ayarlar.RaporYedek; var satirlar = new List<RaporSatiri>();
             Adim("Yedek bilgisayarı", "Kaydet", () =>
             {
-                var yp = pcler.FirstOrDefault(p => p.Ad == secili);
+                var yp = pcler.FirstOrDefault(p => string.Equals(p.Ad, secili, StringComparison.OrdinalIgnoreCase));
                 if (yp != null && (yp.SonDurum == null || !yp.SonDurum.Alan.ContainsKey("rapor")) && yp.Acik) { Hata(yp.Baslik + " bilgisayarındaki Sem eski; önce güncelleyin."); return; }
                 Bekle("Kaydediliyor…");
                 Gonder(host, new Mesaj("RAPOR_YEDEK") { ["hedef"] = secili == "" ? "" : (yp?.Ip ?? "") + "|" + secili }, 15000, c =>
@@ -2544,7 +2564,7 @@ namespace Sem.Yonetici
                 satirlar.Add(s); kutu.Controls.Add(s); yy += s.Height + Tema.S(4);
             }
             Ekle("", "Yedek tutma", "Arşiv yalnız rapor bilgisayarında durur", Ik.Kapat);
-            foreach (var p in pcler.Where(p => p.Ad != host.Ad).OrderBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik))
+            foreach (var p in pcler.Where(p => !string.Equals(p.Ad, host.Ad, StringComparison.OrdinalIgnoreCase)).OrderBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik))
                 Ekle(p.Ad, p.Baslik, p.Acik ? p.Ip : "kapalı · açılınca yedeklenir", p.Ikon);
         }
 
@@ -2552,7 +2572,7 @@ namespace Sem.Yonetici
         void YedektenKurAdimi()
         {
             var y = RaporIstemci.YedekPc(pcler, ayarlar);
-            var eskiAd = pcler.FirstOrDefault(p => p.Ad == ayarlar.RaporPc)?.Baslik ?? ayarlar.RaporPc;
+            var eskiAd = pcler.FirstOrDefault(p => string.Equals(p.Ad, ayarlar.RaporPc, StringComparison.OrdinalIgnoreCase))?.Baslik ?? ayarlar.RaporPc;
             Adim("Yedekten kur", "Yedekten kur", () =>
             {
                 if (MK.Sor(this, "Arşiv yedekten kurulsun mu?", y.Baslik + " rapor bilgisayarı olur: raporlar ve izinler oraya geçer; ardından Telegram'a yeniden giriş yapılır (Raporlar > Ayarlar). " + eskiAd + " sonra açılırsa oradaki eski kopya kendiliğinden durdurulur.", "Yedekten kur") != true) return;
@@ -2601,7 +2621,7 @@ namespace Sem.Yonetici
             var kutu = new Panel { Location = new Point(0, y), Size = new Size(govde.Width, govde.Height - y), AutoScroll = true, BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             Kaydirmali(kutu);
             int yy = 0;
-            foreach (var p in pcler.Where(p => p.Acik && p.SonDurum != null && p.Ad != host.Ad).OrderBy(p => p.Baslik))
+            foreach (var p in pcler.Where(p => p.Acik && p.SonDurum != null && !string.Equals(p.Ad, host.Ad, StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Baslik))
             {
                 bool uygun = p.SonDurum.Alan.ContainsKey("rapor");
                 var s = new RaporSatiri(p.Baslik, uygun ? p.Ip : "Sem önce güncellenmeli", "") { Ikon = p.Ikon, Width = kutu.Width - Tema.S(30), Location = new Point(0, yy) };

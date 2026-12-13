@@ -62,7 +62,8 @@ namespace Sem.Ortak
         {
             byte[] exe;
             using (var w = Istemci()) exe = w.DownloadData(s.ExeAdres);
-            if (s.Ozet != "")
+            // GitHub her yüklenen dosya için sha256 özeti verir; özet yoksa dosya doğrulanamaz, güncelleme yapılmaz
+            if (string.IsNullOrEmpty(s.Ozet)) throw new CryptographicException("Sürüm dosyasının özeti yok, güncelleme yapılmadı");
             {
                 string oz;
                 using (var h = SHA256.Create()) oz = BitConverter.ToString(h.ComputeHash(exe)).Replace("-", "").ToLowerInvariant();

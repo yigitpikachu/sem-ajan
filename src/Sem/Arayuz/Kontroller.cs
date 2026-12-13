@@ -76,13 +76,16 @@ namespace Sem.Arayuz
         protected override void OnMouseDown(MouseEventArgs e)
         {
             basili = true; Invalidate();
-            if (BasiliTut && Enabled && e.Button == MouseButtons.Left)
-            {
-                tamamlandi = false; tutBaslangic = DateTime.Now;
-                if (tutZaman == null) { tutZaman = new Timer { Interval = 15 }; tutZaman.Tick += (s, a) => TutAdim(); Disposed += (s, a) => tutZaman.Dispose(); }
-                tutZaman.Start();
-            }
+            if (BasiliTut && Enabled && e.Button == MouseButtons.Left) TutBaslat();
             base.OnMouseDown(e);
+        }
+
+        /// <summary>Basılı tutma süresini başlatır (fare ve klavye ortak).</summary>
+        void TutBaslat()
+        {
+            tamamlandi = false; tutBaslangic = DateTime.Now;
+            if (tutZaman == null) { tutZaman = new Timer { Interval = 15 }; tutZaman.Tick += (s, a) => TutAdim(); Disposed += (s, a) => tutZaman.Dispose(); }
+            tutZaman.Start();
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -108,7 +111,34 @@ namespace Sem.Arayuz
         }
 
         protected override void OnClick(EventArgs e) { if (!BasiliTut) base.OnClick(e); }
-        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) OnClick(EventArgs.Empty); base.OnKeyDown(e); }
+        // Klavye: BasiliTut düğmede Space/Enter basılı tutulunca da fareyle aynı onay çalışır
+        Keys tutTusu = Keys.None;
+        protected override bool IsInputKey(Keys keyData) => (BasiliTut && keyData == Keys.Enter) || base.IsInputKey(keyData);
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                if (!BasiliTut) OnClick(EventArgs.Empty);
+                else if (tutTusu == Keys.None && Enabled) { tutTusu = e.KeyCode; basili = true; Invalidate(); TutBaslat(); } // tekrar eden KeyDown'lar yok sayılır
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (tutTusu == Keys.None || e.KeyCode != tutTusu) { base.OnKeyUp(e); return; }
+            tutTusu = Keys.None;
+            bool kisa = !tamamlandi && basili && (DateTime.Now - tutBaslangic).TotalMilliseconds < 350;
+            basili = false; Invalidate(); base.OnKeyUp(e);
+            if (kisa) KisaBasildi?.Invoke(this, EventArgs.Empty);
+        }
+
+        // Tuş basılıyken odak giderse (KeyUp başka denetime gider) basılı tutma bırakılır
+        protected override void OnLostFocus(EventArgs e)
+        {
+            if (tutTusu != Keys.None) { tutTusu = Keys.None; basili = false; Invalidate(); }
+            base.OnLostFocus(e);
+        }
 
         (Color dolgu, Color yazi, Color? cizgi) Renkler()
         {
@@ -491,6 +521,22 @@ namespace Sem.Arayuz
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
 
+        static Icon uygulamaIkonu;
+        static bool ikonArandi;
+        /// <summary>Uygulama ikonu tek kez okunur ve tüm pencerelerde paylaşılır (ikon sızıntısını önler).</summary>
+        public static Icon UygulamaIkonu
+        {
+            get
+            {
+                if (!ikonArandi)
+                {
+                    ikonArandi = true;
+                    try { uygulamaIkonu = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+                }
+                return uygulamaIkonu;
+            }
+        }
+
         public ModernForm(string baslik, int genislik, int yukseklik, bool kapatilabilir = true)
         {
             this.baslik = baslik; baslikVar = baslik != null;
@@ -499,7 +545,7 @@ namespace Sem.Arayuz
             Font = Tema.Yazi(Tema.Pt.Govde);
             ClientSize = Tema.S(genislik, yukseklik);
             DoubleBuffered = true;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            if (UygulamaIkonu != null) Icon = UygulamaIkonu;
             Text = baslik ?? "Sem Ajan";
 
             Icerik = new Panel { BackColor = Renk.Zemin, Location = new Point(Tema.S(24), Tema.S(baslikVar ? 70 : 24)) };
@@ -581,6 +627,7 @@ namespace Sem.Arayuz
         {
             base.OnHandleCreated(e);
             dwmYuvarlak = Tema.KoseleriYuvarla(Handle);
+            if (TopLevel) Tema.YumusakGolge(Handle);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
@@ -920,15 +967,32 @@ namespace Sem.Arayuz
             Boyutla();
         }
 
+        List<RectangleF> bolmeler; int bolmeYuk = -1, bolmeIkonG = -1;
+
         List<RectangleF> Bolmeler()
         {
+            if (bolmeler != null && bolmeYuk == Height && bolmeIkonG == IkonGenislik) return bolmeler;
             var l = new List<RectangleF>(); float x = Tema.S(2);
-            using (var g = CreateGraphics())
+            var f = Tema.Yazi(Tema.Pt.Govde);
+            if (Tema.Mono)
+            {
+                using (var g = CreateGraphics())
+                    foreach (var s in secenekler)
+                    {
+                        float w = s.metin == "" ? Tema.S(IkonGenislik) : Tema.Olc(g, s.metin, f) + Tema.S(s.ikon != "" ? 46 : 28);
+                        l.Add(new RectangleF(x, Tema.S(2), w, Height - Tema.S(4))); x += w;
+                    }
+            }
+            else
+            {
                 foreach (var s in secenekler)
                 {
-                    float w = s.metin == "" ? Tema.S(IkonGenislik) : Tema.Olc(g, s.metin, Tema.Yazi(Tema.Pt.Govde)) + Tema.S(s.ikon != "" ? 46 : 28);
+                    float w = s.metin == "" ? Tema.S(IkonGenislik)
+                        : TextRenderer.MeasureText(s.metin, f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + Tema.S(s.ikon != "" ? 46 : 28);
                     l.Add(new RectangleF(x, Tema.S(2), w, Height - Tema.S(4))); x += w;
                 }
+            }
+            bolmeler = l; bolmeYuk = Height; bolmeIkonG = IkonGenislik;
             return l;
         }
 
@@ -1108,25 +1172,35 @@ namespace Sem.Arayuz
         int sonDeger = -1; DateTime sonHareket = DateTime.MinValue;
         bool uzerinde, surukle; int surukleFark; float opaklik;
         Form form;
+        readonly EventHandler formResize, formVisible;
 
         InceKaydirma(Control ic, Func<int[]> oku, Action<int> yaz)
         {
             this.ic = ic; this.oku = oku; this.yaz = yaz;
+            formResize = (s, e) => Uyandir();
+            formVisible = (s, e) => Uyandir();
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Width = Tema.S(12); Cursor = Cursors.Default;
             zaman.Tick += (s, e) => Denetle();
-            Disposed += (s, e) => zaman.Dispose();
             ic.Resize += (s, e) => Uyandir();
             ic.VisibleChanged += (s, e) => Uyandir();
             ic.ControlAdded += (s, e) => Uyandir();
             ic.ControlRemoved += (s, e) => Uyandir();
         }
 
+        void FormuBirak()
+        {
+            if (form == null) return;
+            form.Resize -= formResize;
+            form.VisibleChanged -= formVisible;
+            form = null;
+        }
+
         /// <summary>Zamanlayıcıyı (gerekiyorsa) başlatır.</summary>
         void Uyandir()
         {
             if (IsDisposed) return;
-            if (form == null) { form = FindForm(); if (form != null) { form.Resize += (s, e) => Uyandir(); form.VisibleChanged += (s, e) => Uyandir(); } }
+            if (form == null) { form = FindForm(); if (form != null) { form.Resize += formResize; form.VisibleChanged += formVisible; } }
             if (Calismali()) { if (!zaman.Enabled) zaman.Start(); } else zaman.Stop();
         }
 
@@ -1139,7 +1213,13 @@ namespace Sem.Arayuz
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Uyandir(); }
         protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); Uyandir(); }
-        protected override void OnParentChanged(EventArgs e) { base.OnParentChanged(e); form = null; Uyandir(); }
+        protected override void OnParentChanged(EventArgs e) { base.OnParentChanged(e); FormuBirak(); Uyandir(); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { FormuBirak(); zaman.Dispose(); }
+            base.Dispose(disposing);
+        }
 
         /// <summary>Kaydırılabilir paneli (AutoScroll) ince çubuklu bir kutuya sarar; kutuyu döndürür.</summary>
         public static Panel Sar(ScrollableControl ic) =>
@@ -1166,14 +1246,14 @@ namespace Sem.Arayuz
                 cubuk.SetBounds(kutu.ClientSize.Width - cubuk.Width, 0, cubuk.Width, kutu.ClientSize.Height);
             };
             if (ic is ScrollableControl sc) sc.Padding = new Padding(sc.Padding.Left, sc.Padding.Top, sc.Padding.Right + sb, sc.Padding.Bottom);
-            if (ic is ScrollableControl sc2) sc2.Scroll += (s, e) => cubuk.Esitle();
-            ic.MouseWheel += (s, e) => { try { ic.BeginInvoke((Action)cubuk.Esitle); } catch { } };
-            ic.Paint += (s, e) => cubuk.Esitle();
+            if (ic is ScrollableControl sc2) sc2.Scroll += (s, e) => cubuk.Esitle(true);
+            ic.MouseWheel += (s, e) => { try { ic.BeginInvoke((Action)(() => cubuk.Esitle(true))); } catch { } };
+            ic.Paint += (s, e) => cubuk.Esitle(false);
             return kutu;
         }
 
-        /// <summary>Konum değiştiyse çubuğu hemen yeniden çizer.</summary>
-        void Esitle()
+        /// <summary>Konum değiştiyse çubuğu yeniden çizer.</summary>
+        void Esitle(bool hemen = true)
         {
             if (!IsHandleCreated || !ic.IsHandleCreated) return;
             Uyandir();
@@ -1181,7 +1261,8 @@ namespace Sem.Arayuz
             if (d[0] == sonDeger) return;
             sonDeger = d[0]; sonHareket = DateTime.Now;
             if (opaklik < 0.8f && d[1] > d[2] + 1) opaklik = 0.8f;
-            Invalidate(); Update();
+            Invalidate();
+            if (hemen) Update();
         }
 
         void Denetle()

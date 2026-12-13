@@ -28,6 +28,9 @@ namespace Sem.Rapor
         {
             Yukle();
             var (pc, yonetici) = Kim(kimden);
+            // Raporlar penceresinin isteği: gönderen bilgisayarın Sem hizmeti adını okul anahtarıyla imzalı mesaja kendisi yazar
+            // (kullanıcı değiştiremez). Şifresiz ağ keşfindeki ad taklit edilebildiği için pencere isteklerinde o kullanılır.
+            if (m["pencere"] == "1" && kimden != "") { var mpc = (m["pc"] ?? "").Trim(); if (mpc != "") { pc = mpc; yonetici = false; } }
             // Yönetim paneli: kurulumda "Yönetici bilgisayarı" seçilen bilgisayar ya da arşivi kuran panel (PanelAd).
             // Arşiv kurulmamışken ilk kurulum komutunu gönderen panel olarak kaydedilir (yönetici işaretli bilgisayar yoksa).
             bool kurulumKomutu = Array.IndexOf(new[] { "RAPOR_KISAYOL", "RAPOR_IZINLER", "RAPOR_GIRIS", "RAPOR_GRUPLAR", "RAPOR_GRUP", "RAPOR_YEDEK_VAR", "RAPOR_TASI_BASLA", "RAPOR_YEDEK" }, m.Komut) >= 0;
@@ -66,7 +69,7 @@ namespace Sem.Rapor
                 // (bir bilgisayar başkasını yalnız kendine yönlendirebilir); panelden gelen kısayol isteği ulaşmasa da kısayol gelir.
                 case "RAPOR_KISAYOL_HOST":
                     {
-                        if (kimden == "" || pc == "") return Mesaj.Hata("Gönderen bilinmiyor");
+                        if (kimden == "" || pc == "" || m["pencere"] == "1") return Mesaj.Hata("Gönderen bilinmiyor");
                         var sev = m["seviye"];
                         if (sev != "gor" && sev != "yonet") return Mesaj.Hata("Geçersiz izin");
                         var hedef = kimden + "|" + pc + "|" + sev;
@@ -102,7 +105,7 @@ namespace Sem.Rapor
                 case "RAPOR_TASI_LISTE": return TasimaHedefi(pc) ? TasiListe() : Mesaj.Hata("Taşıma başlatılmadı (panelden başlatılmalı).");
                 case "RAPOR_TASI_AL": return TasimaHedefi(pc) ? TasiAl(m["yol"]) : Mesaj.Hata("Taşıma başlatılmadı (panelden başlatılmalı).");
                 case "RAPOR_BIRAK": return panel || TasimaHedefi(pc) ? Birak() : Mesaj.Hata(PanelYok);
-                case "RAPOR_SAHIPLIK": { int s; int.TryParse(m["sahiplik"], out s); SahiplikGordu(s, pc); return Mesaj.Basari(); }
+                case "RAPOR_SAHIPLIK": { if (m["pencere"] == "1" || pc == "") return Mesaj.Hata("Yetki yok"); int s; int.TryParse(m["sahiplik"], out s); SahiplikGordu(s, pc); return Mesaj.Basari(); }
                 // ---- Yedek bilgisayarı: yalnız yedeğini tuttuğu rapor bilgisayarından
                 case "RAPOR_YEDEK_LISTE": return m["pencere"] == "1" ? Mesaj.Hata("Yetki yok") : YedekListe(pc, m["sahiplik"]);
                 case "RAPOR_YEDEK_YAZ": return !YedekKaynagi(pc, m) ? Mesaj.Hata("Bu bilgisayar başka bir rapor bilgisayarının yedeği.") : YedekYaz(m["yol"], m.Veri, m["zaman"]);
@@ -180,7 +183,8 @@ namespace Sem.Rapor
         static bool YedekKaynagi(string pc, Mesaj m)
         {
             if (m["pencere"] == "1" || pc == "") return false;
-            return string.IsNullOrEmpty(ayar.YedekKaynak) || pc.Equals(ayar.YedekKaynak, StringComparison.OrdinalIgnoreCase);
+            // Kaynak, yedek listesi alınırken kaydedilir; kaydedilmemişse yazma/okuma yapılmaz
+            return !string.IsNullOrEmpty(ayar.YedekKaynak) && pc.Equals(ayar.YedekKaynak, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Yedek bilgisayarı: elindeki kopyanın listesi. İlk gelen rapor bilgisayarı kaynak olarak kaydedilir; başkası ancak daha büyük sahiplik numarasıyla (taşındı / yedekten kuruldu) geçer.</summary>

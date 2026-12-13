@@ -47,8 +47,49 @@ namespace Sem.Ajan
         {
             ad = TemizAd(Path.GetFileName(ad ?? ""));
             var yol = Path.Combine(klasor, ad);
-            for (int i = 2; File.Exists(yol); i++) yol = Path.Combine(klasor, Path.GetFileNameWithoutExtension(ad) + " (" + i + ")" + Path.GetExtension(ad));
+            for (int i = 2; File.Exists(yol) || Directory.Exists(yol); i++) yol = Path.Combine(klasor, Path.GetFileNameWithoutExtension(ad) + " (" + i + ")" + Path.GetExtension(ad));
             return yol;
+        }
+
+        static readonly string[] calistirilabilir = { ".exe", ".com", ".bat", ".cmd", ".scr", ".pif", ".hta", ".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".ps1", ".psm1", ".msi", ".msp", ".lnk", ".url", ".reg", ".cpl", ".jar", ".msc", ".appref-ms", ".application", ".gadget", ".inf", ".scf" };
+
+        /// <summary>Çift tıklayınca kod çalıştıran dosya türü mü (program, betik, kısayol).</summary>
+        public static bool CalistirilabilirMi(string ad) => Array.IndexOf(calistirilabilir, (Path.GetExtension(ad ?? "") ?? "").ToLowerInvariant()) >= 0;
+
+        /// <summary>Klasör ya da dosya bir bağlantı noktası (junction / sembolik bağlantı) mı: SYSTEM olarak taranan kullanıcı klasörlerinde izlenmez.</summary>
+        public static bool BaglantiMi(string yol)
+        {
+            try { return (File.GetAttributes(yol) & FileAttributes.ReparsePoint) != 0; } catch { return true; }
+        }
+
+        /// <summary>Kökün altındaki dosyalar; bağlantı noktası olan klasörlere girilmez (SYSTEM'in başka yere yönlendirilmesini önler).</summary>
+        public static List<string> GuvenliDosyalar(string kok, string desen = "*")
+        {
+            var sonuc = new List<string>();
+            if (!Directory.Exists(kok) || BaglantiMi(kok)) return sonuc;
+            var bekleyen = new Stack<string>(); bekleyen.Push(kok);
+            while (bekleyen.Count > 0)
+            {
+                var d = bekleyen.Pop();
+                try { foreach (var f in Directory.GetFiles(d, desen)) if (!BaglantiMi(f)) sonuc.Add(f); } catch { }
+                try { foreach (var a in Directory.GetDirectories(d)) if (!BaglantiMi(a)) bekleyen.Push(a); } catch { }
+            }
+            return sonuc;
+        }
+
+        /// <summary>Yolun hiçbir parçası (kök hariç) bağlantı noktası değil ve tam yol kökün altında.</summary>
+        public static bool KokunAltinda(string kok, string yol)
+        {
+            try
+            {
+                var k = Path.GetFullPath(kok).TrimEnd('\\') + "\\";
+                var t = Path.GetFullPath(yol);
+                if (!t.StartsWith(k, StringComparison.OrdinalIgnoreCase)) return false;
+                for (var d = Path.GetDirectoryName(t); d != null && d.Length >= k.Length; d = Path.GetDirectoryName(d))
+                    if (Directory.Exists(d) && BaglantiMi(d)) return false;
+                return !(File.Exists(t) && BaglantiMi(t));
+            }
+            catch { return false; }
         }
 
         /// <summary>Klasörde yeni bir dosya açar; aynı adla eş zamanlı gelen başka dosyanın üstüne yazmaz (CreateNew + yeni ad).</summary>
@@ -158,7 +199,7 @@ namespace Sem.Ajan
                 s.Olay.Wait(sn * 1000 + 2000);
                 return s.Cevap;
             }
-            finally { lock (sorular) sorular.Remove(id); s.Olay.Dispose(); }
+            finally { lock (sorular) sorular.Remove(id); } // Olay dispose edilmez: geç gelen cevap Set() çağırınca hata vermesin
         }
 
         public void CevapGeldi(string id, string cevap)
@@ -297,7 +338,8 @@ namespace Sem.Ajan
                     if (!Ayar.Yonetici || !Directory.Exists(Klasorler.OrtakKaynak)) return Mesaj.Hata("Ortak klasör yok");
                     var kok = Klasorler.OrtakKaynak;
                     var sb = new StringBuilder();
-                    foreach (var f in new DirectoryInfo(kok).GetFiles("*", SearchOption.AllDirectories))
+                    // Bağlantı noktası (junction) olan alt klasörler izlenmez: SYSTEM başka klasörün dosyasını dağıtmasın
+                    foreach (var f in Klasorler.GuvenliDosyalar(kok).Select(x => new FileInfo(x)))
                     {
                         if ((f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || f.Name.StartsWith("~$")) continue;
                         if (f.Length > OrtakSinir) { BuyukOrtakUyar(f.Name); continue; }
@@ -310,7 +352,7 @@ namespace Sem.Ajan
                     if (!Ayar.Yonetici) return Mesaj.Hata("Ortak klasör yok");
                     var kok = Path.GetFullPath(Klasorler.OrtakKaynak) + "\\";
                     var yol = Path.GetFullPath(Path.Combine(kok, m["yol"]));
-                    if (!yol.StartsWith(kok, StringComparison.OrdinalIgnoreCase) || !File.Exists(yol)) return Mesaj.Hata("Dosya bulunamadı");
+                    if (!yol.StartsWith(kok, StringComparison.OrdinalIgnoreCase) || !File.Exists(yol) || Klasorler.BaglantiMi(Klasorler.OrtakKaynak) || !Klasorler.KokunAltinda(Klasorler.OrtakKaynak, yol)) return Mesaj.Hata("Dosya bulunamadı");
                     var fi = new FileInfo(yol);
                     if (fi.Length > OrtakSinir) return Mesaj.Hata("Dosya çok büyük (en fazla 200 MB)");
                     // Aynı anda tek dosya: birkaç bilgisayar birden isteyince bellek dolmasın
@@ -363,33 +405,52 @@ namespace Sem.Ajan
             if (yon == null) return;
             var cevap = Ag.Gonder(yon.Ip, Ayar.Anahtar, new Mesaj("ORTAK_LISTE"), 15000);
             if (!cevap.Tamam) return;
-            var kaynak = cevap["liste"].Split('\n').Select(x => x.Split('|')).Where(x => x.Length == 3 && x[0] != "")
-                .ToDictionary(x => x[0], x => (boyut: long.Parse(x[1]), zaman: new DateTime(long.Parse(x[2]), DateTimeKind.Utc)), StringComparer.OrdinalIgnoreCase);
+            var kaynak = new Dictionary<string, (long boyut, DateTime zaman)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in cevap["liste"].Split('\n').Select(s => s.Split('|')))
+            {
+                long b, t;
+                if (x.Length == 3 && x[0] != "" && long.TryParse(x[1], out b) && long.TryParse(x[2], out t) && t > 0 && t <= DateTime.MaxValue.Ticks)
+                    kaynak[x[0]] = (b, new DateTime(t, DateTimeKind.Utc));
+            }
             var kok = Klasorler.Ortak;
             Directory.CreateDirectory(kok);
+            // Ortak klasörün kendisi bağlantı noktasına çevrilmişse (öğrenci junction'ı) SYSTEM hiçbir şey yazmaz/silmez
+            if (Klasorler.BaglantiMi(kok)) { Gunluk.Yaz("Ortak klasör bir bağlantı noktası, eşitleme yapılmadı: " + kok); return; }
             var tamKok = Path.GetFullPath(kok) + "\\";
-            int alinan = 0, silinen = 0;
+            int alinan = 0, silinen = 0, hatali = 0;
             foreach (var kv in kaynak)
             {
-                var yol = Path.GetFullPath(Path.Combine(kok, kv.Key));
-                if (!yol.StartsWith(tamKok, StringComparison.OrdinalIgnoreCase)) continue;
-                var fi = new FileInfo(yol);
-                if (fi.Exists && fi.Length == kv.Value.boyut && Math.Abs((fi.LastWriteTimeUtc - kv.Value.zaman).TotalSeconds) < 2) continue;
-                if (kv.Value.boyut > OrtakSinir) continue;
-                var m = new Mesaj("ORTAK_AL"); m["yol"] = kv.Key;
-                var d = Ag.Gonder(yon.Ip, Ayar.Anahtar, m, 120000);
-                if (!d.Tamam) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(yol));
-                File.WriteAllBytes(yol, d.Veri);
-                File.SetLastWriteTimeUtc(yol, kv.Value.zaman);
-                alinan++;
+                try
+                {
+                    var yol = Path.GetFullPath(Path.Combine(kok, kv.Key));
+                    if (!Klasorler.KokunAltinda(kok, yol)) continue;
+                    var fi = new FileInfo(yol);
+                    if (fi.Exists && fi.Length == kv.Value.boyut && Math.Abs((fi.LastWriteTimeUtc - kv.Value.zaman).TotalSeconds) < 2) continue;
+                    if (kv.Value.boyut > OrtakSinir) continue;
+                    var m = new Mesaj("ORTAK_AL"); m["yol"] = kv.Key;
+                    var d = Ag.Gonder(yon.Ip, Ayar.Anahtar, m, 120000);
+                    if (!d.Tamam) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(yol));
+                    // Klasör oluşturulduktan sonra yeniden denetlenir (arada bağlantıya çevrilmiş olabilir)
+                    if (!Klasorler.KokunAltinda(kok, yol)) continue;
+                    var gecici = yol + ".semtmp";
+                    File.WriteAllBytes(gecici, d.Veri ?? new byte[0]);
+                    File.SetLastWriteTimeUtc(gecici, kv.Value.zaman);
+                    if (File.Exists(yol)) File.Replace(gecici, yol, null, true); else File.Move(gecici, yol);
+                    try { File.SetLastWriteTimeUtc(yol, kv.Value.zaman); } catch { }
+                    alinan++;
+                }
+                catch (Exception e) { hatali++; if (hatali <= 3) Gunluk.Yaz("Ortak klasör: " + kv.Key + ": " + e.Message); }
             }
-            foreach (var f in Directory.GetFiles(kok, "*", SearchOption.AllDirectories))
+            foreach (var f in Klasorler.GuvenliDosyalar(kok))
             {
                 var rel = f.Substring(tamKok.Length);
-                if (!kaynak.ContainsKey(rel)) { try { File.Delete(f); silinen++; } catch { } }
+                if (rel.EndsWith(".semtmp", StringComparison.OrdinalIgnoreCase) || !kaynak.ContainsKey(rel)) { try { File.Delete(f); silinen++; } catch { } }
             }
-            foreach (var d in Directory.GetDirectories(kok, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length))
+            // Boş alt klasörler: yalnız gerçek klasörler (bağlantı noktalarına dokunulmaz)
+            var klasorler = new List<string>(); var yigin = new Stack<string>(); yigin.Push(kok);
+            while (yigin.Count > 0) { try { foreach (var a in Directory.GetDirectories(yigin.Pop())) if (!Klasorler.BaglantiMi(a)) { klasorler.Add(a); yigin.Push(a); } } catch { } }
+            foreach (var d in klasorler.OrderByDescending(x => x.Length))
                 try { if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { }
             if (alinan + silinen > 0) Gunluk.Yaz("Ortak klasör eşitlendi: " + alinan + " yeni/değişen, " + silinen + " silinen");
         }
@@ -594,12 +655,30 @@ namespace Sem.Ajan
             catch (Exception e) { Gunluk.Yaz("LocalSend istek: " + e.Message); try { Yanit(r, 500, null); } catch { } }
         }
 
+        /// <summary>İstek gövdesi (JSON) en çok 1 MB okunur: kimliksiz isteklerle bellek doldurulamasın.</summary>
         static Dictionary<string, object> JsonOku(HttpListenerRequest q)
         {
-            using (var sr = new StreamReader(q.InputStream, Encoding.UTF8))
+            const int Sinir = 1 << 20;
+            if (q.ContentLength64 > Sinir) return null;
+            var ms = new MemoryStream(); var buf = new byte[8192]; int n;
+            while ((n = q.InputStream.Read(buf, 0, buf.Length)) > 0) { ms.Write(buf, 0, n); if (ms.Length > Sinir) return null; }
+            try { return Json.DeserializeObject(Encoding.UTF8.GetString(ms.ToArray())) as Dictionary<string, object>; } catch { return null; }
+        }
+
+        readonly Dictionary<string, List<DateTime>> metinZamanlari = new Dictionary<string, List<DateTime>>();
+
+        /// <summary>Aynı adresten dakikada en çok 5 yazı kartı: ekran açılır pencerelerle doldurulamasın.</summary>
+        bool MetinIzinli(string ip, int adet)
+        {
+            lock (metinZamanlari)
             {
-                var s = sr.ReadToEnd();
-                try { return Json.DeserializeObject(s) as Dictionary<string, object>; } catch { return null; }
+                List<DateTime> l;
+                if (!metinZamanlari.TryGetValue(ip, out l)) metinZamanlari[ip] = l = new List<DateTime>();
+                l.RemoveAll(x => (DateTime.Now - x).TotalSeconds > 60);
+                if (l.Count + adet > 5) return false;
+                for (int i = 0; i < adet; i++) l.Add(DateTime.Now);
+                if (metinZamanlari.Count > 200) foreach (var k in metinZamanlari.Where(x => x.Value.Count == 0).Select(x => x.Key).ToList()) metinZamanlari.Remove(k);
+                return true;
             }
         }
 
@@ -641,10 +720,19 @@ namespace Sem.Ajan
             // Yazı mesajı: dosya aktarımı gerekmez, ekranda gösterilir.
             if (liste.All(x => x.tur.StartsWith("text/") && x.onizleme != ""))
             {
-                foreach (var x in liste) servis.EkranaGonder("METIN", kimden, x.onizleme, parmak != "" ? "ls:" + parmak : "", Ayar.MesajYanit ? "1" : "0");
+                if (!MetinIzinli(ip, Math.Min(liste.Count, 5))) { Yanit(r, 429, null); return; }
+                foreach (var x in liste.Take(5).Select(y => (y.id, y.ad, y.boyut, y.tur, onizleme: y.onizleme.Length > 5000 ? y.onizleme.Substring(0, 5000) + "…" : y.onizleme))) servis.EkranaGonder("METIN", kimden, x.onizleme, parmak != "" ? "ls:" + parmak : "", Ayar.MesajYanit ? "1" : "0");
                 Yanit(r, 204, null); return;
             }
             var dosyalar = liste.Where(x => !(x.tur.StartsWith("text/") && x.onizleme != "")).ToList();
+            // Disk dolmasın: duyurulan toplam boyut boş alandan (1 GB pay bırakılarak) büyükse istek reddedilir
+            try
+            {
+                long toplam = dosyalar.Sum(x => Math.Max(0, x.boyut));
+                var surucu = new DriveInfo(Path.GetPathRoot(Klasorler.Kok));
+                if (toplam > surucu.AvailableFreeSpace - (1L << 30)) { Gunluk.Yaz("Telefondan gelen dosyalar için diskte yer yok (" + kimden + ")"); Yanit(r, 507, null); return; }
+            }
+            catch { }
             var ozet = DosyaOzeti(dosyalar.Select(x => (x.ad, x.boyut)).ToList());
 
             bool yazdir = false;
@@ -753,6 +841,9 @@ namespace Sem.Ajan
             {
                 try
                 {
+                    // Kanal yalnız Sem'in kendi pencerelerine (Sem Paylaş, Raporlar) açık; başka program komut gönderemez
+                    string istemci;
+                    if (!AjanServis.BizimSurecMi(p, out istemci)) { Gunluk.Yaz("Paylaş kanalı: tanınmayan süreç reddedildi (" + istemci + ")"); return; }
                     var oku = new StreamReader(p, new UTF8Encoding(false));
                     var yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
                     var yazKilit = new object();
@@ -763,7 +854,13 @@ namespace Sem.Ajan
                         var a = EkranHatti.Coz(satir);
                         if (a.Length == 0) continue;
                         if (a[0] == "CIHAZLAR") CihazlariYolla(gonder);
-                        else if (a[0] == "RAPOR" && a.Length >= 4) { var id = a[1]; var veri = a[2]; int zaman; int.TryParse(a[3], out zaman); new Thread(() => RaporAktar(id, veri, zaman, gonder)) { IsBackground = true }.Start(); }
+                        else if (a[0] == "RAPOR" && a.Length >= 4)
+                        {
+                            var id = a[1]; var veri = a[2]; int zaman; int.TryParse(a[3], out zaman);
+                            // Aynı anda en çok 8 rapor isteği (sınırsız iş parçacığı açılmasın)
+                            if (!raporSira.Wait(0)) { gonder(new[] { "RAPOR_CEVAP", id, Convert.ToBase64String(Mesaj.Hata("Çok fazla istek, biraz sonra tekrar deneyin.").Paketle()) }); continue; }
+                            new Thread(() => { try { RaporAktar(id, veri, zaman, gonder); } finally { raporSira.Release(); } }) { IsBackground = true }.Start();
+                        }
                         else if (a[0] == "GONDER" && a.Length >= 4)
                         {
                             var hedef = a[1]; var dosyalar = a[2].Split('\n').Where(x => x != "").ToList(); var metin = a[3];
@@ -786,12 +883,19 @@ namespace Sem.Ajan
         /// Raporlar penceresinin (kullanıcı oturumu) isteğini rapor bilgisayarına iletir. Şifre anahtarı yalnız hizmette durur;
         /// istek "pencere" olarak işaretlenir, rapor bilgisayarı bu bilgisayarın iznine göre cevap verir.
         /// </summary>
+        /// <summary>Raporlar penceresinin kullandığı komutlar; kanaldan başka komut geçmez.</summary>
+        public static readonly string[] PencereKomutlari = { "RAPOR_DURUM", "RAPOR_DOSYA", "RAPOR_OZET", "RAPOR_KARAR", "RAPOR_KALDIR", "RAPOR_SIMDI", "RAPOR_ATLANAN", "RAPOR_LISTE" };
+
+        static readonly SemaphoreSlim raporSira = new SemaphoreSlim(8, 8);
+
         void RaporAktar(string id, string veri, int zaman, Action<string[]> gonder)
         {
             Mesaj cevap;
             try
             {
                 var m = Mesaj.Coz(Convert.FromBase64String(veri));
+                // Kanal oturum açmış her kullanıcıya açık: yalnız Raporlar penceresinin komutları okul anahtarıyla iletilir
+                if (Array.IndexOf(PencereKomutlari, m.Komut) < 0) { Gunluk.Yaz("Raporlar kanalı: izinsiz komut reddedildi (" + m.Komut + ")"); throw new Exception("Bu komut Raporlar penceresinden gönderilemez."); }
                 m["pencere"] = "1"; m["pc"] = Environment.MachineName;
                 var (ip, ad) = Rapor.RaporArsivi.Hedef();
                 if (ad == "") cevap = Mesaj.Hata("Bu bilgisayara rapor erişimi verilmemiş.");
@@ -1093,12 +1197,13 @@ namespace Sem.Ajan
             LocalSendKapat();
             int bulunan = 0;
             var anahtarlar = new List<RegistryKey>();
+            var kullaniciAnahtari = new HashSet<RegistryKey>();
             foreach (var gorunum in new[] { RegistryView.Registry64, RegistryView.Registry32 })
                 try { anahtarlar.Add(RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, gorunum).OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")); } catch { }
             try
             {
                 foreach (var sid in Registry.Users.GetSubKeyNames().Where(x => x.StartsWith("S-1-5-21-") && !x.EndsWith("_Classes")))
-                    try { anahtarlar.Add(Registry.Users.OpenSubKey(sid + @"\Software\Microsoft\Windows\CurrentVersion\Uninstall")); } catch { }
+                    try { var u = Registry.Users.OpenSubKey(sid + @"\Software\Microsoft\Windows\CurrentVersion\Uninstall"); if (u != null) { anahtarlar.Add(u); kullaniciAnahtari.Add(u); } } catch { }
             }
             catch { }
             foreach (var kok in anahtarlar.Where(x => x != null))
@@ -1118,6 +1223,8 @@ namespace Sem.Ajan
                             KomutAyir(kaldir, out exe, out arg);
                             if (exe.EndsWith("msiexec.exe", StringComparison.OrdinalIgnoreCase)) arg = arg.Replace("/I", "/X").Replace("/i", "/x") + " /qn /norestart";
                             else if (!arg.ToUpperInvariant().Contains("SILENT")) arg += " /VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+                            // Kullanıcının kendi kaydındaki komut kullanıcı tarafından yazılabilir: SYSTEM olarak değil, oturumdaki kullanıcı olarak çalışır
+                            if (kullaniciAnahtari.Contains(kok)) { if (!Yerel.KullanicidaBaslat(exe, arg)) Gunluk.Yaz("LocalSend kullanıcıya kurulu, oturum açılınca kaldırılacak"); continue; }
                             using (var p = Process.Start(new ProcessStartInfo(exe, arg) { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(120000);
                         }
                     }
@@ -1141,7 +1248,7 @@ namespace Sem.Ajan
         static void KomutAyir(string s, out string exe, out string arg)
         {
             s = s.Trim();
-            if (s.StartsWith("\"")) { int i = s.IndexOf('"', 1); exe = s.Substring(1, i - 1); arg = s.Substring(i + 1).Trim(); return; }
+            if (s.StartsWith("\"")) { int i = s.IndexOf('"', 1); if (i < 0) { exe = s.Trim('"'); arg = ""; return; } exe = s.Substring(1, i - 1); arg = s.Substring(i + 1).Trim(); return; }
             int e = s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
             if (e > 0) { exe = s.Substring(0, e + 4); arg = s.Substring(e + 4).Trim(); return; }
             exe = s; arg = "";
