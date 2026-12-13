@@ -234,7 +234,8 @@ namespace Sem.Yonetici
             s = (s ?? "").Trim();
             if (s == "") return "";
             DateTime d;
-            return DateTime.TryParseExact(s.Replace('/', '.').Replace('-', '.'), new[] { "d.M.yyyy", "dd.MM.yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out d) ? d.ToString("yyyy-MM-dd") : null;
+            var t = Arayuz.SaatTarih.Tarih(s); // "13122026", "13/12/26" gibi yazımlar da
+            return t != null && DateTime.TryParseExact(t, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out d) ? d.ToString("yyyy-MM-dd") : null;
         }
 
         public static string Katla(string s) => Rapor.RaporOkuyucu.Katla((s ?? "").ToUpper(Tr));

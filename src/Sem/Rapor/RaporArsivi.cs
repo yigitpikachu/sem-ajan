@@ -83,7 +83,12 @@ namespace Sem.Rapor
         /// <summary>Yedek bilgisayarında: rapor bilgisayarının veri klasörünün kopyası (dizin, yedek PDF'ler; Telegram oturumu hariç).</summary>
         public static string YedekKopya => Path.Combine(AjanAyar.Klasor, "rapor-yedek");
         public const string PaylasimAdi = "Raporlar";
-        public static string KisayolDosya => Path.Combine(AjanAyar.Klasor, "rapor-kisayol.txt");
+        /// <summary>
+        /// Raporlar erişim düzeyi. Kullanıcıların okuyabildiği "ortak" klasörde durur: tepsideki "Raporlar" ögesi bunu okur.
+        /// (1.9.10'a kadar ProgramData\Sem'in kendisindeydi; o klasör kullanıcılara kapalı olduğu için öge hiç görünmüyordu.)
+        /// </summary>
+        public static string KisayolDosya => Path.Combine(AjanAyar.OrtakKlasor, "rapor-kisayol.txt");
+        static string EskiKisayolDosya => Path.Combine(AjanAyar.Klasor, "rapor-kisayol.txt");
 
         static readonly object kilit = new object();
         static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
@@ -1035,9 +1040,11 @@ namespace Sem.Rapor
         public static void Kisayol(string hedef)
         {
             var lnk = KisayolLnk;
-            if (string.IsNullOrWhiteSpace(hedef)) { try { File.Delete(lnk); } catch { } try { File.Delete(KisayolDosya); } catch { } return; }
+            if (string.IsNullOrWhiteSpace(hedef)) { try { File.Delete(lnk); } catch { } try { File.Delete(KisayolDosya); } catch { } try { File.Delete(EskiKisayolDosya); } catch { } return; }
             bool vardi = File.Exists(lnk) && KisayolHedef() != "";
+            Directory.CreateDirectory(AjanAyar.OrtakKlasor);
             File.WriteAllText(KisayolDosya, hedef);
+            try { File.Delete(EskiKisayolDosya); } catch { }
             if (!vardi)
             {
                 try { File.Delete(lnk); } catch { }
@@ -1289,6 +1296,9 @@ namespace Sem.Rapor
                     ayar.GrupId = id; ayar.GrupAd = m["ad"]; ayar.Acik = true;
                     // Eski raporlar istenmediyse: gruptaki son mesaj numarası motorun ilk turunda alınır (ikinci bir Telegram bağlantısı açılmaz)
                     if (degisti) { ayar.GecmisBitti = m["gecmis"] != "1"; ayar.SonMesaj = ayar.GecmisBitti ? -1 : 0; }
+                    // Aynı grup "eski raporları da al" ile yeniden seçilirse geçmiş baştan taranır (daha önce taranmadıysa hiç taranamıyordu).
+                    // Önceden arşivlenen mesajlar tekrar işlenmez (mesaj numarasıyla atlanır).
+                    else if (m["gecmis"] == "1" && ayar.GecmisBitti) ayar.GecmisBitti = false;
                 }
                 AyarKaydet();
             }

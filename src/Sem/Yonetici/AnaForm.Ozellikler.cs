@@ -286,7 +286,7 @@ namespace Sem.Yonetici
                         var bitis = Diyalog.Metin(f, "Ne zamana kadar?", "Son gönderim tarihi (gg.aa.yyyy). Boş bırakırsanız siz silene kadar sürer.", DateTime.Today.AddMonths(3).ToString("dd.MM.yyyy"));
                         if (bitis == null) return;
                         DateTime bt = DateTime.MinValue;
-                        if (bitis.Trim() != "" && !DateTime.TryParseExact(bitis.Trim(), new[] { "dd.MM.yyyy", "d.M.yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out bt)) { MK.Bilgi(f, "Geçersiz tarih", "Tarihi 31.05.2027 biçiminde yazın.", true); return; }
+                        if (bitis.Trim() != "" && !DateTime.TryParseExact(Arayuz.SaatTarih.Tarih(bitis) ?? "", "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out bt)) { MK.Bilgi(f, "Geçersiz tarih", "Tarihi 31.05.2027 biçiminde yazın.", true); return; }
                         var t = new Tekrar { Baslik = y.Baslik, Metin = y.Metin, Gun = gun, Saat = ts.ToString(@"hh\:mm"), Bitis = bitis.Trim() == "" ? "" : bt.ToString("yyyy-MM-dd") };
                         // Bugün ve saati geçmişse bugün gönderilmez
                         if (t.Gun == (int)DateTime.Now.DayOfWeek && DateTime.Now.TimeOfDay > ts) t.Son = DateTime.Today.ToString("yyyy-MM-dd");

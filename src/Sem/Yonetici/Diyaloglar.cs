@@ -59,26 +59,13 @@ namespace Sem.Yonetici
             var l = Yazi.Etiket(metin, 9.5f, true, Renk.Yazi2); l.Location = new Point(0, y); kap.Controls.Add(l); return l;
         }
 
-        /// <summary>Saat metnini çözer ("H:mm", "HH:mm" veya tek saat "18" → 18:00). 00:00–23:59 dışı geçersiz.</summary>
+        /// <summary>Saat metnini çözer ("18", "830", "1830", "18.30", "18:30" → 18:30). 00:00–23:59 dışı geçersiz.</summary>
         public static bool SaatCoz(string metin, out TimeSpan saat)
         {
             saat = TimeSpan.Zero;
-            if (string.IsNullOrWhiteSpace(metin)) return false;
-            var s = metin.Trim().Replace('.', ':');
-            int h;
-            if (s.Length <= 2 && int.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out h))
-            {
-                if (h < 0 || h > 23) return false;
-                saat = new TimeSpan(h, 0, 0);
-                return true;
-            }
-            var p = s.Split(':');
-            int m;
-            if (p.Length != 2 || p[0].Length < 1 || p[0].Length > 2 || p[1].Length != 2) return false;
-            if (!int.TryParse(p[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out h) ||
-                !int.TryParse(p[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out m)) return false;
-            if (h < 0 || h > 23 || m < 0 || m > 59) return false;
-            saat = new TimeSpan(h, m, 0);
+            var d = Arayuz.SaatTarih.Saat(metin);
+            if (d == null) return false;
+            saat = new TimeSpan(int.Parse(d.Substring(0, 2)), int.Parse(d.Substring(3, 2)), 0);
             return true;
         }
     }
@@ -426,7 +413,7 @@ namespace Sem.Yonetici
 
         Giris SaatKutusu(string metin, Point yer, bool etkin, string ipucu)
         {
-            var k = new Giris { Text = metin, Width = Tema.S(76), Height = Tema.S(34), Location = yer, Enabled = etkin };
+            var k = new Giris { Text = metin, Width = Tema.S(76), Height = Tema.S(34), Location = yer, Enabled = etkin, Bicim = GirisBicimi.Saat };
             if (ipucu != "") k.Ipucu = ipucu;
             k.Kutu.TextAlign = HorizontalAlignment.Center; k.Kutu.MaxLength = 5;
             return k;

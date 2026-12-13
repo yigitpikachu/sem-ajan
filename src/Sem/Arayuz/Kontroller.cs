@@ -226,6 +226,62 @@ namespace Sem.Arayuz
     /// Metin kutusu: 32 px, beyaz zemin, ince kenar, 7 px köşe; odakta vurgu kenarı.
     /// Ara=true: gri (#F4F4F6) zeminli, kenarsız, solda büyüteç ikonlu arama alanı. İpucu yazısı boşken görünür.
     /// </summary>
+    /// <summary>Saat ve tarih kutularının yazım düzeltmesi (Osman 1.9.11): "1830" → 18:30, "830" → 08:30, "13122026" → 13.12.2026.</summary>
+    public enum GirisBicimi { Otomatik, Yok, Saat, Tarih }
+
+    public static class SaatTarih
+    {
+        /// <summary>Saati "HH:mm" biçimine çevirir. Ayırıcı nokta, virgül, boşluk ya da hiç olabilir. Geçersizse null.</summary>
+        public static string Saat(string metin)
+        {
+            var s = (metin ?? "").Trim();
+            if (s == "") return null;
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"[.,;\-\s]+", ":");
+            int h, m;
+            if (s.All(char.IsDigit))
+            {
+                if (s.Length <= 2) { h = int.Parse(s); m = 0; }
+                else if (s.Length <= 4) { h = int.Parse(s.Substring(0, s.Length - 2)); m = int.Parse(s.Substring(s.Length - 2)); }
+                else return null;
+            }
+            else
+            {
+                var p = s.Split(':');
+                if (p.Length != 2 || p[0].Length < 1 || p[0].Length > 2 || p[1].Length < 1 || p[1].Length > 2 || !p[0].All(char.IsDigit) || !p[1].All(char.IsDigit)) return null;
+                h = int.Parse(p[0]); m = int.Parse(p[1]);
+                if (p[1].Length == 1) m *= 10; // "18:3" → 18:30
+            }
+            if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+            return h.ToString("00") + ":" + m.ToString("00");
+        }
+
+        /// <summary>Tarihi "gg.aa.yyyy" biçimine çevirir. Ayırıcı / - boşluk ya da hiç olabilir; yıl 2 haneli olabilir. Geçersizse null.</summary>
+        public static string Tarih(string metin)
+        {
+            var s = (metin ?? "").Trim();
+            if (s == "") return null;
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"[/,\-\s]+", ".").Trim('.');
+            string g, a, y;
+            if (s.All(char.IsDigit))
+            {
+                if (s.Length == 8) { g = s.Substring(0, 2); a = s.Substring(2, 2); y = s.Substring(4); }
+                else if (s.Length == 6) { g = s.Substring(0, 2); a = s.Substring(2, 2); y = s.Substring(4); }
+                else return null;
+            }
+            else
+            {
+                var p = s.Split('.');
+                if (p.Length != 3 || p.Any(x => x == "" || !x.All(char.IsDigit))) return null;
+                g = p[0]; a = p[1]; y = p[2];
+            }
+            if (g.Length > 2 || a.Length > 2 || (y.Length != 2 && y.Length != 4)) return null;
+            int gun = int.Parse(g), ay = int.Parse(a), yil = int.Parse(y);
+            if (y.Length == 2) yil += 2000;
+            if (ay < 1 || ay > 12 || yil < 1900 || yil > 2100 || gun < 1 || gun > DateTime.DaysInMonth(yil, ay)) return null;
+            return gun.ToString("00") + "." + ay.ToString("00") + "." + yil;
+        }
+    }
+
     public class Giris : UserControl
     {
         public readonly TextBox Kutu;
@@ -235,6 +291,45 @@ namespace Sem.Arayuz
         public string Ipucu { get => ipucu; set { ipucu = value ?? ""; ipucuYazi.Text = ipucu; IpucuGoster(); } }
         /// <summary>Arama alanı görünümü (araç çubuğu).</summary>
         public bool Ara { get => ara; set { ara = value; Kutu.BackColor = ara ? Renk.Alan : Renk.Yuzey; ipucuYazi.BackColor = Kutu.BackColor; PerformLayout(); Invalidate(); } }
+
+        /// <summary>
+        /// Saat/tarih kutusu: yazarken ayırıcı kendiliğinden gelir ("18" → "18:", "1312" → "13.12."), kutudan çıkınca
+        /// yazım düzeltilir ("830" → "08:30"). Otomatik: ilk değeri ya da ipucu saat/tarih gibi görünen kutular.
+        /// </summary>
+        public GirisBicimi Bicim = GirisBicimi.Otomatik;
+        GirisBicimi bicim = GirisBicimi.Yok;
+        int oncekiUzunluk;
+
+        bool bicimBelli;
+
+        void BicimBelirle()
+        {
+            bicimBelli = true;
+            if (Bicim != GirisBicimi.Otomatik) { bicim = Bicim; return; }
+            var o = Kutu.Text.Trim() != "" ? Kutu.Text.Trim() : ipucu.Trim();
+            if (System.Text.RegularExpressions.Regex.IsMatch(o, @"^\d{1,2}:\d{2}$")) bicim = GirisBicimi.Saat;
+            else if (System.Text.RegularExpressions.Regex.IsMatch(o, @"^\d{2}\.\d{2}\.\d{4}$") || o.Equals("gg.aa.yyyy", StringComparison.OrdinalIgnoreCase)) bicim = GirisBicimi.Tarih;
+            else bicim = GirisBicimi.Yok;
+            oncekiUzunluk = Kutu.TextLength;
+        }
+
+        void YazarkenBicimle()
+        {
+            int n = Kutu.TextLength; bool eklendi = n > oncekiUzunluk; oncekiUzunluk = n;
+            if (bicim == GirisBicimi.Yok || !eklendi || Kutu.SelectionStart != n) return;
+            var t = Kutu.Text; string ek = null;
+            if (bicim == GirisBicimi.Saat && System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d{2}$") && int.Parse(t) <= 23) ek = ":";
+            else if (bicim == GirisBicimi.Tarih && (System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d{2}$") || System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d{1,2}\.\d{2}$"))) ek = ".";
+            if (ek == null || (Kutu.MaxLength > 0 && n + 1 > Kutu.MaxLength)) return;
+            Kutu.AppendText(ek); oncekiUzunluk = Kutu.TextLength;
+        }
+
+        void CikinceBicimle()
+        {
+            if (bicim == GirisBicimi.Yok || Kutu.Text.Trim() == "") return;
+            var d = bicim == GirisBicimi.Saat ? SaatTarih.Saat(Kutu.Text) : SaatTarih.Tarih(Kutu.Text);
+            if (d != null && d != Kutu.Text) Kutu.Text = d;
+        }
 
         public Giris(bool sifre = false, bool cokSatir = false)
         {
@@ -253,6 +348,16 @@ namespace Sem.Arayuz
             Kutu.LostFocus += (s, e) => { IpucuGoster(); Invalidate(); };
             Kutu.TextChanged += (s, e) => IpucuGoster();
             Kutu.HandleCreated += (s, e) => IpucuGoster();
+            Kutu.Enter += (s, e) => { if (!bicimBelli) BicimBelirle(); }; // ilk değer kurucudan sonra verilir: odakta bakılır
+            Kutu.TextChanged += (s, e) => YazarkenBicimle();
+            Kutu.Leave += (s, e) => CikinceBicimle();
+            // Ayırıcı kendiliğinden geldiyse kullanıcının yazdığı ikinci ayırıcı yutulur ("18" + ":" → "18:", "18::" olmaz)
+            Kutu.KeyPress += (s, e) =>
+            {
+                if (bicim == GirisBicimi.Yok || ":.,".IndexOf(e.KeyChar) < 0 || Kutu.SelectionLength > 0 || Kutu.SelectionStart != Kutu.TextLength) return;
+                var t = Kutu.Text; if (t.EndsWith(":") || t.EndsWith(".")) e.Handled = true;
+            };
+            Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) CikinceBicimle(); };
             Cursor = Cursors.IBeam;
             Click += (s, e) => Kutu.Focus();
             IpucuGoster();
