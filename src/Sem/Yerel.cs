@@ -25,6 +25,7 @@ namespace Sem.Ajan
 
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint serverProcessId);
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetNamedPipeServerSessionId(IntPtr pipe, out uint serverSessionId);
 
         /// <summary>
         /// Bağlanılan borunun sunucusu Sem hizmeti mi: hizmetler oturum 0'da çalışır, kullanıcı programları orada çalışamaz.
@@ -34,11 +35,14 @@ namespace Sem.Ajan
         {
             try
             {
-                uint pid, oturum;
-                if (!GetNamedPipeServerProcessId(p.SafePipeHandle.DangerousGetHandle(), out pid)) return false;
-                return ProcessIdToSessionId(pid, out oturum) && oturum == 0;
+                // Oturum numarası doğrudan borudan okunur. (1.9.10'da süreç numarasından okunuyordu: yönetici olmayan
+                // kullanıcı SYSTEM sürecini sorgulayamadığı için denetim hep başarısız oluyor, pencereler hizmete bağlanamıyordu.)
+                // Sorgunun kendisi başarısız olursa bağlantı kesilmez; yalnız sunucu açıkça başka bir oturumdaysa reddedilir.
+                uint oturum;
+                if (!GetNamedPipeServerSessionId(p.SafePipeHandle.DangerousGetHandle(), out oturum)) return true;
+                return oturum == 0;
             }
-            catch { return false; }
+            catch { return true; }
         }
 
         public const uint SPI_SETDESKWALLPAPER = 0x0014, SPI_GETDESKWALLPAPER = 0x0073, SPIF_UPDATEINIFILE = 1, SPIF_SENDCHANGE = 2;
