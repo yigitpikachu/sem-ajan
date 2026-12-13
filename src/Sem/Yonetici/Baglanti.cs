@@ -195,14 +195,24 @@ namespace Sem.Yonetici
         }
 
         /// <summary>Şifre değiştirildiğinde o an kapalı olan bilgisayarlar açılınca yeni şifreye geçirilsin diye eski anahtarlar.</summary>
-        public static List<byte[]> EskiAnahtarlar() =>
-            File.Exists(EskiDosya) ? File.ReadAllLines(EskiDosya).Where(x => x.Trim() != "").Select(Convert.FromBase64String).ToList() : new List<byte[]>();
+        /// Dosyada bu Windows kullanıcısına kilitli (DPAPI, "d:" önekli) durur; eski düz biçim de okunur ve ilk yazışta kilitlenir.
+        public static List<byte[]> EskiAnahtarlar()
+        {
+            var l = new List<byte[]>();
+            if (!File.Exists(EskiDosya)) return l;
+            foreach (var x in File.ReadAllLines(EskiDosya).Select(y => y.Trim()).Where(y => y != ""))
+            {
+                try { l.Add(x.StartsWith("d:") ? AjanAyar.Dpapi(Convert.FromBase64String(x.Substring(2)), false) : Convert.FromBase64String(x)); }
+                catch { }
+            }
+            return l;
+        }
 
         public static void EskiAnahtarEkle(byte[] k)
         {
             var l = EskiAnahtarlar();
             if (!l.Any(x => Sifreleme.Esit(x, k))) l.Add(k);
-            File.WriteAllLines(EskiDosya, l.Skip(Math.Max(0, l.Count - 5)).Select(Convert.ToBase64String));
+            File.WriteAllLines(EskiDosya, l.Skip(Math.Max(0, l.Count - 5)).Select(x => "d:" + Convert.ToBase64String(AjanAyar.Dpapi(x, true))));
         }
     }
 
@@ -404,7 +414,7 @@ namespace Sem.Yonetici
 
         public static void Ekle(DuyuruKaydi k) { lock (kilit) { Yukle(); liste.Insert(0, k); if (liste.Count > 200) liste.RemoveRange(200, liste.Count - 200); Kaydet(); } }
 
-        public static void Ulasti(string id, string pc) { lock (kilit) { Yukle(); var k = liste.FirstOrDefault(x => x.Id == id); if (k != null && !k.Ulasan.Contains(pc)) { k.Ulasan.Add(pc); Kaydet(); } } }
+        public static void Ulasti(string id, string pc) { lock (kilit) { Yukle(); var k = liste.FirstOrDefault(x => x.Id == id); if (k != null && !k.Ulasan.Contains(pc, StringComparer.OrdinalIgnoreCase)) { k.Ulasan.Add(pc); Kaydet(); } } }
 
         /// <summary>Bilgisayarın bildirdiği okunan duyuruları ("id|zaman;...") işler; yeni bir şey varsa true.</summary>
         public static bool OkunanlariIsle(string pc, string okunan)

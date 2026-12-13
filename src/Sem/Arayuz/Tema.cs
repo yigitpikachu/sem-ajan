@@ -373,6 +373,26 @@ namespace Sem.Arayuz
 
         public static bool Win11 => Environment.OSVersion.Platform == PlatformID.Win32NT && Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22000;
 
+        [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref DwmKenar m);
+        [StructLayout(LayoutKind.Sequential)] struct DwmKenar { public int Sol, Sag, Ust, Alt; }
+
+        /// <summary>
+        /// Kenarlıksız pencereye Windows'un yumuşak gölgesini verir (Windows 10 ve 11; Claude / Windows 11 pencereleri gibi):
+        /// çerçeve çizimi açılır ve 1 piksel içeri uzatılır. Başarısızsa false (pencere eskisi gibi kalır).
+        /// </summary>
+        public static bool YumusakGolge(IntPtr h)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || Environment.OSVersion.Version.Major < 10) return false;
+            try
+            {
+                int v = 2; // DWMWA_NCRENDERING_POLICY = DWMNCRP_ENABLED
+                DwmSetWindowAttribute(h, 2, ref v, 4);
+                var m = new DwmKenar { Sol = 1, Sag = 1, Ust = 1, Alt = 1 };
+                return DwmExtendFrameIntoClientArea(h, ref m) == 0;
+            }
+            catch { return false; }
+        }
+
         public static bool KoseleriYuvarla(IntPtr h)
         {
             if (!Win11) return false;

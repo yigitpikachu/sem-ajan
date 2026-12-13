@@ -189,6 +189,8 @@ namespace Sem.Ajan
                     using (var p = new NamedPipeClientStream(".", Sabitler.PipeAdi, PipeDirection.InOut, PipeOptions.Asynchronous))
                     {
                         p.Connect(5000);
+                        // Sahte boru (hizmet dururken başkasının açtığı) ile konuşulmaz: kapanma şifresi vb. gitmesin
+                        if (!Yerel.BoruSunucusuHizmetMi(p)) throw new Exception("Boru sunucusu Sem hizmeti değil");
                         var oku = new StreamReader(p, new UTF8Encoding(false));
                         lock (yazKilit) yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
                         Gonder("MERHABA", Sabitler.Surum);

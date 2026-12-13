@@ -10,14 +10,14 @@
     <Product>Sem Ajan</Product>
     <Company>Sem Özel Eğitim ve Rehabilitasyon Merkezi</Company>
     <AssemblyTitle>Sem Bilgisayar Yönetimi</AssemblyTitle>
-    <Version>1.9.9</Version>
+    <Version>1.9.10</Version>
     
     
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <Nullable>disable</Nullable>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <DebugType>none</DebugType>
+    <DebugType>embedded</DebugType>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>

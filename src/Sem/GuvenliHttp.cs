@@ -185,17 +185,23 @@ namespace Sem
                 while (true)
                 {
                     var boy = SatirOku(s); int sc = boy.IndexOf(';'); if (sc >= 0) boy = boy.Substring(0, sc);
-                    int n = int.Parse(boy.Trim(), NumberStyles.HexNumber);
+                    int n;
+                    if (!int.TryParse(boy.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out n) || n < 0) throw new IOException("Telefonun cevabı okunamadı");
                     if (n == 0) break;
+                    if (govde.Length + n > EnFazlaCevap) throw new IOException("Telefonun cevabı çok büyük");
                     Kopyala(s, govde, n); SatirOku(s);
                 }
             }
-            else if (basliklar.TryGetValue("Content-Length", out v) && long.TryParse(v, out var uz)) Kopyala(s, govde, uz);
+            else if (basliklar.TryGetValue("Content-Length", out v) && long.TryParse(v, out var uz))
+            {
+                if (uz < 0 || uz > EnFazlaCevap) throw new IOException("Telefonun cevabı çok büyük");
+                Kopyala(s, govde, uz);
+            }
             else if (kod != 204 && kod != 304)
             {
                 // Uzunluk yok: bağlantı kapanana kadar
                 var buf = new byte[8192];
-                try { int n; while ((n = s.Read(buf, 0, buf.Length)) > 0) govde.Write(buf, 0, n); } catch (TlsNoCloseNotifyException) { } catch (IOException) when (govde.Length > 0) { }
+                try { int n; while ((n = s.Read(buf, 0, buf.Length)) > 0) { govde.Write(buf, 0, n); if (govde.Length > EnFazlaCevap) throw new InvalidDataException("Telefonun cevabı çok büyük"); } } catch (TlsNoCloseNotifyException) { } catch (IOException) when (govde.Length > 0) { }
             }
             if (kod >= 400) throw new HttpKodHatasi(kod);
             return Encoding.UTF8.GetString(govde.ToArray());
@@ -212,10 +218,13 @@ namespace Sem
             }
         }
 
+        /// <summary>Cevaplar küçük JSON'dur: sahte bir cihaz sonsuz veriyle belleği dolduramasın.</summary>
+        const long EnFazlaCevap = 4L * 1024 * 1024;
+
         static string SatirOku(Stream s)
         {
             var sb = new StringBuilder(); int c;
-            while ((c = s.ReadByte()) >= 0) { if (c == '\n') break; if (c != '\r') sb.Append((char)c); }
+            while ((c = s.ReadByte()) >= 0) { if (c == '\n') break; if (c != '\r') sb.Append((char)c); if (sb.Length > 8192) throw new IOException("Telefonun cevabı okunamadı"); }
             return sb.ToString();
         }
     }

@@ -151,7 +151,16 @@ namespace Sem.Ajan
         }
 
         // ---------------------------------------------------------------- Zamanlayıcı
+        int tikSuruyor;
         void Tik()
+        {
+            // Önceki tur bitmeden (ör. takılan bir işlem) yenisi başlamaz: iş parçacıkları kilitte birikmesin
+            if (Interlocked.Exchange(ref tikSuruyor, 1) == 1) return;
+            try { TikIc(); }
+            finally { Interlocked.Exchange(ref tikSuruyor, 0); }
+        }
+
+        void TikIc()
         {
             try { KapanmaKontrol(); } catch (Exception e) { Gunluk.Yaz("Tik: " + e.Message); }
             try { EkTik(); } catch (Exception e) { Gunluk.Yaz("Tik (ek): " + e.Message); }
@@ -520,40 +529,56 @@ namespace Sem.Ajan
 
         void EkranDongu()
         {
+            // Birden çok örnek: tanınmayan bir sürecin sürekli bağlanması gerçek ekran sürecinin bağlanmasını engelleyemez
             while (calisiyor)
             {
+                NamedPipeServerStream p = null;
                 try
                 {
                     var g = new PipeSecurity();
                     g.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
                     g.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), PipeAccessRights.FullControl, AccessControlType.Allow));
-                    using (var p = new NamedPipeServerStream(Sabitler.PipeAdi, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, g))
+                    p = new NamedPipeServerStream(Sabitler.PipeAdi, PipeDirection.InOut, 4, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, g);
+                    p.WaitForConnection();
+                    string istemci;
+                    if (!BizimSurecMi(p, out istemci))
                     {
-                        p.WaitForConnection();
-                        string istemci;
-                        if (!BizimSurecMi(p, out istemci))
-                        {
-                            Gunluk.Yaz("Ekran kanalı: tanınmayan süreç bağlandı, reddedildi (" + istemci + ")");
-                            EskiEkraniKapat(p, istemci);
-                            Thread.Sleep(500);
-                            continue;
-                        }
-                        var oku = new StreamReader(p, new UTF8Encoding(false));
-                        var yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
-                        lock (ekranKilit) ekranYaz = yaz;
-                        lock (kilit) uyariGosterildi = false; // yeni açılan ekrana bekleyen uyarıyı tekrar göster
-                        DuvarGonder();
-                        EkranaGonder("PAYLASIM", ayar.Paylasim ? "1" : "0", Klasorler.Kok);
-                        EkranaGonder("KABUK", ayar.KlasikMenu ? "1" : "0");
-                        EkranaGonder("TUS_GOSTERGE", ayar.TusGosterge ? "1" : "0", ayar.AltQ ? "1" : "0");
-                        ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); try { BekleyenDuyurular(); } catch { } });
-                        string satir;
-                        while ((satir = oku.ReadLine()) != null) EkrandanGelen(EkranHatti.Coz(satir));
+                        Gunluk.Yaz("Ekran kanalı: tanınmayan süreç bağlandı, reddedildi (" + istemci + ")");
+                        EskiEkraniKapat(p, istemci);
+                        p.Dispose(); p = null;
+                        Thread.Sleep(200);
+                        continue;
                     }
+                    var baglanti = p; p = null;
+                    new Thread(() => EkranIstemci(baglanti)) { IsBackground = true, Name = "Ekran kanalı" }.Start();
                 }
                 catch (Exception e) { Gunluk.Yaz("Pipe: " + e.Message); Thread.Sleep(1000); }
-                finally { lock (ekranKilit) ekranYaz = null; }
+                finally { p?.Dispose(); }
             }
+        }
+
+        void EkranIstemci(NamedPipeServerStream p)
+        {
+            StreamWriter yaz = null;
+            try
+            {
+                using (p)
+                {
+                    var oku = new StreamReader(p, new UTF8Encoding(false));
+                    yaz = new StreamWriter(p, new UTF8Encoding(false)) { AutoFlush = true };
+                    lock (ekranKilit) ekranYaz = yaz;
+                    lock (kilit) uyariGosterildi = false; // yeni açılan ekrana bekleyen uyarıyı tekrar göster
+                    DuvarGonder();
+                    EkranaGonder("PAYLASIM", ayar.Paylasim ? "1" : "0", Klasorler.Kok);
+                    EkranaGonder("KABUK", ayar.KlasikMenu ? "1" : "0");
+                    EkranaGonder("TUS_GOSTERGE", ayar.TusGosterge ? "1" : "0", ayar.AltQ ? "1" : "0");
+                    ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(3000); try { BekleyenDuyurular(); } catch { } });
+                    string satir;
+                    while ((satir = oku.ReadLine()) != null) EkrandanGelen(EkranHatti.Coz(satir));
+                }
+            }
+            catch (Exception e) { Gunluk.Yaz("Pipe: " + e.Message); }
+            finally { lock (ekranKilit) if (ekranYaz == yaz) ekranYaz = null; }
         }
 
         /// <summary>
@@ -649,10 +674,21 @@ namespace Sem.Ajan
             lock (ekranKilit)
             {
                 if (ekranYaz == null) return false;
-                try { ekranYaz.WriteLine(EkranHatti.Paketle(parcalar)); return true; }
+                try
+                {
+                    // Ekran süreci askıda kalırsa (boru tamponu dolu) yazma sonsuza dek beklemesin: 5 sn sonra bağlantı kesilir,
+                    // bekçi ekranı yeniden açar. Böylece kapanma denetimi ve TCP komutları kilitlenmez.
+                    var t = ekranYaz.WriteLineAsync(EkranHatti.Paketle(parcalar));
+                    if (t.Wait(5000)) return true;
+                    Gunluk.Yaz("Ekran kanalı: ekran süreci cevap vermiyor, bağlantı kesildi");
+                    try { ekranYaz.BaseStream.Dispose(); } catch { }
+                    ekranYaz = null; return false;
+                }
                 catch { ekranYaz = null; return false; }
             }
         }
+
+        readonly List<DateTime> sorunZamanlari = new List<DateTime>();
 
         void EkrandanGelen(string[] p)
         {
@@ -697,6 +733,16 @@ namespace Sem.Ajan
                 {
                     // 5. alan: ekranın verdiği kimlik; aynı bildirim tekrar gelirse (yeniden deneme) ikinci kez kaydedilmez
                     string not = p.Length > 1 ? p[1] : "", resim = p.Length > 2 ? p[2] : "", kim = p.Length > 3 ? p[3] : "", istemciId = p.Length > 4 ? p[4] : "", ip;
+                    // Sınır: not 4000 karakter, ekran görüntüsü ~6 MB; saatte en çok 20 bildirim (disk dolmasın)
+                    if (not.Length > 4000) not = not.Substring(0, 4000);
+                    if (resim.Length > 8000000) resim = "";
+                    lock (sorunZamanlari)
+                    {
+                        sorunZamanlari.RemoveAll(x => (DateTime.Now - x).TotalHours > 1);
+                        bool tekrar; lock (sorunlar) tekrar = istemciId != "" && sorunlar.ContainsKey(istemciId);
+                        if (!tekrar && sorunZamanlari.Count >= 20) { EkranaGonder("SORUN_SONUC", "0", istemciId); break; }
+                        if (!tekrar) sorunZamanlari.Add(DateTime.Now);
+                    }
                     lock (kilit) ip = ayar.YaziciIp;
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
@@ -753,7 +799,8 @@ namespace Sem.Ajan
                 try
                 {
                     udp = new UdpClient();
-                    udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    // Bağlantı noktası yalnız bu hizmete ait: bir kullanıcı programı aynı noktayı açıp keşfe sahte cevap veremesin
+                    udp.ExclusiveAddressUse = true;
                     udp.Client.Bind(new IPEndPoint(IPAddress.Any, Sabitler.KesifPort));
                     while (calisiyor)
                     {
@@ -819,6 +866,8 @@ namespace Sem.Ajan
         }
 
         int baglantiSayisi;
+        const int IpBasinaBaglanti = 12;
+        readonly Dictionary<string, int> ipBaglanti = new Dictionary<string, int>();
         DateTime sonBuyukUyari = DateTime.MinValue;
 
         void Karsila(TcpClient c)
@@ -832,6 +881,10 @@ namespace Sem.Ajan
                 }
                 string uzakIp = "";
                 try { uzakIp = ((IPEndPoint)c.Client.RemoteEndPoint).Address.ToString(); } catch { }
+                // Tek adres bütün bağlantı yuvalarını tutup paneli dışarıda bırakamasın
+                bool ipSiniri;
+                lock (ipBaglanti) { int n; ipBaglanti.TryGetValue(uzakIp, out n); ipSiniri = n >= IpBasinaBaglanti; if (!ipSiniri) ipBaglanti[uzakIp] = n + 1; }
+                if (ipSiniri) { Interlocked.Decrement(ref baglantiSayisi); return; }
                 try
                 {
                     // Şifre doğrulanana kadar kısa süre ve küçük çerçeve
@@ -857,6 +910,7 @@ namespace Sem.Ajan
                     }
                     catch (CryptographicException)
                     {
+                        Thread.Sleep(300); // ağdan şifre denemesi yavaşlasın
                         Ag.CerceveYaz(s, new byte[] { 0 }); // yönetici "şifre uyuşmuyor" anlasın
                         return;
                     }
@@ -882,7 +936,11 @@ namespace Sem.Ajan
                 catch (IOException e) { AgHatasi(e); }
                 catch (SocketException e) { AgHatasi(e); }
                 catch (Exception e) { Gunluk.Yaz("Bağlantı: " + e.Message); }
-                finally { Interlocked.Decrement(ref baglantiSayisi); }
+                finally
+                {
+                    Interlocked.Decrement(ref baglantiSayisi);
+                    lock (ipBaglanti) { int n; if (ipBaglanti.TryGetValue(uzakIp, out n)) { if (n <= 1) ipBaglanti.Remove(uzakIp); else ipBaglanti[uzakIp] = n - 1; } }
+                }
             }
         }
 
@@ -898,6 +956,13 @@ namespace Sem.Ajan
 
         Mesaj Isle(Mesaj m, TcpClient c)
         {
+            // Raporlar penceresinden (kullanıcı oturumundan) iletilen istek yalnız rapor komutu olabilir; yönetim komutu çalıştırılmaz
+            if (m["pencere"] == "1" && Array.IndexOf(Paylasim.PencereKomutlari, m.Komut) < 0)
+            {
+                Gunluk.Yaz("Pencereden gelen izinsiz komut reddedildi: " + m.Komut);
+                return Mesaj.Hata("Yetki yok");
+            }
+            try { Denetim.Yaz(m, c); } catch { }
             if (m.Komut.StartsWith("PAYLAS_") || m.Komut.StartsWith("ORTAK_"))
             {
                 string ip = "";
@@ -1341,7 +1406,7 @@ namespace Sem.Ajan
                 var r = Mesaj.Basari(); r.Veri = Convert.FromBase64String(b.Veri);
                 return r;
             }
-            finally { lock (bekleyenResim) bekleyenResim.Remove(id); b.Olay.Dispose(); }
+            finally { lock (bekleyenResim) bekleyenResim.Remove(id); } // Olay dispose edilmez: geç gelen cevap Set() çağırınca hata vermesin (çekirdek nesnesi yok)
         }
 
         static string MacBul(IPAddress ip)
@@ -1563,8 +1628,13 @@ namespace Sem.Ajan
             if (string.IsNullOrWhiteSpace(surucu)) surucu = SurucuAdiBul(inf);
             if (string.IsNullOrWhiteSpace(surucu)) return "HATA: sürücü adı bulunamadı, yöneticide sürücü adını elle yazın";
             if (string.IsNullOrWhiteSpace(ad)) ad = surucu;
+            IPAddress ipAdres;
+            if (!IPAddress.TryParse((ip ?? "").Trim(), out ipAdres) || ipAdres.AddressFamily != AddressFamily.InterNetwork) return "HATA: yazıcı IP adresi geçersiz";
+            ip = ipAdres.ToString();
             var port = "IP_" + ip;
-            Func<string, string> t = x => x.Replace("'", "''");
+            // PowerShell tek tırnaklı metin: düz ve Unicode tek tırnaklar (‘ ’ ‚ ‛ de tırnak sayılır) ikilenir, denetim karakterleri atılır
+            Func<string, string> t = x => new string((x ?? "").Where(c => !char.IsControl(c)).ToArray())
+                .Replace("'", "''").Replace("‘", "‘‘").Replace("’", "’’").Replace("‚", "‚‚").Replace("‛", "‛‛");
             var ps = "$ErrorActionPreference='Stop'\r\n" +
                      $"Add-PrinterDriver -Name '{t(surucu)}'\r\n" +
                      $"if (-not (Get-PrinterPort -Name '{t(port)}' -ErrorAction SilentlyContinue)) {{ Add-PrinterPort -Name '{t(port)}' -PrinterHostAddress '{t(ip)}' }}\r\n" +
@@ -1692,10 +1762,13 @@ namespace Sem.Ajan
             using (var p = Process.Start(psi))
             {
                 if (!bekle) return 0;
+                // Çıktılar arka planda okunur: süreç takılırsa (ya da çıktıyı tutan alt süreç bırakırsa) zaman aşımı yine çalışır
                 var hata = p.StandardError.ReadToEndAsync();
-                var o = p.StandardOutput.ReadToEnd();
+                var o = p.StandardOutput.ReadToEndAsync();
                 if (!p.WaitForExit(30 * 60 * 1000)) { try { p.Kill(); } catch { } return -1; }
-                cikti = (o + "\n" + hata.Result).Trim();
+                // Süreç bitti; çıktıyı devralan bir alt süreç borucuğu açık tutuyorsa en çok 10 sn beklenir
+                try { System.Threading.Tasks.Task.WaitAll(new System.Threading.Tasks.Task[] { o, hata }, 10000); } catch { }
+                cikti = ((o.IsCompleted ? o.Result : "") + "\n" + (hata.IsCompleted ? hata.Result : "")).Trim();
                 return p.ExitCode;
             }
         }
@@ -1723,6 +1796,47 @@ namespace Sem.Ajan
     {
         public static string Paketle(string[] p) => string.Join("\t", p.Select(x => Convert.ToBase64String(Encoding.UTF8.GetBytes(x ?? ""))));
         public static string[] Coz(string s) => s.Split('\t').Select(x => { try { return Encoding.UTF8.GetString(Convert.FromBase64String(x)); } catch { return ""; } }).ToArray();
+    }
+
+    /// <summary>
+    /// Denetim kaydı: uzaktan dosya alma/gönderme, program kurma, güncelleme, şifre, ekran izleme ve uzaktan kontrol
+    /// kimden ve ne zaman geldi (ProgramData\Sem\denetim.log; yalnız SYSTEM ve Yöneticiler okur). 2 MB'ı geçince eski yarısı .1'e taşınır.
+    /// Ekran izleme ve uzaktan kontrol çok sık geldiği için aynı adresten 10 dakikada bir yazılır.
+    /// </summary>
+    public static class Denetim
+    {
+        static readonly string[] Onemli = { "DOSYA_AL", "DOSYA_GONDER", "DOSYA_LISTE", "PROGRAM_KUR", "PROGRAM_KALDIR", "PROGRAM_TOPLU", "PROGRAM_WINGET", "GUNCELLE", "SIFRE", "YAZICI_KUR", "MASAUSTU_DUZENLE", "BAKIM", "KAPAT", "EKRAN_RESMI", "UZAK_KARE", "UZAK_GIRDI" };
+        static readonly string[] Sik = { "EKRAN_RESMI", "UZAK_KARE", "UZAK_GIRDI" };
+        static readonly Dictionary<string, DateTime> son = new Dictionary<string, DateTime>();
+        static readonly object k = new object();
+        static string Dosya => Path.Combine(AjanAyar.Klasor, "denetim.log");
+
+        public static void Yaz(Mesaj m, TcpClient c)
+        {
+            if (Array.IndexOf(Onemli, m.Komut) < 0) return;
+            string ip = "?";
+            try { var ep = (IPEndPoint)c.Client.RemoteEndPoint; ip = (ep.Address.IsIPv4MappedToIPv6 ? ep.Address.MapToIPv4() : ep.Address).ToString(); } catch { }
+            lock (k)
+            {
+                if (Array.IndexOf(Sik, m.Komut) >= 0)
+                {
+                    DateTime t; var anah = ip + "|" + m.Komut;
+                    if (son.TryGetValue(anah, out t) && (DateTime.Now - t).TotalMinutes < 10) return;
+                    son[anah] = DateTime.Now;
+                }
+                var ayrinti = (m["yol"] ?? "") != "" ? m["yol"] : (m["ad"] ?? "") != "" ? m["ad"] : (m["paket"] ?? "");
+                ayrinti = ayrinti.Replace("\r", " ").Replace("\n", " ");
+                if (ayrinti.Length > 200) ayrinti = ayrinti.Substring(0, 200);
+                var satir = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\t" + ip + "\t" + m.Komut + "\t" + ayrinti + "\r\n";
+                try
+                {
+                    var f = new FileInfo(Dosya);
+                    if (f.Exists && f.Length > 2 * 1024 * 1024) { var eski = Dosya + ".1"; if (File.Exists(eski)) File.Delete(eski); File.Move(Dosya, eski); }
+                    File.AppendAllText(Dosya, satir, Encoding.UTF8);
+                }
+                catch { }
+            }
+        }
     }
 
     public static class Gunluk

@@ -23,6 +23,24 @@ namespace Sem.Ajan
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern bool SystemParametersInfo(uint action, uint param, System.Text.StringBuilder vparam, uint winIni);
 
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint serverProcessId);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
+
+        /// <summary>
+        /// Bağlanılan borunun sunucusu Sem hizmeti mi: hizmetler oturum 0'da çalışır, kullanıcı programları orada çalışamaz.
+        /// Hizmet dururken bir kullanıcının aynı adla açtığı sahte boruya şifre ya da kimlik gönderilmesin diye bağlanınca denetlenir.
+        /// </summary>
+        public static bool BoruSunucusuHizmetMi(System.IO.Pipes.PipeStream p)
+        {
+            try
+            {
+                uint pid, oturum;
+                if (!GetNamedPipeServerProcessId(p.SafePipeHandle.DangerousGetHandle(), out pid)) return false;
+                return ProcessIdToSessionId(pid, out oturum) && oturum == 0;
+            }
+            catch { return false; }
+        }
+
         public const uint SPI_SETDESKWALLPAPER = 0x0014, SPI_GETDESKWALLPAPER = 0x0073, SPIF_UPDATEINIFILE = 1, SPIF_SENDCHANGE = 2;
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

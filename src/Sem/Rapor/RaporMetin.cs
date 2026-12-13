@@ -277,8 +277,12 @@ namespace Sem.Rapor
                         using (var o = new MemoryStream())
                         {
                             var kod = ImageCodecInfo.GetImageEncoders().First(x => x.FormatID == ImageFormat.Jpeg.Guid);
-                            var p = new EncoderParameters(1); p.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 82L);
-                            bmp.Save(o, kod, p); jpg = o.ToArray();
+                            using (var ep = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 82L))
+                            using (var p = new EncoderParameters(1))
+                            {
+                                p.Param[0] = ep;
+                                bmp.Save(o, kod, p); jpg = o.ToArray();
+                            }
                         }
                     }
                 }
@@ -309,20 +313,22 @@ namespace Sem.Rapor
                         ?? Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages()
                         ?? Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"));
             if (motor == null) throw new Exception("Bu bilgisayarda Windows metin tanıma (OCR) dili yüklü değil.");
-            var akis = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-            var w = new Windows.Storage.Streams.DataWriter(akis);
-            w.WriteBytes(hazir);
-            Bekle(w.StoreAsync());
-            w.DetachStream();
-            akis.Seek(0);
-            var coz = Bekle(Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(akis));
-            var bmp = Bekle(coz.GetSoftwareBitmapAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied));
-            try
+            using (var akis = new Windows.Storage.Streams.InMemoryRandomAccessStream())
             {
-                var r = Bekle(motor.RecognizeAsync(bmp));
-                return string.Join("\n", r.Lines.Select(l => l.Text));
+                using (var w = new Windows.Storage.Streams.DataWriter(akis))
+                {
+                    w.WriteBytes(hazir);
+                    Bekle(w.StoreAsync());
+                    w.DetachStream();
+                }
+                akis.Seek(0);
+                var coz = Bekle(Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(akis));
+                using (var bmp = Bekle(coz.GetSoftwareBitmapAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied)))
+                {
+                    var r = Bekle(motor.RecognizeAsync(bmp));
+                    return string.Join("\n", r.Lines.Select(l => l.Text));
+                }
             }
-            finally { try { bmp.Dispose(); } catch { } try { akis.Dispose(); } catch { } }
         }
 
         /// <summary>WinRT işlemini bekler (System.Runtime.WindowsRuntime olmadan).</summary>

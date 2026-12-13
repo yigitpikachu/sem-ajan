@@ -88,7 +88,7 @@ namespace Sem.Yonetici
                 var t = Diyalog.Metin(this, "Toplantı bitiş saati", "Bitiş saati (ör. 17:30). Bugün içinde olmalı.", simdi.AddHours(2).ToString("HH:mm"));
                 TimeSpan ts;
                 if (t == null) return;
-                if (!TimeSpan.TryParse(t.Trim().Replace('.', ':'), out ts) || simdi.Date + ts <= simdi.AddMinutes(5)) { MK.Bilgi(this, "Geçersiz saat", "Şu andan en az 5 dakika sonrası için bugün içinde bir saat yazın (ör. 17:30).", true); return; }
+                if (!Diyalog.SaatCoz(t, out ts) || simdi.Date + ts <= simdi.AddMinutes(5)) { MK.Bilgi(this, "Geçersiz saat", "Şu andan en az 5 dakika sonrası için bugün içinde bir saat yazın (ör. 17:30).", true); return; }
                 bitis = simdi.Date + ts;
             }
             ToplantiAyarla(bitis);
@@ -210,7 +210,7 @@ namespace Sem.Yonetici
             foreach (var t in l)
             {
                 TimeSpan ts;
-                if (t.Son == bugun || t.Gun != (int)simdi.DayOfWeek || !TimeSpan.TryParse(t.Saat, out ts)) continue;
+                if (t.Son == bugun || t.Gun != (int)simdi.DayOfWeek || !Diyalog.SaatCoz(t.Saat, out ts)) continue;
                 if (t.Bitis != "" && string.CompareOrdinal(bugun, t.Bitis) > 0) continue;
                 if (simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(3)) continue;
                 t.Son = bugun; degisti = true;
@@ -282,7 +282,7 @@ namespace Sem.Yonetici
                         var saat = Diyalog.Metin(f, "Saat", "Gönderilecek saat (ör. 08:45).", "08:45");
                         TimeSpan ts;
                         if (saat == null) return;
-                        if (!TimeSpan.TryParse(saat.Trim().Replace('.', ':'), out ts) || ts.TotalHours >= 24) { MK.Bilgi(f, "Geçersiz saat", "Saati 08:45 biçiminde yazın.", true); return; }
+                        if (!Diyalog.SaatCoz(saat, out ts)) { MK.Bilgi(f, "Geçersiz saat", "Saati 08:45 biçiminde yazın.", true); return; }
                         var bitis = Diyalog.Metin(f, "Ne zamana kadar?", "Son gönderim tarihi (gg.aa.yyyy). Boş bırakırsanız siz silene kadar sürer.", DateTime.Today.AddMonths(3).ToString("dd.MM.yyyy"));
                         if (bitis == null) return;
                         DateTime bt = DateTime.MinValue;
@@ -311,7 +311,7 @@ namespace Sem.Yonetici
             if (!ayarlar.SabahKart || ayarlar.Kapanma[(int)simdi.DayOfWeek] == "") return;
             var bugun = simdi.ToString("yyyy-MM-dd");
             TimeSpan ts;
-            if (ayarlar.SabahKartGun == bugun || !TimeSpan.TryParse(ayarlar.SabahKartSaat, out ts)) return;
+            if (ayarlar.SabahKartGun == bugun || !Diyalog.SaatCoz(ayarlar.SabahKartSaat, out ts)) return;
             if (simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(3)) return;
             if ((simdi - panelBasladi).TotalMinutes < 2) return; // önce bilgisayarların durumu bir kez alınsın
             ayarlar.SabahKartGun = bugun; ayarlar.Yaz();
@@ -426,7 +426,7 @@ namespace Sem.Yonetici
             }
             o.Tur = sorun ? 2 : 1;
             o.Kisa = string.Join(", ", kisa);
-            if (o.Kisa != "") o.Kisa = char.ToUpper(o.Kisa[0]) + o.Kisa.Substring(1);
+            if (o.Kisa != "") o.Kisa = char.ToUpper(o.Kisa[0], Tr) + o.Kisa.Substring(1);
             return o;
         }
 
@@ -468,7 +468,7 @@ namespace Sem.Yonetici
         {
             if (!ayarlar.BakimAcik || (int)simdi.DayOfWeek != ayarlar.BakimGun) return;
             TimeSpan ts;
-            if (!TimeSpan.TryParse(ayarlar.BakimSaat, out ts) || simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(2)) return;
+            if (!Diyalog.SaatCoz(ayarlar.BakimSaat, out ts) || simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(2)) return;
             if (ayarlar.BakimSon.StartsWith(simdi.ToString("yyyy-MM-dd"))) return;
             BakimBaslat(false);
         }
@@ -561,7 +561,7 @@ namespace Sem.Yonetici
         {
             if (!ayarlar.YedekAcik || ayarlar.Kapanma[(int)simdi.DayOfWeek] == "") return;
             TimeSpan ts;
-            if (!TimeSpan.TryParse(ayarlar.YedekSaat, out ts) || simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(3)) return;
+            if (!Diyalog.SaatCoz(ayarlar.YedekSaat, out ts) || simdi < simdi.Date + ts || simdi > simdi.Date + ts + TimeSpan.FromHours(3)) return;
             if (ayarlar.YedekSon.StartsWith(simdi.ToString("yyyy-MM-dd"))) return;
             YedekAl(false);
         }
@@ -650,19 +650,24 @@ namespace Sem.Yonetici
                 {
                     var c = Baglanti.Gonder(p.Ip, new Mesaj("DOSYA_AL") { ["yol"] = q[0] }, 120000);
                     if (!c.Tamam) { hata++; if (onceki.TryGetValue(rel, out eski)) simdiki[rel] = eski; continue; }
-                    EskiyeTasi(rel);
+                    // Yeni kopya önce geçici ada yazılır; yazılamazsa eski yedek yerinde kalır
                     var hedef = Path.Combine(guncel, rel);
                     Directory.CreateDirectory(Path.GetDirectoryName(hedef));
-                    File.WriteAllBytes(hedef, c.Veri);
+                    var gecici = hedef + ".semtmp";
+                    File.WriteAllBytes(gecici, c.Veri ?? new byte[0]);
+                    try { EskiyeTasi(rel); File.Move(gecici, hedef); }
+                    catch { try { File.Delete(gecici); } catch { } throw; }
                     long ticks; if (long.TryParse(q[3], out ticks)) try { File.SetLastWriteTimeUtc(hedef, new DateTime(ticks, DateTimeKind.Utc)); } catch { }
                     simdiki[rel] = imza; dosya++; bayt += c.Veri.Length;
                 }
                 catch { hata++; if (onceki.TryGetValue(rel, out eski)) simdiki[rel] = eski; }
             }
             // Bilgisayardan silinen dosyalar: Güncel'den Eski'ye (30 gün geri alınabilir)
-            if (liste.Veri != null && liste.Veri.Length > 0 || onceki.Count < 50)
+            // Boş liste geçici bir hata da olabilir: o zaman hiçbir yedek Eski'ye taşınmaz
+            if (liste.Tamam && liste.Veri != null && liste.Veri.Length > 0)
                 foreach (var rel in onceki.Keys.Where(k => !simdiki.ContainsKey(k)).ToList()) try { EskiyeTasi(rel); } catch { }
-            try { File.WriteAllLines(kayitYol, simdiki.Select(x => x.Key + "\t" + x.Value.Replace('|', '\t'))); } catch { }
+            if (simdiki.Count > 0 || onceki.Count == 0 || (liste.Tamam && liste.Veri != null && liste.Veri.Length > 0))
+                try { File.WriteAllLines(kayitYol, simdiki.Select(x => x.Key + "\t" + x.Value.Replace('|', '\t'))); } catch { }
             // Eski sürümler: gün sınırını aşanlar silinir
             try
             {
@@ -739,6 +744,7 @@ namespace Sem.Yonetici
                 ("Aç", "Bu bilgisayarda açılır", Ik.Ac),
                 ("Klasörde göster", "", Ik.Klasor),
                 ("Bilgisayarına geri gönder", pcAd + " · Sem Dosyalar\\Geri yüklenen", Ik.Gonder));
+            if (s == 0 && Ajan.Klasorler.CalistirilabilirMi(yol)) { MK.Bilgi(sahip, "Açılmadı", "Bu dosya bir program ya da betik (" + Path.GetExtension(yol) + "). Güvenlik için buradan açılmaz; gerekiyorsa klasörde gösterip kontrol edin.", true); return; }
             if (s == 0) { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(yol) { UseShellExecute = true }); } catch (Exception ex) { MK.Bilgi(sahip, "Açılamadı", ex.Message, true); } }
             else if (s == 1) { try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + yol + "\""); } catch { } }
             else if (s == 2)
@@ -868,7 +874,7 @@ namespace Sem.Yonetici
             ok.Click += (s, e) =>
             {
                 TimeSpan t; int n;
-                string SaatOku(Giris gi, string ad) { var x = gi.Text.Trim().Replace('.', ':'); if (!TimeSpan.TryParse(x, out t) || t.TotalHours >= 24) { MK.Bilgi(this, "Geçersiz saat", ad + " saatini 18:00 biçiminde yazın.", true); gi.Focus(); return null; } return t.ToString(@"hh\:mm"); }
+                string SaatOku(Giris gi, string ad) { if (!Diyalog.SaatCoz(gi.Text, out t)) { MK.Bilgi(this, "Geçersiz saat", ad + " saatini 18:00 biçiminde yazın.", true); gi.Focus(); return null; } return t.ToString(@"hh\:mm"); }
                 SabahSaat = SaatOku(sabahSaat, "Sabah kartı"); if (SabahSaat == null) return;
                 BakimSaat = SaatOku(bakimSaat, "Akşam bakımı"); if (BakimSaat == null) return;
                 YedekSaat = SaatOku(yedekSaat, "Gece yedeği"); if (YedekSaat == null) return;

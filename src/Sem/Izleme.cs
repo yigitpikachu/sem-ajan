@@ -25,6 +25,19 @@ namespace Sem.Ajan
         public static string T(string s) => (s ?? "").Replace("|", "/").Replace("\r", " ").Replace("\n", " ").Trim();
         public static string Zaman(DateTime d) => d.ToString("yyyy-MM-dd HH:mm");
         public static bool ZamanOku(string s, out DateTime d) => DateTime.TryParseExact(s, "yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out d);
+
+        /// <summary>Dosya sınırı (varsayılan 1 MB) aşarsa eski yarısını atar.</summary>
+        public static void Kirp(string yol, long sinir = 1024 * 1024)
+        {
+            try
+            {
+                var fi = new FileInfo(yol);
+                if (!fi.Exists || fi.Length <= sinir) return;
+                var l = File.ReadAllLines(yol);
+                File.WriteAllLines(yol, l.Skip(l.Length / 2));
+            }
+            catch { }
+        }
     }
 
     // ================================================================== Baskı defteri
@@ -117,12 +130,22 @@ namespace Sem.Ajan
 
         static byte[] Oku(byte[] b, ref int i, out byte tur)
         {
+            tur = 0;
+            if (b == null || i < 0 || i + 2 > b.Length) throw new InvalidDataException("SNMP paketi eksik");
             tur = b[i++]; int n = b[i++];
-            if ((n & 0x80) != 0) { int k = n & 0x7F; n = 0; for (int j = 0; j < k; j++) n = (n << 8) | b[i++]; }
+            if ((n & 0x80) != 0)
+            {
+                int k = n & 0x7F;
+                if (k == 0 || k > 4 || i + k > b.Length) throw new InvalidDataException("SNMP uzunluk geçersiz");
+                n = 0;
+                for (int j = 0; j < k; j++) n = (n << 8) | b[i++];
+            }
+            if (n < 0 || n > b.Length - i) throw new InvalidDataException("SNMP alan sınırı aştı");
             var v = new byte[n]; Buffer.BlockCopy(b, i, v, 0, n); i += n; return v;
         }
         static string OidMetin(byte[] v)
         {
+            if (v == null || v.Length == 0) return "";
             var sb = new StringBuilder(); sb.Append(v[0] / 40).Append('.').Append(v[0] % 40);
             uint x = 0;
             for (int i = 1; i < v.Length; i++) { x = (x << 7) | (uint)(v[i] & 0x7F); if ((v[i] & 0x80) == 0) { sb.Append('.').Append(x); x = 0; } }
@@ -149,23 +172,28 @@ namespace Sem.Ajan
                 var uzak = new IPEndPoint(IPAddress.Any, 0);
                 byte[] b;
                 try { b = u.Receive(ref uzak); } catch { return sonuc; }
-                int i = 0; byte t;
-                var dis = Oku(b, ref i, out t); i = 0;
-                Oku(dis, ref i, out t); Oku(dis, ref i, out t); // sürüm, topluluk
-                var cevap = Oku(dis, ref i, out t); if (t != 0xA2) return sonuc;
-                i = 0; Oku(cevap, ref i, out t); Oku(cevap, ref i, out t); Oku(cevap, ref i, out t);
-                var liste = Oku(cevap, ref i, out t);
-                i = 0;
-                while (i < liste.Length)
+                try
                 {
-                    var bag = Oku(liste, ref i, out t);
-                    int j = 0; var o = OidMetin(Oku(bag, ref j, out t)); var v = Oku(bag, ref j, out t);
-                    string d = null;
-                    if (t == 0x02) { long n = (v.Length > 0 && (v[0] & 0x80) != 0) ? -1 : 0; foreach (var x in v) n = (n << 8) | x; d = n.ToString(); }
-                    else if (t == 0x41 || t == 0x42 || t == 0x43) { ulong n = 0; foreach (var x in v) n = (n << 8) | x; d = n.ToString(); }
-                    else if (t == 0x04) { d = Metin(v); sonuc[o + "#"] = BitConverter.ToString(v); } // ikili değerler (ör. hata durumu bitleri) için ham bayt
-                    if (d != null) sonuc[o] = d;
+                    int i = 0; byte t;
+                    var dis = Oku(b, ref i, out t); i = 0;
+                    Oku(dis, ref i, out t); Oku(dis, ref i, out t); // sürüm, topluluk
+                    var cevap = Oku(dis, ref i, out t); if (t != 0xA2) return sonuc;
+                    i = 0; Oku(cevap, ref i, out t); Oku(cevap, ref i, out t); Oku(cevap, ref i, out t);
+                    var liste = Oku(cevap, ref i, out t);
+                    i = 0;
+                    while (i < liste.Length)
+                    {
+                        var bag = Oku(liste, ref i, out t);
+                        int j = 0; var o = OidMetin(Oku(bag, ref j, out t)); var v = Oku(bag, ref j, out t);
+                        if (o == "") continue;
+                        string d = null;
+                        if (t == 0x02) { long n = (v.Length > 0 && (v[0] & 0x80) != 0) ? -1 : 0; foreach (var x in v) n = (n << 8) | x; d = n.ToString(); }
+                        else if (t == 0x41 || t == 0x42 || t == 0x43) { ulong n = 0; foreach (var x in v) n = (n << 8) | x; d = n.ToString(); }
+                        else if (t == 0x04) { d = Metin(v); sonuc[o + "#"] = BitConverter.ToString(v); } // ikili değerler (ör. hata durumu bitleri) için ham bayt
+                        if (d != null) sonuc[o] = d;
+                    }
                 }
+                catch { }
             }
             return sonuc;
         }
@@ -198,14 +226,14 @@ namespace Sem.Ajan
             int sev = -2, kap = 0; if (d.ContainsKey(Seviye)) int.TryParse(d[Seviye], out sev); if (d.ContainsKey(Kapasite)) int.TryParse(d[Kapasite], out kap);
             SonSayac = sayac; SonYuzde = sev >= 0 && kap > 0 ? (int)Math.Round(sev * 100.0 / kap) : -1;
             string v; SonEkran = d.TryGetValue(Ekran, out v) ? v : ""; SonModel = d.TryGetValue(Model, out v) ? v : ""; SonSarf = d.TryGetValue(SarfAd, out v) ? v : "";
-            if (kaydet) lock (k) { Directory.CreateDirectory(AjanAyar.Klasor); File.AppendAllText(Dosya, "O|" + Satir.Zaman(DateTime.Now) + "|" + sayac + "|" + SonYuzde + "\n"); }
+            if (kaydet) lock (k) { Directory.CreateDirectory(AjanAyar.Klasor); File.AppendAllText(Dosya, "O|" + Satir.Zaman(DateTime.Now) + "|" + sayac + "|" + SonYuzde + "\n"); Satir.Kirp(Dosya); }
             return true;
         }
 
         public static Mesaj Degisti(string ip)
         {
             if (!Oku(ip, true)) return Mesaj.Hata("Yazıcıya ulaşılamadı (" + ip + ")");
-            lock (k) File.AppendAllText(Dosya, "D|" + Satir.Zaman(DateTime.Now) + "|" + SonSayac + "\n");
+            lock (k) { Directory.CreateDirectory(AjanAyar.Klasor); File.AppendAllText(Dosya, "D|" + Satir.Zaman(DateTime.Now) + "|" + SonSayac + "\n"); Satir.Kirp(Dosya); }
             return Mesaj.Basari("Toner değişimi kaydedildi");
         }
 
@@ -218,7 +246,7 @@ namespace Sem.Ajan
                 foreach (var s in File.ReadAllLines(Dosya))
                 {
                     var p = s.Split('|'); DateTime z; long n; int y = -1;
-                    if (p.Length < 3 || !Satir.ZamanOku(p[1], out z) || !long.TryParse(p[2], out n)) continue;
+                    if (p.Length < 3 || p[0].Length == 0 || !Satir.ZamanOku(p[1], out z) || !long.TryParse(p[2], out n)) continue;
                     if (p.Length > 3) int.TryParse(p[3], out y);
                     l.Add((p[0][0], z, n, y));
                 }
@@ -344,7 +372,7 @@ namespace Sem.Ajan
                     if (ok)
                     {
                         if (kesintiBas != DateTime.MinValue && ardisik >= 2)
-                            lock (k) File.AppendAllText(Dosya, "K|" + Satir.Zaman(kesintiBas) + "|" + Satir.Zaman(DateTime.Now) + "|" + (gatewayVar ? "internet" : "ag") + "\n");
+                            lock (k) { Directory.CreateDirectory(AjanAyar.Klasor); File.AppendAllText(Dosya, "K|" + Satir.Zaman(kesintiBas) + "|" + Satir.Zaman(DateTime.Now) + "|" + (gatewayVar ? "internet" : "ag") + "\n"); Satir.Kirp(Dosya); }
                         ardisik = 0; kesintiBas = DateTime.MinValue; Acik = true; KesikSince = DateTime.MinValue;
                     }
                     else
@@ -386,8 +414,13 @@ namespace Sem.Ajan
                 using (var p = new Ping()) for (int i = 0; i < 4; i++) { try { var c = p.Send("1.1.1.1", 2000); if (c.Status == IPStatus.Success) pl.Add(c.RoundtripTime); } catch { } }
                 double indir = Olc(true, 25_000_000), yukle = Olc(false, 6_000_000);
                 if (indir <= 0) return;
-                lock (k) File.AppendAllText(Dosya, "H|" + Satir.Zaman(DateTime.Now) + "|" + indir.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "|" +
-                    yukle.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "|" + (pl.Count > 0 ? (long)pl.Average() : 0) + "\n");
+                lock (k)
+                {
+                    Directory.CreateDirectory(AjanAyar.Klasor);
+                    File.AppendAllText(Dosya, "H|" + Satir.Zaman(DateTime.Now) + "|" + indir.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "|" +
+                        yukle.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "|" + (pl.Count > 0 ? (long)pl.Average() : 0) + "\n");
+                    Satir.Kirp(Dosya);
+                }
                 testGunu = gun; testDeneme = 0;
             }
             catch (Exception e) { Gunluk.Yaz("Hız testi: " + e.Message); }

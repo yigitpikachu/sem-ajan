@@ -125,6 +125,8 @@ namespace Sem
             DigerSemleriKapat();
             ExeKopyala();
 
+            // Anahtar yazılmadan önce klasör kilitlenir (hizmet başlayana kadar ajan.ini kullanıcılara açık kalmasın)
+            try { AjanAyar.KlasoruKoru(); } catch (Exception e) { Gunluk.Yaz("Kurulum: klasör izni ayarlanamadı: " + e.Message); }
             var ayar = AjanAyar.Oku();
             ayar.Anahtar = Sifreleme.AnahtarUret(sifre);
             ayar.OtomatikKapanma = !yoneticiBilgisayari;

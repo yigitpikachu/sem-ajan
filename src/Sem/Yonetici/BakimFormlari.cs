@@ -28,12 +28,13 @@ namespace Sem.Yonetici
         readonly object kuyrukKilit = new object();
         readonly List<string> kuyruk = new List<string>();
         readonly AutoResetEvent girdiVar = new AutoResetEvent(false);
+        readonly ManualResetEventSlim kareBitti = new ManualResetEventSlim(false);
 
         public UzakForm(Pc pc)
         {
             this.pc = pc;
             Text = "Uzaktan kontrol · " + pc.Baslik;
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            if (ModernForm.UygulamaIkonu != null) Icon = ModernForm.UygulamaIkonu;
             BackColor = Color.FromArgb(24, 24, 27); ForeColor = Color.White; Font = Tema.Yazi(9.5f);
             var e = Screen.FromPoint(Cursor.Position).WorkingArea;
             Size = new Size(Math.Min(e.Width - 80, Tema.S(1280)), Math.Min(e.Height - 60, Tema.S(800)));
@@ -65,10 +66,25 @@ namespace Sem.Yonetici
             Shown += (s, a) => { gor.Focus(); new Thread(KareDongu) { IsBackground = true }.Start(); new Thread(GirdiDongu) { IsBackground = true }.Start(); };
             FormClosed += (s, a) =>
             {
-                kapali = true; girdiVar.Set();
+                kapali = true;
+                try { girdiVar.Set(); } catch (ObjectDisposedException) { }
+                try { kareBitti.Set(); } catch (ObjectDisposedException) { }
                 Task.Run(() => { try { Baglanti.Gonder(pc.Ip, new Mesaj("UZAK_BITTI"), 2000); } catch { } });
-                gor.Resim?.Dispose();
+                gor.Resim?.Dispose(); gor.Resim = null;
             };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                kapali = true;
+                try { girdiVar.Set(); } catch (ObjectDisposedException) { }
+                try { kareBitti.Set(); } catch (ObjectDisposedException) { }
+                girdiVar.Dispose();
+                kareBitti.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         // Klavye: tüm tuşlar (Tab, oklar dahil) uzak bilgisayara gitsin
@@ -83,19 +99,21 @@ namespace Sem.Yonetici
 
         void Ekle(string olay)
         {
+            if (kapali) return;
             lock (kuyrukKilit)
             {
                 if (olay.StartsWith("m,") && kuyruk.Count > 0 && kuyruk[kuyruk.Count - 1].StartsWith("m,")) kuyruk[kuyruk.Count - 1] = olay; // fare hareketini birleştir
                 else kuyruk.Add(olay);
             }
-            girdiVar.Set();
+            try { girdiVar.Set(); } catch (ObjectDisposedException) { }
         }
 
         void GirdiDongu()
         {
             while (!kapali)
             {
-                girdiVar.WaitOne(500);
+                try { girdiVar.WaitOne(500); } catch (ObjectDisposedException) { break; }
+                if (kapali) break;
                 string paket;
                 lock (kuyrukKilit) { if (kuyruk.Count == 0) continue; paket = string.Join(";", kuyruk); kuyruk.Clear(); }
                 try { var m = new Mesaj("UZAK_GIRDI"); m["olaylar"] = paket; Baglanti.Gonder(pc.Ip, m, 3000); } catch { }
@@ -132,33 +150,44 @@ namespace Sem.Yonetici
                         temel = f.Sira;
                         if (f.Tur != 0)
                         {
-                            var bitti = new ManualResetEventSlim();
-                            BeginInvoke((Action)(() =>
+                            try { kareBitti.Reset(); } catch (ObjectDisposedException) { foreach (var p in f.Parcalar) p.Resim.Dispose(); break; }
+                            try
                             {
-                                try
+                                BeginInvoke((Action)(() =>
                                 {
-                                    if (kapali) return;
-                                    var eski = gor.Resim as Bitmap;
-                                    var yeni = Ajan.FarkCozucu.Uygula(eski, f);
-                                    if (yeni == null) { temel = 0; return; } // elimizdeki görüntü uymuyor: tam kare iste
-                                    if (yeni != eski) { gor.Resim = yeni; eski?.Dispose(); gor.Invalidate(); }
-                                    else foreach (var p in f.Parcalar) gor.AlaniYenile(p.Alan);
-                                }
-                                finally { foreach (var p in f.Parcalar) p.Resim.Dispose(); bitti.Set(); }
-                            }));
-                            bitti.Wait(2000); // sıradaki istek uygulanmış kareye göre gitsin
+                                    try
+                                    {
+                                        if (kapali) return;
+                                        var eski = gor.Resim as Bitmap;
+                                        var yeni = Ajan.FarkCozucu.Uygula(eski, f);
+                                        if (yeni == null) { temel = 0; return; } // elimizdeki görüntü uymuyor: tam kare iste
+                                        if (yeni != eski) { gor.Resim = yeni; eski?.Dispose(); gor.Invalidate(); }
+                                        else foreach (var p in f.Parcalar) gor.AlaniYenile(p.Alan);
+                                    }
+                                    finally { foreach (var p in f.Parcalar) p.Resim.Dispose(); try { kareBitti.Set(); } catch (ObjectDisposedException) { } }
+                                }));
+                            }
+                            catch { foreach (var p in f.Parcalar) p.Resim.Dispose(); break; }
+                            try { kareBitti.Wait(2000); } catch (ObjectDisposedException) { break; } // sıradaki istek uygulanmış kareye göre gitsin
                         }
                     }
                     else
                     {
                         // Eski sürüm (1.5.1 ve öncesi): her seferinde tam JPEG gelir
                         temel = 0;
-                        var img = Image.FromStream(new MemoryStream(c.Veri));
-                        BeginInvoke((Action)(() =>
+                        Bitmap img;
+                        using (var ms = new MemoryStream(c.Veri))
+                        using (var kaynak = Image.FromStream(ms))
+                            img = new Bitmap(kaynak);
+                        try
                         {
-                            if (kapali) { img.Dispose(); return; }
-                            var eski = gor.Resim; gor.Resim = img; eski?.Dispose(); gor.Invalidate();
-                        }));
+                            BeginInvoke((Action)(() =>
+                            {
+                                if (kapali) { img.Dispose(); return; }
+                                var eski = gor.Resim; gor.Resim = img; eski?.Dispose(); gor.Invalidate();
+                            }));
+                        }
+                        catch { img.Dispose(); }
                     }
                     if (sayac.ElapsedMilliseconds > 2000)
                     {
@@ -321,7 +350,12 @@ namespace Sem.Yonetici
             using (var d = new SaveFileDialog { Filter = "Excel (CSV)|*.csv", FileName = pc.Baslik + " bilgileri.csv" })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-                string Q(string x) => "\"" + (x ?? "").Replace("\"", "\"\"") + "\"";
+                string Q(string x)
+                {
+                    var s = x ?? "";
+                    if (s.Length > 0 && (s[0] == '=' || s[0] == '+' || s[0] == '-' || s[0] == '@' || s[0] == '\t' || s[0] == '\r')) s = "'" + s;
+                    return "\"" + s.Replace("\"", "\"\"") + "\"";
+                }
                 var sb = new StringBuilder("sep=;\r\n");
                 foreach (var k in new[] { ("Bilgisayar", pc.Baslik), ("Windows", veri["windows"]), ("Windows lisansı", veri["lisans"]), ("Office", veri["office"]), ("Model", veri["model"]), ("Seri no", veri["seri"]),
                     ("İşlemci", veri["islemci"]), ("Bellek", veri["ram"]), ("Diskler", veri["diskler"].Replace("\n", " / ")), ("C:", veri["c_bos"]), ("IP", pc.Ip), ("MAC", pc.Mac) })
