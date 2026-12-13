@@ -55,6 +55,7 @@ namespace Sem.Rapor
                     }
                 case "RAPOR_OZET": return Izinli(yetki, false) ?? Ozet(yetki);
                 // ---- Yönetme ("Yönet" izni)
+                case "RAPOR_ICE_AKTAR": return Izinli(yetki, true) ?? IceAktar(m);
                 case "RAPOR_KARAR": return Izinli(yetki, true) ?? Kaydet(Karar(m), kim, kullanici, "kontrol / düzeltme", m["islem"] + " " + m["ad"]);
                 case "RAPOR_KALDIR": return Izinli(yetki, true) ?? Kaydet(Kaldir(m["id"]), kim, kullanici, "arşivden kaldırdı", m["id"]);
                 case "RAPOR_SIMDI": return Izinli(yetki, true) ?? Uyandir();
