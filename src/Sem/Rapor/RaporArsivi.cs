@@ -1296,6 +1296,9 @@ namespace Sem.Rapor
                     ayar.GrupId = id; ayar.GrupAd = m["ad"]; ayar.Acik = true;
                     // Eski raporlar istenmediyse: gruptaki son mesaj numarası motorun ilk turunda alınır (ikinci bir Telegram bağlantısı açılmaz)
                     if (degisti) { ayar.GecmisBitti = m["gecmis"] != "1"; ayar.SonMesaj = ayar.GecmisBitti ? -1 : 0; }
+                    // Aynı grup "eski raporları da al" ile yeniden seçilirse geçmiş baştan taranır (daha önce taranmadıysa hiç taranamıyordu).
+                    // Önceden arşivlenen mesajlar tekrar işlenmez (mesaj numarasıyla atlanır).
+                    else if (m["gecmis"] == "1" && ayar.GecmisBitti) ayar.GecmisBitti = false;
                 }
                 AyarKaydet();
             }
