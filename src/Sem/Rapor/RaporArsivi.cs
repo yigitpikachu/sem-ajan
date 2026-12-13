@@ -536,17 +536,52 @@ namespace Sem.Rapor
                 Gunluk("OCR yok: fotoğraf atlandı (mesaj " + ilk.Id + ")");
                 return;
             }
-            byte[] pdf; string metin = ""; string ocrHata = ""; bool ocr = false, raporIzi = true;
             var hamlar = new List<byte[]>();
             asama = (canli ? "Yeni raporlar okunuyor" : "Raporlar okunuyor") + " · indiriliyor";
             foreach (var o in p) hamlar.Add(await tg.Indir(o));
+            await IcerikIsle(p, hamlar, canli, zorlaKontrol, false);
+        }
+
+        static Mesaj IceAktar(Mesaj m)
+        {
+            try
+            {
+                var ad = Path.GetFileName(m["ad"]);
+                if (string.IsNullOrEmpty(ad) || !ad.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ||
+                    m.Veri == null || m.Veri.Length == 0 || m.Veri.Length > 20 * 1024 * 1024)
+                    throw new InvalidDataException("En fazla 20 MB boyutunda bir PDF seçin.");
+                var oge = new TgOge { Pdf = true, DosyaAdi = ad, Gonderen = "İçe aktarma", Tarih = DateTime.Now };
+                var sonuc = IcerikIsle(new List<TgOge> { oge }, new List<byte[]> { m.Veri }, false, false, true).GetAwaiter().GetResult();
+                var cevap = Mesaj.Basari(sonuc == "hata" ? "PDF okunamadı, Atlananlar listesine yazıldı." :
+                    sonuc == "atlandi" ? "Rapor değil." : sonuc == "vardi" ? "Zaten arşivde." :
+                    sonuc == "kontrol" ? "Kontrol bekliyor." : "Arşivlendi.");
+                cevap["sonuc"] = sonuc;
+                return cevap;
+            }
+            catch (Exception e) { var cevap = Mesaj.Hata(Kisa(e)); cevap["sonuc"] = "hata"; return cevap; }
+        }
+
+        // Telegram ve içe aktarma aynı anda aynı raporu eklemesin. OCR sırasında dizin kilidi tutulmaz.
+        static readonly SemaphoreSlim icerikSirasi = new SemaphoreSlim(1, 1);
+        static async Task<string> IcerikIsle(List<TgOge> p, List<byte[]> hamlar, bool canli, bool zorlaKontrol, bool aktarim)
+        {
+            await icerikSirasi.WaitAsync();
+            try { return await RaporIsle(p, hamlar, canli, zorlaKontrol, aktarim); }
+            finally { icerikSirasi.Release(); }
+        }
+
+        static async Task<string> RaporIsle(List<TgOge> p, List<byte[]> hamlar, bool canli, bool zorlaKontrol, bool aktarim)
+        {
+            var ilk = p[0];
+            byte[] pdf; string metin = ""; string ocrHata = ""; bool ocr = false, raporIzi = true;
             string hash = Ozet(hamlar);
+            var dosyaHash = aktarim ? DosyaOzet(hamlar[0]) : "";
             RaporKayit ayni;
             lock (kilit)
             {
-                ayni = dizin.FirstOrDefault(k => k.Hash == hash);
+                ayni = dizin.FirstOrDefault(k => k.Hash == hash || (aktarim && k.DosyaHash == dosyaHash));
                 // Panelden kaldırılan / elle kontrole alınan rapor yeniden işlenir
-                if (ayni != null && ayni.Durum == "yok" && (zorlaKontrol || ayni.Neden == "panelden kaldırıldı")) { dizin.Remove(ayni); ayni = null; }
+                if (!aktarim && ayni != null && ayni.Durum == "yok" && (zorlaKontrol || ayni.Neden == "panelden kaldırıldı")) { dizin.Remove(ayni); ayni = null; }
             }
             if (ayni != null)
             {
@@ -555,10 +590,10 @@ namespace Sem.Rapor
                     await tg.Tepki(ilk.Id, "👍");
                     await tg.Yanitla(ilk.Id, "Bu rapor zaten arşivde: " + Etiket(ayni));
                 }
-                return;
+                return "vardi";
             }
 
-            asama = (canli ? "Yeni raporlar okunuyor" : "Raporlar okunuyor") + " · metin okunuyor";
+            if (!aktarim) asama = (canli ? "Yeni raporlar okunuyor" : "Raporlar okunuyor") + " · metin okunuyor";
             string sorun = "";
             if (ilk.Pdf)
             {
@@ -581,22 +616,22 @@ namespace Sem.Rapor
             if (!zorlaKontrol && !b.RaporaBenziyor && ocrHata == "" && sorun == "")
             {
                 AtlananEkle(p, "rapor değil" + (b.RedNedeni != "" ? ": " + b.RedNedeni : ""), hash, OnizlemeKopyasi(pdf), metin);
-                atlanan++;
-                return;
+                if (!aktarim) atlanan++;
+                return "atlandi";
             }
             // Taranmış PDF'in resmi okunamadı (JBIG2 vb.): sessizce geçilmez, okunamayanlara yazılır
             if (!zorlaKontrol && !b.RaporaBenziyor && (sorun != "" || ocrHata != "") && (ilk.Pdf || raporIzi))
             {
                 AtlananEkle(p, "okunamadı: " + (sorun != "" ? sorun : ocrHata), hash, pdf, metin);
                 Olay("Okunamayan dosya: " + (ilk.DosyaAdi != "" ? ilk.DosyaAdi : "fotoğraf") + " (" + (sorun != "" ? sorun : ocrHata) + ") · Atlananlar listesinden kontrole alınabilir", 2);
-                if (ilk.Pdf) { if (canli) await tg.Tepki(ilk.Id, "👀"); else await EskiyeTepki(ilk.Id, "👀"); }
-                return;
+                if (!aktarim && ilk.Pdf) { if (canli) await tg.Tepki(ilk.Id, "👀"); else await EskiyeTepki(ilk.Id, "👀"); }
+                return "hata";
             }
             if (!zorlaKontrol && !b.RaporaBenziyor)
             {
                 AtlananEkle(p, "rapor değil", hash, OnizlemeKopyasi(pdf), metin);
-                atlanan++;
-                return;
+                if (!aktarim) atlanan++;
+                return "atlandi";
             }
             Tamamla(b);
 
@@ -619,8 +654,8 @@ namespace Sem.Rapor
                     lock (kilit) dizin.Add(new RaporKayit { Id = YeniId(), Durum = "yok", Hash = hash, Neden = "aynı rapor zaten arşivde", Mesaj = ilk.Id, Eklendi = Simdi() });
                     DizinKaydet();
                     if (canli) { await tg.Tepki(ilk.Id, "👍"); await tg.Yanitla(ilk.Id, "Bu rapor zaten arşivde: " + Etiket(onceki)); }
-                    else await EskiyeTepki(ilk.Id, "👍");
-                    return;
+                    else if (!aktarim) await EskiyeTepki(ilk.Id, "👍");
+                    return "vardi";
                 }
                 if (onceki != null) FotoyuKaldir(onceki, k);
                 foreach (var x in kontroller) FotoyuKaldir(x, k);
@@ -629,9 +664,9 @@ namespace Sem.Rapor
                 Olay((degisti ? "Fotoğrafın yerine PDF'i konuldu: " : "Arşivlendi: ") + Etiket(k) + (k.Isaret != "" ? " (incelenecek: " + k.Isaret + ")" : ""), k.Isaret != "" ? 2 : 1);
                 if (k.Tc != "" && OgrenciListesi().Count > 0 && OgrenciBul(k.Tc) == null) Olay("Yeni öğrenci (listede yok): " + k.Ad + " · " + k.Tur, 1);
                 if (canli) { await tg.Tepki(ilk.Id, "👍"); await tg.Yanitla(ilk.Id, "✅ Arşivlendi: " + Etiket(k) + (degisti ? " (önceki fotoğrafın yerine bu PDF konuldu)" : "")); }
-                else await EskiyeTepki(ilk.Id, "👍");
+                else if (!aktarim) await EskiyeTepki(ilk.Id, "👍");
                 // Kontrolde bekleyen fotoğrafın 👀'ü 👍 olur
-                foreach (var x in kontroller.Where(x => x.Mesaj > 0)) { await tg.Tepki(x.Mesaj, "👍"); await Task.Delay(800); }
+                if (!aktarim) foreach (var x in kontroller.Where(x => x.Mesaj > 0)) { await tg.Tepki(x.Mesaj, "👍"); await Task.Delay(800); }
             }
             else
             {
@@ -645,8 +680,9 @@ namespace Sem.Rapor
                 DizinKaydet();
                 Olay("Kontrol bekliyor: " + (k.Ad != "" ? k.Ad : ilk.DosyaAdi != "" ? ilk.DosyaAdi : "fotoğraf") + " (" + k.Neden + ")", 2);
                 if (canli) await tg.Tepki(ilk.Id, "👀");
-                else await EskiyeTepki(ilk.Id, "👀");
+                else if (!aktarim) await EskiyeTepki(ilk.Id, "👀");
             }
+            return k.Durum == "kontrol" ? "kontrol" : "eklendi";
         }
 
         /// <summary>Arşivlenen ama bakılması gereken durumlar (kontrol listesinde "incelenecek" olarak görünür).</summary>

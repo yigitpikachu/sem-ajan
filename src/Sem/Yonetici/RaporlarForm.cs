@@ -7,6 +7,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.IO.Pipes;
 using System.Linq;
 using System.Text;
@@ -865,7 +866,7 @@ namespace Sem.Yonetici
         readonly List<Hap> haplar = new List<Hap>();
         readonly Panel ogrBar; readonly Label ogrAd, ogrAlt; string ogrenciTc = ""; // öğrenci geçmişi görünümü
         readonly Hap hapKontrol; bool kontrolGorunur; // görünürlük kendi bayrağıyla (Visible, pencere gizliyken false döner)
-        readonly Hap hapYok, hapAtlanan, hapYazdir, geriAl; string geriAlId = "";
+        readonly Hap hapYok, hapAktar, hapAtlanan, hapYazdir, geriAl; string geriAlId = "";
         readonly HashSet<Hap> gizli = new HashSet<Hap>();
         readonly TabloBaslik tbas;
         readonly RaporTablosu tablo;
@@ -921,6 +922,15 @@ namespace Sem.Yonetici
             hapAtlanan = new Hap("Atlananlar") { Tag = "atlanan" };
             hapAtlanan.Click += (s, e) => AtlananlariAc();
             haplar.Add(hapAtlanan);
+            hapAktar = new Hap("Eski raporları içe aktar…") { Tag = "aktar" };
+            hapAktar.Click += (s, e) =>
+            {
+                var m = new AcilirMenu();
+                m.Ekle("Klasörden…", Ik.KlasorAc, () => IceAktar(false));
+                m.Ekle("ZIP dosyasından…", Ik.KlasorAc, () => IceAktar(true));
+                m.ImlecteGoster(FindForm());
+            };
+            haplar.Add(hapAktar); gizli.Add(hapAktar);
             // Yenileme görünümünde: aylık listeyi yazdır
             hapYazdir = new Hap("Aylık liste") { Tag = "yazdir", Ikon = Ik.Yazdir };
             hapYazdir.Click += (s, e) => AylikListe();
@@ -1161,6 +1171,7 @@ namespace Sem.Yonetici
                 if (h.Secili != sec) { h.Secili = sec; h.Invalidate(); }
             }
             Goster(hapListe, filtre == "yok" && d.Yonetir, "");
+            Goster(hapAktar, d.Yonetir, "");
             Goster(hapAtlanan, d.Yonetir && atlSay > 0, atlSay.ToString());
             Goster(hapYazdir, filtre == "sure", "");
             foreach (var h in sureHaplar)
@@ -1270,6 +1281,130 @@ namespace Sem.Yonetici
 
         /// <summary>Eksik satırı seçili alt filtreye uyar mı: "" tümü, "eski" süresi dolmuş (Eskiler'de), diğerleri eksik tür.</summary>
         static bool EksikUyar(RKayit k, string tur) => tur == "" || (tur == "eski" ? k.Neden != "" : k.Eksik == tur);
+
+        void IceAktar(bool zip)
+        {
+            var kn = kanal;
+            if (kn == null || d == null || !d.Yonetir) return;
+            string yol;
+            if (zip)
+            {
+                using (var sec = new OpenFileDialog { Filter = "ZIP dosyaları (*.zip)|*.zip" })
+                {
+                    if (sec.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    yol = sec.FileName;
+                }
+            }
+            else
+            {
+                using (var sec = new FolderBrowserDialog { Description = "PDF klasörünü seçin. Alt klasörler de taranır.", ShowNewFolderButton = false })
+                {
+                    if (sec.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    yol = sec.SelectedPath;
+                }
+            }
+
+            const string baslik = "Eski raporları içe aktar";
+            string ozetMetni = "";
+            using (var f = new Form { Text = baslik, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+                ClientSize = Tema.S(600, 144), MaximizeBox = false, MinimizeBox = false, BackColor = Renk.Zemin })
+            using (var iptal = new CancellationTokenSource())
+            {
+                var durum = Yazi.Etiket("PDF dosyaları aranıyor…", Tema.Pt.Govde, false, Renk.Yazi2, false);
+                durum.SetBounds(Tema.S(16), Tema.S(14), Tema.S(568), Tema.S(76));
+                var dur = new Buton("Durdur", Ik.Sil, ButonTuru.Ikincil);
+                dur.Location = new Point(f.ClientSize.Width - dur.Width - Tema.S(16), Tema.S(94));
+                f.Controls.Add(durum); f.Controls.Add(dur);
+                bool bitti = false;
+                void Durdur() { iptal.Cancel(); dur.Enabled = false; durum.Text = "Durduruluyor… Devam eden işlem tamamlanacak."; }
+                dur.Click += (s, e) => Durdur();
+                f.FormClosing += (s, e) => { if (!bitti) { e.Cancel = true; Durdur(); } };
+                f.Shown += async (s, e) =>
+                {
+                    try
+                    {
+                        ozetMetni = await Task.Run(() => PdfleriAktar(kn, yol, zip, iptal.Token, metin =>
+                            f.BeginInvoke(new Action(() => { if (!iptal.IsCancellationRequested) durum.Text = metin; }))));
+                    }
+                    catch (Exception ex) { ozetMetni = "Aktarım tamamlanamadı. " + ex.Message; }
+                    bitti = true;
+                    f.Close();
+                };
+                f.ShowDialog(FindForm());
+            }
+            Yenile();
+            MessageBox.Show(FindForm(), ozetMetni, baslik, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        static string PdfleriAktar(IRaporKanal kn, string yol, bool zip, CancellationToken iptal, Action<string> bildir)
+        {
+            const int sinir = 20 * 1024 * 1024;
+            int islenen = 0, eklenen = 0, vardi = 0, kontrol = 0, atlanan = 0, hata = 0, buyuk = 0;
+            string ilkHata = "";
+            // ZIP açık kalır, yalnız sıradaki PDF belleğe alınır.
+            using (var arsiv = zip ? ZipFile.OpenRead(yol) : null)
+            {
+                var dosyalar = new List<(string ad, long boyut, Func<Stream> ac)>();
+                if (zip)
+                {
+                    foreach (var g in arsiv.Entries)
+                    {
+                        if (iptal.IsCancellationRequested) break;
+                        if (g.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) dosyalar.Add((g.Name, g.Length, g.Open));
+                    }
+                }
+                else
+                {
+                    foreach (var dosya in new DirectoryInfo(yol).EnumerateFiles("*.pdf", SearchOption.AllDirectories))
+                    {
+                        if (iptal.IsCancellationRequested) break;
+                        if (dosya.Extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) dosyalar.Add((dosya.Name, dosya.Length, dosya.OpenRead));
+                    }
+                }
+                string Sayilar(int sira) => sira + " / " + dosyalar.Count + " · eklendi " + eklenen + " · zaten vardı " + vardi +
+                    " · kontrole düştü " + kontrol + " · okunamadı " + hata + " · rapor değil " + atlanan + " · 20 MB üstü " + buyuk;
+
+                foreach (var dosya in dosyalar)
+                {
+                    if (iptal.IsCancellationRequested) break;
+                    bildir("İçe aktarılıyor " + Sayilar(islenen + 1));
+                    if (dosya.boyut > sinir) { buyuk++; islenen++; continue; }
+                    try
+                    {
+                        var veri = new byte[(int)dosya.boyut];
+                        using (var akis = dosya.ac())
+                        {
+                            int n = 0;
+                            while (n < veri.Length)
+                            {
+                                int okunan = akis.Read(veri, n, veri.Length - n);
+                                if (okunan == 0) throw new EndOfStreamException("PDF eksik.");
+                                n += okunan;
+                            }
+                            if (akis.ReadByte() != -1) throw new InvalidDataException("PDF boyutu değişti.");
+                        }
+                        if (iptal.IsCancellationRequested) break;
+                        var c = kn.Gonder(new Mesaj("RAPOR_ICE_AKTAR") { ["ad"] = dosya.ad, ["kullanici"] = Environment.UserName, Veri = veri }, 120000);
+                        switch (c["sonuc"])
+                        {
+                            case "eklendi": eklenen++; break;
+                            case "vardi": vardi++; break;
+                            case "kontrol": kontrol++; break;
+                            case "atlandi": atlanan++; break;
+                            default: throw new InvalidDataException(c["aciklama"]);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        hata++;
+                        if (ilkHata == "") ilkHata = "\r\nİlk hata (" + dosya.ad + ") " + ex.Message;
+                    }
+                    islenen++;
+                }
+                return (iptal.IsCancellationRequested ? "İçe aktarma durduruldu." : dosyalar.Count == 0 ? "PDF bulunamadı." : "İçe aktarma tamamlandı.") +
+                    "\r\n" + Sayilar(islenen) + ilkHata;
+            }
+        }
 
         /// <summary>Eksik rapor satırının tür hapı ve açıklaması.</summary>
         internal static string EksikHap(RKayit k) => k.Eksik == "ikisi" ? "İkisi de yok" : k.Eksik + " yok";
