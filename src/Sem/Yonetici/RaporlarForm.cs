@@ -357,7 +357,7 @@ namespace Sem.Yonetici
     static class RaporSutun
     {
         public static readonly string[] Ad = { "Ad soyad", "Tür", "Bitiş", "Rapor no" };
-        static readonly float[] Oran = { 0.38f, 0.19f, 0.23f, 0.20f };
+        static readonly float[] Oran = { 0.42f, 0.21f, 0.22f, 0.15f }; // ad soyad ve tür geniş, tarih ve numara kısa
         public const int No = 3;
         public static RectangleF[] Bul(int genislik)
         {
@@ -511,7 +511,7 @@ namespace Sem.Yonetici
             }
             bool incele = !kontrol && !eski && k.Isaret != "";
             var altYazi = k.ListeSatiri ? RaporGorunumu.EksikMetin(k) + (k.Egitim != "" ? " · " + k.Egitim : "")
-                    : kontrol ? "Kontrol bekliyor · " + k.Neden : incele ? "İncelenecek: " + k.Isaret : eski ? "Eski rapor (daha yenisi var)"
+                    : kontrol ? "Kontrol bekliyor · " + k.Neden : incele ? "İncelenecek: " + k.Isaret : eski ? (!k.Surekli && k.SonGun != null && k.GunKaldi < 0 ? "Eski rapor (süresi doldu)" : "Eski rapor (daha yenisi var)")
                     : "Eklendi " + RaporIstemci.KisaZaman(k.Eklendi) + (k.Egitim != "" ? " · " + k.Egitim : "");
             Tema.YaziCiz(g, altYazi, Tema.Yazi(Tema.Pt.Ikincil), sec ? ikinci : kontrol || incele ? Renk.TuruncuKoyu : Renk.Yazi2, new RectangleF(s[0].X, alt, s[0].Width, sh));
 
