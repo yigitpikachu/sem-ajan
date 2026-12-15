@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -709,6 +710,26 @@ namespace Sem.Yonetici
         readonly List<(RectangleF alan, Action tik)> tiklar = new List<(RectangleF, Action)>();
         int uzerinde = -1, dugmeH; string kopyalandi = "";
         readonly Timer kopyaZaman = new Timer { Interval = 1400 };
+        // Öğrenci fotoğrafı (rapordan; RaporlarForm yükler). Bulanık kopya kutunun zemini olur.
+        Image foto; Bitmap fotoZemin; string fotoAnahtar = "";
+        /// <summary>Bu kaydın fotoğraf anahtarı (öğrencinin raporlarının kimlikleri, en yenisi önce); fotoğraf istenecek raporlar.</summary>
+        public string FotoAnahtar => fotoAnahtar;
+
+        /// <summary>Fotoğrafı gösterir (null: belge çizimi). Anahtar o an seçili öğrenciye ait değilse yok sayılır.</summary>
+        public void FotoAyarla(string anahtar, Image img)
+        {
+            if (anahtar != fotoAnahtar || ReferenceEquals(img, foto)) return;
+            foto = img; fotoZemin?.Dispose(); fotoZemin = null;
+            if (img != null)
+                try
+                {
+                    // Çok küçültüp geri büyütmek yumuşak bir bulanıklık verir (GDI+'ta bulanıklaştırma yok)
+                    fotoZemin = new Bitmap(6, 6);
+                    using (var g = Graphics.FromImage(fotoZemin)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(img, new Rectangle(0, 0, 6, 6)); }
+                }
+                catch { fotoZemin = null; }
+            Invalidate();
+        }
 
         public RaporDenetci()
         {
@@ -739,6 +760,8 @@ namespace Sem.Yonetici
         {
             k = kayit; this.yonetir = yonetir;
             gecmis = ogrenciRaporlari?.ToList() ?? new List<RKayit>();
+            var fa = string.Join(",", gecmis.Where(x => x.Durum == "guncel" || x.Durum == "eski").Select(x => x.Id).Take(8));
+            if (fa != fotoAnahtar) { fotoAnahtar = fa; foto = null; fotoZemin?.Dispose(); fotoZemin = null; }
             bool kontrol = k?.Durum == "kontrol";
             bool liste = k != null && k.ListeSatiri;
             AcBtn.Text = liste ? (yonetir ? "Eşleştir" : "Raporu aç") : kontrol && yonetir ? "Kontrol et" : "Aç";
@@ -772,6 +795,50 @@ namespace Sem.Yonetici
             Duzen(g);
         }
 
+        /// <summary>
+        /// Vesikalık: 4:5 oranında kırpılır (yatay fotoğrafta ortadan, dikeyde yüz üstte olduğu için üstten), kaynaktan en çok
+        /// %25 büyütülür (bulanıklaşmasın; daha küçükse küçük gösterilir). Beyaz ince çerçeve, yumuşak gölge; zemin aynı
+        /// fotoğrafın soluk, bulanık hâli.
+        /// </summary>
+        void FotoCiz(Graphics g, RectangleF kutu)
+        {
+            float r = Tema.S(Olcu.KartYaricap);
+            using (var yol = Tema.Yuvarlak(kutu, r))
+            {
+                var eski = g.Clip; g.SetClip(yol, CombineMode.Intersect);
+                if (fotoZemin != null)
+                {
+                    var im = g.InterpolationMode; var po = g.PixelOffsetMode;
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.PixelOffsetMode = PixelOffsetMode.Half;
+                    using (var ia = new ImageAttributes()) { ia.SetWrapMode(WrapMode.TileFlipXY); g.DrawImage(fotoZemin, Rectangle.Round(RectangleF.Inflate(kutu, kutu.Width * 0.1f, kutu.Height * 0.1f)), 0, 0, fotoZemin.Width, fotoZemin.Height, GraphicsUnit.Pixel, ia); }
+                    g.InterpolationMode = im; g.PixelOffsetMode = po;
+                    using (var b = new SolidBrush(Color.FromArgb(150, Renk.Alan))) g.FillRectangle(b, kutu);
+                }
+                else using (var b = new SolidBrush(Renk.Alan)) g.FillRectangle(b, kutu);
+                g.Clip = eski;
+            }
+            // Kırpma (4:5)
+            float sw = foto.Width, sh = foto.Height, kx = 0, ky = 0, kw = sw, kh = sh;
+            if (sw / sh > 0.8f) { kw = sh * 0.8f; kx = (sw - kw) / 2f; } else { kh = sw / 0.8f; ky = (sh - kh) * 0.3f; }
+            float hh = Math.Min(kutu.Height - Tema.S(44), kh * 1.25f), ww = hh * 0.8f;
+            var alan = new RectangleF((float)Math.Round(kutu.X + (kutu.Width - ww) / 2f), (float)Math.Round(kutu.Y + (kutu.Height - hh) / 2f), (float)Math.Round(ww), (float)Math.Round(hh));
+            float fr = Tema.S(10);
+            for (int i = 3; i >= 1; i--) // yumuşak gölge
+                using (var gy = Tema.Yuvarlak(new RectangleF(alan.X - i, alan.Y - i + Tema.S(3), alan.Width + i * 2, alan.Height + i * 2), fr + i))
+                using (var b = new SolidBrush(Color.FromArgb(10, 20, 30, 50))) g.FillPath(b, gy);
+            Tema.Doldur(g, RectangleF.Inflate(alan, Tema.S(2), Tema.S(2)), fr + Tema.S(2), Color.White);
+            using (var yol = Tema.Yuvarlak(alan, fr))
+            {
+                var eski = g.Clip; g.SetClip(yol, CombineMode.Intersect);
+                var im = g.InterpolationMode; var po = g.PixelOffsetMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                using (var ia = new ImageAttributes()) { ia.SetWrapMode(WrapMode.TileFlipXY); g.DrawImage(foto, Rectangle.Round(alan), kx, ky, kw, kh, GraphicsUnit.Pixel, ia); }
+                g.InterpolationMode = im; g.PixelOffsetMode = po;
+                g.Clip = eski;
+                using (var p = new Pen(Color.FromArgb(36, 0, 0, 0))) g.DrawPath(p, yol);
+            }
+        }
+
         /// <summary>Yerleşim ve çizim tek yerde: g null ise yalnız düğmeler yerleşir.</summary>
         void Duzen(Graphics g)
         {
@@ -784,9 +851,10 @@ namespace Sem.Yonetici
                 float pay = Tema.S(20), x = pay, w = Width - pay * 2, y = Tema.S(16);
                 bool kontrol = k.Durum == "kontrol";
 
-                // Belge önizleme alanı (sayfa çizimi)
+                // Belge önizleme alanı: öğrencinin fotoğrafı (rapordan), yoksa sayfa çizimi
                 float oh = Tema.S(176);
-                if (ciz)
+                if (ciz && foto != null) FotoCiz(g, new RectangleF(x, y, w, oh));
+                else if (ciz)
                 {
                     var kutu = new RectangleF(x, y, w, oh);
                     Tema.Doldur(g, kutu, Tema.S(Olcu.KartYaricap), Renk.Alan);
@@ -1186,6 +1254,37 @@ namespace Sem.Yonetici
                 gecmis = d.Kayitlar.Where(x => x.Durum != "kontrol" && OgrenciAnahtari(x) == anahtar).OrderByDescending(x => x.Tarih).ThenByDescending(x => x.Eklendi);
             }
             denetci.Goster(k, gecmis, d != null && d.Yonetir);
+            FotoYukle();
+        }
+
+        /// <summary>Öğrenci fotoğrafları (anahtar: rapor kimlikleri); null = raporlarında fotoğraf yok. Pencere açıkken bir kez sorulur.</summary>
+        readonly Dictionary<string, Image> fotolar = new Dictionary<string, Image>();
+        readonly HashSet<string> fotoSoruluyor = new HashSet<string>();
+
+        void FotoYukle()
+        {
+            var a = denetci.FotoAnahtar; var kn = kanal;
+            if (a == "" || kn == null) return;
+            if (fotolar.TryGetValue(a, out var img)) { denetci.FotoAyarla(a, img); return; }
+            if (!fotoSoruluyor.Add(a)) return;
+            Task.Run(() =>
+            {
+                Image sonuc = null; bool cevap = false;
+                try
+                {
+                    var c = kn.Gonder(new Mesaj("RAPOR_FOTO") { ["ids"] = a }, 30000);
+                    cevap = c.Tamam;
+                    if (c.Tamam && c.Veri != null && c.Veri.Length > 0)
+                        using (var ms = new MemoryStream(c.Veri)) using (var i = Image.FromStream(ms)) sonuc = new Bitmap(i);
+                }
+                catch { }
+                Ui(() =>
+                {
+                    fotoSoruluyor.Remove(a);
+                    if (cevap) fotolar[a] = sonuc; // hata olursa saklanmaz, sonraki seçimde yeniden sorulur
+                    denetci.FotoAyarla(a, sonuc);
+                });
+            });
         }
 
         void Ui(Action a) { try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); } catch { } }
@@ -1814,6 +1913,7 @@ namespace Sem.Yonetici
             for (int i = 0; i < tablo.Items.Count; i++) if (((RKayit)tablo.Items[i]).Id == id) tablo.SelectedIndex = i;
             DenetciGoster();
         }
+        internal void OnizlemeFoto(Image img) => denetci.FotoAyarla(denetci.FotoAnahtar, img);
         internal void OnizlemeOgrenci(string id) { if (d == null) { Diz(); Al(); } var k = d.Kayitlar.First(x => x.Id == id); OgrenciAc(k); OnizlemeSec(id); }
     }
 

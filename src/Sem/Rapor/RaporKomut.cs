@@ -54,6 +54,7 @@ namespace Sem.Rapor
                         return Izinli(yetki, !arsivde) ?? DosyaVer(m["id"], kim, kullanici, m["amac"]);
                     }
                 case "RAPOR_OZET": return Izinli(yetki, false) ?? Ozet(yetki);
+                case "RAPOR_FOTO": return Izinli(yetki, false) ?? FotoVer(m["ids"]);
                 // ---- Yönetme ("Yönet" izni)
                 case "RAPOR_ICE_AKTAR": return Izinli(yetki, true) ?? IceAktar(m);
                 case "RAPOR_KARAR": return Izinli(yetki, true) ?? Kaydet(Karar(m), kim, kullanici, "kontrol / düzeltme", m["islem"] + " " + m["ad"]);

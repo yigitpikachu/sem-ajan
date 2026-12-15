@@ -61,6 +61,24 @@ namespace Sem.Arayuz
             return b;
         }
 
+        /// <summary>Çizilmiş, kimseye ait olmayan küçük vesikalık (rapor fotoğrafları gibi 120x150, düşük kalite).</summary>
+        static Image SahteFoto()
+        {
+            var b = new Bitmap(120, 150);
+            using (var g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Color.FromArgb(196, 214, 232));
+                using (var k = new SolidBrush(Color.FromArgb(176, 58, 62))) g.FillEllipse(k, 14, 105, 92, 98);
+                using (var k = new SolidBrush(Color.FromArgb(226, 184, 152))) g.FillRectangle(k, 50, 82, 20, 30);
+                using (var k = new SolidBrush(Color.FromArgb(236, 196, 164))) g.FillEllipse(k, 31, 27, 58, 72);
+                using (var k = new SolidBrush(Color.FromArgb(84, 56, 40))) { g.FillPie(k, 28, 18, 64, 60, 180, 180); g.FillEllipse(k, 26, 39, 12, 27); g.FillEllipse(k, 82, 39, 12, 27); }
+                using (var k = new SolidBrush(Color.FromArgb(50, 40, 36))) { g.FillEllipse(k, 46, 59, 6, 6); g.FillEllipse(k, 68, 59, 6, 6); }
+                using (var p = new Pen(Color.FromArgb(170, 90, 80), 2)) g.DrawArc(p, 52, 70, 16, 12, 20, 140);
+            }
+            return b;
+        }
+
         internal static RDurum SahteRaporDurumu()
         {
             int id = 0;
@@ -114,7 +132,7 @@ namespace Sem.Arayuz
             {
                 RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
                 var f = new RaporPenceresi(null);
-                f.CreateControl(); f.Gorunum.OnizlemeOgrenci("r2");
+                f.CreateControl(); f.Gorunum.OnizlemeOgrenci("r2"); f.Gorunum.OnizlemeFoto(SahteFoto());
                 return Pencere(f);
             }));
             l.Add(("34-raporlar-suresi-yaklasan", () =>

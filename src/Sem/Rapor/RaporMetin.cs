@@ -16,7 +16,7 @@ using UglyToad.PdfPig.Writer;
 namespace Sem.Rapor
 {
     /// <summary>PDF'ten metin, fotoğraftan OCR (Windows'un kendi metin tanıması) ve fotoğrafları tek PDF'te birleştirme.</summary>
-    public static class RaporMetin
+    public static partial class RaporMetin
     {
         /// <summary>PDF okuma sonucu: metin, OCR kullanıldı mı, okunamayan sayfa resmi varsa açıklaması.</summary>
         public class PdfSonuc { public string Metin = ""; public bool Ocr; public string Sorun = ""; }
