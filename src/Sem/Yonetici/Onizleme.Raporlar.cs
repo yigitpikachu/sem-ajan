@@ -164,9 +164,10 @@ namespace Sem.Arayuz
                     (52, "Zehra Özsoy", "", "Özel eğitim"), (83, "Kerem Aydın", "", "Özel eğitim"), (91, "Selin Koç", "", "Kaynaştırma"), (95, "Ahmet Yılmaz", "8977120", "Özel eğitim"), (71, "Defne Şahin", "9001288", "Özel eğitim") })
                     d.Ogrenciler.Add((SahteTc(tc), ad, no, eg));
                 d.ListeSayisi = d.Ogrenciler.Count; d.ListeZaman = Zaman(-2, 11);
+                d.Kayitlar.Add(new RKayit { Id = "r99", Durum = "guncel", Tur = "RAM", Alt = "", Ad = "Ahmet Yılmz", Tc = SahteTc(96), No = "9134502", Tarih = Gun(-20), Bitis = Gun(345), Dosya = "a.pdf", Eklendi = Zaman(-20, 10), Gonderen = "Telegram", Neden = "", Metin = "" }); // TC ve ad yanlış okunmuş: benzer
                 RaporGorunumu.OnizlemeDurum = d;
                 var f = new RaporPenceresi(null);
-                f.CreateControl(); f.Gorunum.OnizlemeSec("liste:" + SahteTc(91), "yok");
+                f.CreateControl(); f.Gorunum.OnizlemeSec("liste:" + SahteTc(95), "yok");
                 return Pencere(f);
             }));
             l.Add(("49-raporlar-ogrenci-listesi-yapistir", () =>

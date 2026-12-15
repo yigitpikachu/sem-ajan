@@ -1218,10 +1218,13 @@ namespace Sem.Rapor
                         var a = Ag.Gonder(kaynak, anahtar, new Mesaj("RAPOR_TASI_AL") { ["yol"] = "ayar.json" }, 30000);
                         if (!a.Tamam) throw new Exception(a["aciklama"]);
                         var o = Json.Deserialize<RaporAyar>(Encoding.UTF8.GetString(a.Veri));
-                        Mesaj s = null;
-                        try { s = Ag.Gonder(kaynak, anahtar, new Mesaj("RAPOR_TASI_AL") { ["yol"] = "tg.session" }, 30000); } catch { }
+                        // Önce öbürü durur: Telegram bağlıyken oturum dosyası açık tutulur, okunamaz (1.9.15'te giriş bu yüzden gelmedi)
                         var b = Ag.Gonder(kaynak, anahtar, new Mesaj("RAPOR_BIRAK") { ["kenara"] = "1" }, 120000);
                         if (!b.Tamam) throw new Exception("Öbür bilgisayar durdurulamadı: " + b["aciklama"]);
+                        Mesaj s = null; string oturumHata = "";
+                        try { s = Ag.Gonder(kaynak, anahtar, new Mesaj("RAPOR_TASI_AL") { ["yol"] = "tg.session" }, 30000); if (!s.Tamam) oturumHata = s["aciklama"]; }
+                        catch (Exception e0) { oturumHata = Kisa(e0); }
+                        if (oturumHata != "" || string.IsNullOrEmpty(o.ApiHash)) Gunluk("Arşive dönüş: Telegram oturumu alınamadı: " + (oturumHata != "" ? oturumHata : "api_hash yok"));
                         lock (kilit)
                         {
                             if (s != null && s.Tamam && s.Veri != null && s.Veri.Length > 0 && !string.IsNullOrEmpty(o.ApiHash))
@@ -1802,7 +1805,12 @@ namespace Sem.Rapor
                 kopya.ApiHash = ApiHash(); kopya.ApiHashSifreli = ""; kopya.Sahiplik = ayar.Sahiplik + 1;
                 r.Veri = new UTF8Encoding(false).GetBytes(Json.Serialize(kopya));
             }
-            else r.Veri = File.ReadAllBytes(tam);
+            else
+            {
+                // Telegram bağlıyken oturum dosyası yazmaya açık durur: paylaşımlı okunur
+                using (var fs = new FileStream(tam, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var ms = new MemoryStream()) { fs.CopyTo(ms); r.Veri = ms.ToArray(); }
+            }
             return r;
         }
 
