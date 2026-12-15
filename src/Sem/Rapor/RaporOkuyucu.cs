@@ -206,6 +206,46 @@ namespace Sem.Rapor
                 if (adr.Length >= 8 && adr.Length <= 220 && (adr.Any(char.IsDigit) || adr.Length >= 20) && !kurum)
                     r.VeliAdres = adr.Any(char.IsLower) ? adr : Baslik(adr, belirsizI);
             }
+
+            // ---- RAM / ÇÖZGER formlarının kendi alanları (gerçek örneklerden): "Anne Adı ELİF", "Baba Adı HÜSEYİN", "Adresi …" (iki satır), "Telefon 5415092248"
+            if (r.Veli == "")
+            {
+                string Ilk(string etiket)
+                {
+                    var m = Regex.Match(b, "(?<![" + Harf + "])" + D(etiket) + @"\s*:?[ \t]*([" + Harf + @" ]{2,40})", Ro);
+                    if (!m.Success) return "";
+                    var kelimeler = m.Groups[1].Value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).TakeWhile(x => !Durak.Contains(Katla(x)) && !Kurum.Contains(Katla(x)) && Katla(x) != "DOGUM").Take(3).Select(x => x.Length >= 4 && x.Length % 2 == 0 && x.Substring(0, x.Length / 2) == x.Substring(x.Length / 2) ? x.Substring(0, x.Length / 2) : x).ToList(); // kalın yazı iki kez basılmış ("ELİFELİF")
+                    if (kelimeler.Count >= 2 && kelimeler.Count % 2 == 0 && kelimeler.Take(kelimeler.Count / 2).SequenceEqual(kelimeler.Skip(kelimeler.Count / 2))) kelimeler = kelimeler.Take(kelimeler.Count / 2).ToList();
+                    return kelimeler.Count == 0 || kelimeler.Any(x => x.Length < 2) ? "" : Baslik(string.Join(" ", kelimeler), belirsizI);
+                }
+                var anne = Ilk("ANNE ADI"); var baba = Ilk("BABA ADI");
+                r.Veli = string.Join(" · ", new[] { anne != "" ? anne + " (anne)" : "", baba != "" ? baba + " (baba)" : "" }.Where(x => x != ""));
+            }
+            if (r.Tur == "RAM")
+            {
+                if (r.VeliTel == "")
+                {
+                    var tm = Regex.Match(b, "(?<![" + Harf + @"])" + D("TELEFON") + @"\s*:?[ \t]*([^\n]{0,30})", Ro);
+                    var t = tm.Success ? TelDeseni.Match(tm.Groups[1].Value) : null;
+                    if (t != null && t.Success && t.Groups[1].Value[0] == '5')
+                    {
+                        string d = t.Groups[1].Value + t.Groups[2].Value + t.Groups[3].Value + t.Groups[4].Value;
+                        if (d.Distinct().Count() > 2) r.VeliTel = "0" + d.Substring(0, 3) + " " + d.Substring(3, 3) + " " + d.Substring(6, 2) + " " + d.Substring(8, 2);
+                    }
+                }
+                if (r.VeliAdres == "")
+                {
+                    var am2 = Regex.Match(b, "^[ \\t]*" + D("ADRESİ") + @"[ \t]+([^\n]+)\n([^\n]*)", Ro);
+                    if (am2.Success)
+                    {
+                        string Kes(string x) { var i = Regex.Match(x, @"\s+[İI]L\s*/\s*[İI]L[ÇC]E|\s+" + D("OKULU") + @"|\s+" + D("SINIFI")); return (i.Success ? x.Substring(0, i.Index) : x).Trim(); }
+                        var l2 = Kes(am2.Groups[2].Value);
+                        bool devam = l2 != "" && !Regex.IsMatch(l2, "^(" + D("OKULU") + "|" + D("TIBBİ") + "|" + D("SINIFI") + ")");
+                        var adr = Regex.Replace(Kes(orj.Substring(am2.Groups[1].Index, am2.Groups[1].Length)) + (devam ? " " + orj.Substring(am2.Groups[2].Index, l2.Length) : ""), @"\s+", " ").Trim();
+                        if (adr.Length >= 8 && adr.Length <= 220) r.VeliAdres = adr.Any(char.IsLower) ? adr : Baslik(adr, belirsizI);
+                    }
+                }
+            }
         }
 
         /// <summary>RAM alt türü: "DESTEK EĞİTİM" / "Destek  eğitim" → "Destek Eğitim" (karşılaştırma Katla ile yapılır).</summary>

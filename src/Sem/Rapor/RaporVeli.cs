@@ -22,6 +22,7 @@ namespace Sem.Rapor
         public Dictionary<string, VeliKaydi> Veliler = new Dictionary<string, VeliKaydi>();
         /// <summary>Veli bilgisi aranmış raporlar (bulunmasa da); aynı rapor yeniden okunmaz.</summary>
         public List<string> Taranan = new List<string>();
+        public int Surum;            // okuyucu sürümü: yükselince bütün raporlar yeniden okunur (elle yazılanlar korunur)
     }
 
     public static partial class RaporArsivi
@@ -39,6 +40,7 @@ namespace Sem.Rapor
                     veli = Oku<VeliDosyasi>(VeliDosya) ?? new VeliDosyasi();
                     if (veli.Veliler == null) veli.Veliler = new Dictionary<string, VeliKaydi>();
                     if (veli.Taranan == null) veli.Taranan = new List<string>();
+                    if (veli.Surum < 2) { veli.Taranan.Clear(); veli.Surum = 2; } // 1.9.19: ayrıştırıcı gerçek RAM / ÇÖZGER örnekleriyle düzeltildi
                     foreach (var v in veli.Veliler.Values) { v.Ad = v.Ad ?? ""; v.Tel = v.Tel ?? ""; v.Adres = v.Adres ?? ""; v.Tarih = v.Tarih ?? ""; v.Zaman = v.Zaman ?? ""; }
                 }
                 return veli;
