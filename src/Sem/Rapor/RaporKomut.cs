@@ -33,7 +33,7 @@ namespace Sem.Rapor
             if (m["pencere"] == "1" && kimden != "") { var mpc = (m["pc"] ?? "").Trim(); if (mpc != "") { pc = mpc; yonetici = false; } }
             // Yönetim paneli: kurulumda "Yönetici bilgisayarı" seçilen bilgisayar ya da arşivi kuran panel (PanelAd).
             // Arşiv kurulmamışken ilk kurulum komutunu gönderen panel olarak kaydedilir (yönetici işaretli bilgisayar yoksa).
-            bool kurulumKomutu = Array.IndexOf(new[] { "RAPOR_KISAYOL", "RAPOR_IZINLER", "RAPOR_GIRIS", "RAPOR_GRUPLAR", "RAPOR_GRUP", "RAPOR_YEDEK_VAR", "RAPOR_TASI_BASLA", "RAPOR_YEDEK" }, m.Komut) >= 0;
+            bool kurulumKomutu = Array.IndexOf(new[] { "RAPOR_KISAYOL", "RAPOR_IZINLER", "RAPOR_GIRIS", "RAPOR_GRUPLAR", "RAPOR_GRUP", "RAPOR_YEDEK_VAR", "RAPOR_TASI_BASLA", "RAPOR_YEDEK", "RAPOR_DEVAM" }, m.Komut) >= 0;
             bool panel = m["pencere"] != "1" && pc != "" && (yonetici || pc.Equals(ayar.PanelAd ?? "", StringComparison.OrdinalIgnoreCase)
                                                             || (string.IsNullOrEmpty(ayar.PanelAd) && !ayar.Acik && kurulumKomutu));
             if (panel && string.IsNullOrEmpty(ayar.PanelAd) && kurulumKomutu) { ayar.PanelAd = pc; AyarKaydet(); }
@@ -98,6 +98,7 @@ namespace Sem.Rapor
                     tasima = m["hedef"]; tasimaBitis = DateTime.Now.AddHours(1);
                     return Mesaj.Basari();
                 case "RAPOR_TASI_BASLA": return !panel ? Mesaj.Hata(PanelYok) : TasiBasla(m["kaynak"]);
+                case "RAPOR_DEVAM": return !panel ? Mesaj.Hata(PanelYok) : Kaydet(Devam(m["kaynak"]), kim, kullanici, "eski arşive geri döndü", m["kaynak"]);
                 case "RAPOR_LISTE": return Izinli(yetki, true) ?? Kaydet(ListeYukle(m.Veri != null && m.Veri.Length > 0 ? Encoding.UTF8.GetString(m.Veri) : m["metin"]), kim, kullanici, "öğrenci listesini güncelledi", "");
                 case "RAPOR_ERISIM": return !panel ? Mesaj.Hata(PanelYok) : ErisimListe();
                 case "RAPOR_DENETLE": if (!panel) return Mesaj.Hata(PanelYok); denetimIste = true; uyandir.Set(); return Mesaj.Basari();
@@ -105,7 +106,7 @@ namespace Sem.Rapor
                 // ---- Taşıma: yalnız panelin izin verdiği yeni bilgisayardan, taşıma sırasında
                 case "RAPOR_TASI_LISTE": return TasimaHedefi(pc) ? TasiListe() : Mesaj.Hata("Taşıma başlatılmadı (panelden başlatılmalı).");
                 case "RAPOR_TASI_AL": return TasimaHedefi(pc) ? TasiAl(m["yol"]) : Mesaj.Hata("Taşıma başlatılmadı (panelden başlatılmalı).");
-                case "RAPOR_BIRAK": return panel || TasimaHedefi(pc) ? Birak() : Mesaj.Hata(PanelYok);
+                case "RAPOR_BIRAK": return panel || TasimaHedefi(pc) ? Birak(m["kenara"] == "1") : Mesaj.Hata(PanelYok);
                 case "RAPOR_SAHIPLIK": { if (m["pencere"] == "1" || pc == "") return Mesaj.Hata("Yetki yok"); int s; int.TryParse(m["sahiplik"], out s); SahiplikGordu(s, pc); return Mesaj.Basari(); }
                 // ---- Yedek bilgisayarı: yalnız yedeğini tuttuğu rapor bilgisayarından
                 case "RAPOR_YEDEK_LISTE": return m["pencere"] == "1" ? Mesaj.Hata("Yetki yok") : YedekListe(pc, m["sahiplik"]);

@@ -119,6 +119,20 @@ namespace Sem.Yonetici
             return l.OrderBy(p => p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? 0 : 1).FirstOrDefault();
         }
 
+        /// <summary>Bilgisayarın diskindeki arşiv (DURUM "rapor_arsiv"): rapor sayısı, son eklenme, çalışıyor mu.</summary>
+        public static (int n, string son, bool calisiyor) ArsivBilgisi(Pc p)
+        {
+            if (p?.SonDurum == null || !p.SonDurum.Alan.ContainsKey("rapor_arsiv")) return (0, "", false);
+            var x = p.SonDurum["rapor_arsiv"].Split('|'); int n;
+            return x.Length >= 3 && int.TryParse(x[0], out n) ? (n, x[1], x[2] == "1") : (0, "", false);
+        }
+
+        /// <summary>Açık bilgisayarlarda duran, çalışmayan (durdurulmuş) arşivler; en çok raporu olan önce.</summary>
+        public static List<(Pc pc, int n, string son)> DurmusArsivler(IEnumerable<Pc> pcler, Pc haric) =>
+            pcler.Where(p => p.Acik && (haric == null || !string.Equals(p.Ad, haric.Ad, StringComparison.OrdinalIgnoreCase)))
+                 .Select(p => (p, b: ArsivBilgisi(p))).Where(x => x.b.n > 0 && !x.b.calisiyor)
+                 .OrderByDescending(x => x.b.n).Select(x => (x.p, x.b.n, x.b.son)).ToList();
+
         /// <summary>Açık ve Sem'i güncel yedek bilgisayarı (rapor bilgisayarı kapalıyken yedekten kurmak için).</summary>
         public static Pc YedekPc(IEnumerable<Pc> pcler, YonetimAyar a) =>
             a.RaporYedek == "" ? null : pcler.FirstOrDefault(p => string.Equals(p.Ad, a.RaporYedek, StringComparison.OrdinalIgnoreCase) && p.Acik && p.SonDurum != null && p.SonDurum.Alan.ContainsKey("rapor"));
@@ -2220,8 +2234,11 @@ namespace Sem.Yonetici
             ileri.Location = new Point(g - ileri.Width, Icerik.Height - ileri.Height); geri.Location = new Point(0, Icerik.Height - geri.Height);
             ileri.Click += (s, e) => ileriIs?.Invoke(); geri.Click += (s, e) => geriIs?.Invoke();
             Icerik.Controls.AddRange(new Control[] { adimYazi, govde, durum, ileri, geri });
+            // Arşiv kuruluyken rapor bilgisayarına o an ulaşılamaması kurulumu asla baştan başlatmaz (yeni boş arşiv açılmasın)
             if (host == null && ayarlar.RaporPc != "" && RaporIstemci.YedekPc(pcler, ayarlar) != null) YedektenKurAdimi();
-            else if (host != null && d != null && d.GirisVar && d.Acik) Yonet();
+            else if (host == null && ayarlar.RaporPc != "") UlasilamiyorAdimi();
+            else if (host != null && d == null) UlasilamiyorAdimi();
+            else if (host != null && d.GirisVar && d.Acik) Yonet();
             else if (host != null) AnahtarAdimi();
             else BilgisayarAdimi();
         }
@@ -2289,6 +2306,9 @@ namespace Sem.Yonetici
                 var s = new RaporSatiri(baslik, alt, "") { Ikon = ikon, Nokta = renk ?? Color.Empty, Width = kutu.Width - Tema.S(30), Location = new Point(0, y) };
                 s.Click += (o, e) => a(); kutu.Controls.Add(s); y += Tema.S(58);
             }
+            // Başka bilgisayarda durdurulmuş (daha önceki) arşiv varsa: ona geri dönülebilir (düzeltmeler orada)
+            foreach (var (ep, n, son) in RaporIstemci.DurmusArsivler(pcler, host))
+                Satir(ep.Baslik + " bilgisayarında eski arşiv var · " + n + " rapor", "Son eklenen " + RaporIstemci.KisaZaman(son) + " · bu arşive geri dön (düzeltmeler korunur)", Ik.Gecmis, () => GeriDonAdimi(ep), Renk.Turuncu);
             Satir("Telegram hesabı: " + (d.Hesap != "" ? d.Hesap : "giriş yapıldı"), "Yeniden giriş yapmak ya da başka hesaba geçmek için", Ik.Kisi, AnahtarAdimi);
             Satir("Grup: " + d.Grup, "Raporların alındığı Telegram grubunu değiştir", Ik.Kisiler, GrupAdimi);
             int yon = ayarlar.RaporErisim.Count(x => x.Value == "yonet"), gor = ayarlar.RaporErisim.Count(x => x.Value == "gor");
@@ -2490,6 +2510,13 @@ namespace Sem.Yonetici
             Adim("1 / 5 · Rapor bilgisayarı", "İleri", () =>
             {
                 if (secili == null) { Hata("Bir bilgisayar seçin."); return; }
+                // Seçilen bilgisayarda durmuş arşiv varsa: yeni kurulum değil, o arşive geri dönülür
+                var (n0, _, _) = RaporIstemci.ArsivBilgisi(secili);
+                if (n0 > 0) { GeriDonAdimi(secili); return; }
+                // Başka bilgisayarda arşiv varken boş arşiv açmak: açıkça sorulur
+                var baska = RaporIstemci.DurmusArsivler(pcler, null).FirstOrDefault();
+                if (baska.pc != null && MK.Sor(this, "Yeni, boş bir arşiv açılsın mı?", baska.pc.Baslik + " bilgisayarında " + baska.n + " raporluk arşiv (düzeltmeleriyle) duruyor. " + secili.Baslik +
+                        " seçilirse orada boş bir arşiv açılır ve raporlar Telegram'dan baştan alınır; düzeltmeler gelmez.\n\nEski arşivi kullanmak için listeden " + baska.pc.Baslik + " bilgisayarını seçin.", "Yine de boş arşiv aç", true) != true) return;
                 host = secili; ayarlar.RaporPc = secili.Ad; ayarlar.Yaz();
                 AnahtarAdimi();
             }, null);
@@ -2503,17 +2530,65 @@ namespace Sem.Yonetici
             foreach (var p in acik)
             {
                 bool uygun = p.SonDurum.Alan.ContainsKey("rapor");
+                var (an, ason, _) = RaporIstemci.ArsivBilgisi(p);
                 var s = new RaporSatiri(p.Baslik + (p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ? " (bu bilgisayar)" : ""),
-                    uygun ? p.Ip + " · Sem " + p.SonDurum["surum"] : "Sem " + p.SonDurum["surum"] + ": önce güncellenmeli", "") { Ikon = p.Ikon, Width = kutu.Width - Tema.S(30), Location = new Point(0, yy) };
+                    !uygun ? "Sem " + p.SonDurum["surum"] + ": önce güncellenmeli" : an > 0 ? "Arşiv var · " + an + " rapor · son eklenen " + RaporIstemci.KisaZaman(ason) : p.Ip + " · Sem " + p.SonDurum["surum"], "")
+                    { Ikon = p.Ikon, Nokta = an > 0 ? Renk.YesilKoyu : Color.Empty, Width = kutu.Width - Tema.S(30), Location = new Point(0, yy) };
                 s.Click += (o, e) =>
                 {
                     if (!uygun) { Hata(p.Baslik + " bilgisayarındaki Sem eski; önce Güncellemeler'den güncelleyin."); return; }
                     secili = p; foreach (var x in satirlar) { x.Secili = x == s; x.Invalidate(); }
                     durum.Text = "";
                 };
-                if (secili == null && uygun) { secili = p; s.Secili = true; }
+                // Arşivi olan bilgisayar önceden seçili gelir
+                if (uygun && (secili == null || (an > 0 && RaporIstemci.ArsivBilgisi(secili).n == 0))) { foreach (var x in satirlar) x.Secili = false; secili = p; s.Secili = true; }
                 satirlar.Add(s); kutu.Controls.Add(s); yy += Tema.S(56);
             }
+        }
+
+        // ------------------------------------------------------------------ Rapor bilgisayarına ulaşılamıyor
+        /// <summary>Arşiv kuruluyken rapor bilgisayarı kapalı / cevap vermiyor: beklenir; baştan kurulum yalnız açık bir uyarıyla.</summary>
+        void UlasilamiyorAdimi()
+        {
+            var ad = host?.Baslik ?? pcler.FirstOrDefault(p => string.Equals(p.Ad, ayarlar.RaporPc, StringComparison.OrdinalIgnoreCase))?.Baslik ?? ayarlar.RaporPc;
+            Adim("Rapor bilgisayarı", "Tamam", () => { DialogResult = DialogResult.Cancel; Close(); }, null);
+            int y = 0;
+            Metin(ad + " bilgisayarına şu an ulaşılamıyor (kapalı ya da açılıyor).", ref y, 10f, Renk.Yazi);
+            Metin("Arşiv orada duruyor; açılınca kaldığı yerden devam eder. Bu arada gruba atılan raporlar kaybolmaz, açılınca alınır. Birkaç dakika sonra ayarları yeniden açın.", ref y);
+            var bastan = new Buton("Başka bilgisayarda yeniden kur…", Ik.Uyari, ButonTuru.Sade) { Location = new Point(0, y + Tema.S(8)) };
+            bastan.Click += (o, e) =>
+            {
+                if (MK.Sor(this, "Arşiv baştan kurulsun mu?", ad + " bilgisayarındaki arşiv ve düzeltmeler yeni bilgisayara gelmez; raporlar Telegram'dan baştan alınır. Yalnız " + ad + " bozulduysa ve yedek yoksa kullanın.", "Baştan kur", true) != true) return;
+                host = null; BilgisayarAdimi();
+            };
+            govde.Controls.Add(bastan);
+        }
+
+        // ------------------------------------------------------------------ Eski arşive geri dön
+        /// <summary>Durdurulmuş arşive geri döner (yanlışlıkla başka bilgisayarda yeni arşiv açıldıysa). Telegram oturumu çalışan bilgisayardan alınır.</summary>
+        void GeriDonAdimi(Pc eski)
+        {
+            var (n, son, _) = RaporIstemci.ArsivBilgisi(eski);
+            var simdiki = host != null && !string.Equals(host.Ad, eski.Ad, StringComparison.OrdinalIgnoreCase) && d != null && d.Acik ? host : null;
+            Adim("Eski arşive geri dön", "Geri dön", () =>
+            {
+                if (MK.Sor(this, eski.Baslik + " arşivine dönülsün mü?", eski.Baslik + " yeniden rapor bilgisayarı olur; " + n + " rapor düzeltmeleriyle olduğu gibi gelir." +
+                        (simdiki != null ? " " + simdiki.Baslik + " bilgisayarındaki arşiv durdurulur (silinmez); Telegram girişi oradan alınır, yeniden giriş gerekmez." : " Ardından Telegram'a giriş yapılır."), "Geri dön") != true) return;
+                Bekle("Başlatılıyor…");
+                Action devam = () => Gonder(eski, new Mesaj("RAPOR_DEVAM") { ["kaynak"] = simdiki?.Ip ?? "" }, 30000, c =>
+                {
+                    ayarlar.RaporPc = eski.Ad; ayarlar.Yaz();
+                    kaydet?.Invoke("Raporlar: " + eski.Baslik + " bilgisayarındaki arşive geri dönüldü (" + n + " rapor, düzeltmeler korundu)" + (simdiki != null ? "; " + simdiki.Baslik + " durduruldu" : ""), 1);
+                    if (simdiki == null) { host = eski; durum.ForeColor = Renk.YesilKoyu; AnahtarAdimi(); return; }
+                    DialogResult = DialogResult.OK; Close();
+                });
+                // Çalışan rapor bilgisayarı Telegram girişini yalnız panelin izin verdiği bilgisayara verir
+                if (simdiki != null) Gonder(simdiki, new Mesaj("RAPOR_TASI_IZIN") { ["hedef"] = eski.Ad }, 15000, c0 => devam());
+                else devam();
+            }, simdiki != null ? (Action)Yonet : null);
+            int y = 0;
+            Metin(eski.Baslik + " bilgisayarında durdurulmuş bir arşiv var: " + n + " rapor, son eklenen " + RaporIstemci.KisaZaman(son) + ".", ref y, 10f, Renk.Yazi);
+            Metin("Bu arşive dönülünce onaylar, düzeltmeler, kaldırılanlar ve klasörden aktarılanlar olduğu gibi gelir. Arada gruba atılan raporlar Telegram'dan alınır; onlara gruba yeniden yanıt yazılmaz.", ref y);
         }
 
         // ------------------------------------------------------------------ 2. Telegram anahtarı
@@ -2740,6 +2815,12 @@ namespace Sem.Yonetici
             Adim("Rapor bilgisayarını değiştir", "Taşı", () =>
             {
                 if (secili == null) { Hata("Yeni bilgisayarı seçin."); return; }
+                var (hn, _, _) = RaporIstemci.ArsivBilgisi(secili);
+                if (hn > 0)
+                {
+                    // Hedefte durmuş bir arşiv var: taşıma onun yerine geçer (önceki hâli hedefte ayrı klasörde saklanır)
+                    if (MK.Sor(this, secili.Baslik + " bilgisayarında arşiv var", secili.Baslik + " bilgisayarında " + hn + " raporluk eski bir arşiv duruyor. Taşınırsa " + host.Baslik + " bilgisayarındaki arşiv onun yerine geçer (eskisi ayrı bir klasörde saklanır).\n\nO eski arşivi kullanmak istiyorsanız \"Eski arşive geri dön\"ü seçin.", "Eski arşive geri dön") == true) { GeriDonAdimi(secili); return; }
+                }
                 if (MK.Sor(this, "Arşiv taşınsın mı?", "Raporlar, yedekler ve Telegram oturumu " + host.Baslik + " bilgisayarından " + secili.Baslik + " bilgisayarına taşınır. İlerleme Raporlar sayfasında görünür. Tekrar giriş yapmanız gerekmez.", "Taşı") != true) return;
                 Bekle("Taşıma başlatılıyor…");
                 var eski = host; var yeni = secili;
