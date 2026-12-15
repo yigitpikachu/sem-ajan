@@ -121,6 +121,22 @@ namespace Sem.Arayuz
                 f.CreateControl(); f.Gorunum.OnizlemeSec("r2");
                 return Pencere(f);
             }));
+            l.Add(("31b-raporlar-siralama-veli", () =>
+            {
+                RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
+                var f = new RaporPenceresi(null);
+                f.CreateControl(); f.Gorunum.OnizlemeSira(2, false); f.Gorunum.OnizlemeSec("r4");
+                f.Gorunum.OnizlemeVeli("Ayşe Kılıç", "0532 000 00 00", "Örnek Mah. Deneme Sok. No:5 D:3 Kadıköy / İstanbul");
+                return Pencere(f);
+            }));
+            l.Add(("31c-raporlar-siralama-ters-veli-bos", () =>
+            {
+                RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
+                var f = new RaporPenceresi(null);
+                f.CreateControl(); f.Gorunum.OnizlemeSira(0, true); f.Gorunum.OnizlemeSec("r6");
+                f.Gorunum.OnizlemeVeli("", "", "");
+                return Pencere(f);
+            }));
             l.Add(("32-raporlar-kontrol-bekleyen", () =>
             {
                 RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();

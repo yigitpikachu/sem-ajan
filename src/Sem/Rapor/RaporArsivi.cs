@@ -265,6 +265,7 @@ namespace Sem.Rapor
                     try { HaftalikDenetim(); } catch (Exception e) { Gunluk("Bütünlük denetimi: " + e.Message); }
                     try { SahiplikBildir(); } catch (Exception e) { Gunluk("Sahiplik: " + e.Message); }
                     try { SureleriYenidenOku(); } catch (Exception e) { Gunluk("Süre yeniden okuma: " + e.Message); }
+                    try { VelileriOku(); } catch (Exception e) { Gunluk("Veli okuma: " + e.Message); }
                     try { SuresiDolanlariEskiyeAl(); } catch (Exception e) { Gunluk("Süresi dolan: " + e.Message); }
                     try { KisayollariDagit(); } catch (Exception e) { Gunluk("Kısayol dağıtımı: " + e.Message); }
                 }
@@ -670,6 +671,7 @@ namespace Sem.Rapor
                 if (onceki != null) FotoyuKaldir(onceki, k);
                 foreach (var x in kontroller) FotoyuKaldir(x, k);
                 Arsivle(k, pdf);
+                try { VeliIsle(k, b); VeliKaydet(); } catch (Exception e) { Gunluk("Veli kaydı: " + e.Message); }
                 bool degisti = onceki != null || kontroller.Count > 0;
                 Olay((degisti ? "Fotoğrafın yerine PDF'i konuldu: " : "Arşivlendi: ") + Etiket(k) + (k.Isaret != "" ? " (incelenecek: " + k.Isaret + ")" : ""), k.Isaret != "" ? 2 : 1);
                 if (k.Tc != "" && OgrenciListesi().Count > 0 && OgrenciBul(k.Tc) == null) Olay("Yeni öğrenci (listede yok): " + k.Ad + " · " + k.Tur, 1);

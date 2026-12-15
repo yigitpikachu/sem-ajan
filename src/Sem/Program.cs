@@ -32,7 +32,7 @@ namespace Sem
                         : Rapor.RaporMetin.PdfOku(System.IO.File.ReadAllBytes(args[1])).GetAwaiter().GetResult();
                 if (args.Length > 2) Console.WriteLine(s.Metin);
                 var b = Rapor.RaporOkuyucu.Coz(s.Metin, s.Ocr);
-                Console.WriteLine("tur=" + b.Tur + " ad=" + b.Ad + " tc=" + b.Tc + " no=" + b.RaporNo + " tarih=" + b.RaporTarihi + " bitis=" + b.Bitis + " surekli=" + b.Surekli + " sure=" + b.SureMetni);
+                Console.WriteLine("tur=" + b.Tur + " ad=" + b.Ad + " tc=" + b.Tc + " no=" + b.RaporNo + " tarih=" + b.RaporTarihi + " bitis=" + b.Bitis + " surekli=" + b.Surekli + " sure=" + b.SureMetni + " veli=" + b.Veli + " tel=" + b.VeliTel + " adres=" + b.VeliAdres);
                 return 0;
             }
             if (mod == "/onizleme" && Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1") return Arayuz.Onizleme.Calistir(args.Skip(1).ToArray());

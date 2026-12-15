@@ -23,6 +23,7 @@ namespace Sem.Rapor
         public bool RaporaBenziyor;     // tür çıkmasa da "rapor + T.C. kimlik" gibi izler var
         public bool Ocr;                // metin OCR'dan geldi (ad yazımı PDF metnindekinden zayıf sayılır)
         public string RedNedeni = "";   // rapor değilse neden ("RAM formu (rapor değil)")
+        public string Veli = "", VeliTel = "", VeliAdres = ""; // raporda açıkça yazıyorsa; bulunamazsa boş (uydurulmaz)
 
         /// <summary>Kendiliğinden arşive konabilir mi: tür, isim ve geçerli TC bulundu.</summary>
         public bool Emin => Tur != "" && Ad != "" && TcGecerli;
@@ -117,6 +118,9 @@ namespace Sem.Rapor
             // ------------------------------------------------ Rapor numarası
             r.RaporNo = NoBul(b, r.Tur);
 
+            // ------------------------------------------------ Veli (yalnız açık etiketli alanlar)
+            if (r.Tur != "") try { VeliBul(b, orj, belirsizI, r); } catch { }
+
             // ------------------------------------------------ Tarihler
             if (r.Tur == "RAM")
             {
@@ -154,6 +158,54 @@ namespace Sem.Rapor
             // bitiş rapor tarihinden önce ya da 15 yıldan sonra olamaz
             if (r.Bitis != null && r.RaporTarihi != null && (r.Bitis < r.RaporTarihi || r.Bitis > r.RaporTarihi.Value.AddYears(15))) r.Bitis = null;
             return r;
+        }
+
+        // ------------------------------------------------------------------ Veli adı, telefon, adres
+        // Yalnız etiketi açık olan alanlar okunur ("Veli Adı Soyadı", "Veli Telefonu", "İkamet Adresi"). Hastane / RAM kurumunun telefon ve
+        // adresi karışmasın diye düz "Telefon" / "Adres" etiketi kullanılmaz; emin olunamayan alan boş kalır.
+        static readonly Regex TelDeseni = new Regex(@"(?<!\d)(?:\+?90[\s.\-]*)?\(?0?\s*([2-5]\d{2})\)?[\s.\-]*(\d{3})[\s.\-]*(\d{2})[\s.\-]*(\d{2})(?!\d)", Ro);
+
+        static void VeliBul(string b, string orj, bool belirsizI, RaporBilgi r)
+        {
+            // Ad: "VELİ ADI SOYADI: ..." / "VELİ AD-SOYAD" / "VELİSİNİN ADI SOYADI" / "VASİ ..."
+            foreach (Match m in Regex.Matches(b, "(?<![" + Harf + "])(?:" + D("VELİ") + "(?:" + D("Sİ") + "|" + D("SİNİN") + "|" + D("NİN") + ")?|" + D("VASİ") + "(?:" + D("Sİ") + ")?)\\s*(?:" + D("ADI VE SOYADI") + "|" + D("ADI SOYADI") + "|" + D("AD SOYAD") + "|" + D("AD-SOYAD") + "|" + D("ADI") + @")\s*:\s*([^\n:]+)", Ro))
+            {
+                var g = m.Groups[1];
+                var ad = AdTemizle(g.Value, orj.Substring(g.Index, g.Length), belirsizI);
+                if (ad != "") { r.Veli = ad; break; }
+            }
+            // Telefon: etiket "VELİ/ANNE/BABA/CEP/İLETİŞİM ... TELEFON/TEL/GSM" ve ardından numara (aynı satırda)
+            foreach (Match m in Regex.Matches(b, "(?<![" + Harf + "])(?:" + D("VELİ") + "|" + D("ANNE") + "|" + D("BABA") + "|" + D("VASİ") + "|" + D("CEP") + "|" + D("İLETİŞİM") + ")[" + Harf + @" ]{0,14}?(?:" + D("TELEFON") + "|" + D("TEL") + "|" + D("GSM") + "|" + D("CEP") + @")[" + Harf + @" .]{0,16}[:\-]?[ \t]*([^\n]{0,40})", Ro))
+            {
+                var t = TelDeseni.Match(m.Groups[1].Value);
+                if (!t.Success) continue;
+                string d = t.Groups[1].Value + t.Groups[2].Value + t.Groups[3].Value + t.Groups[4].Value;
+                if (d.Distinct().Count() <= 2) continue; // 5555555555 gibi sahte
+                r.VeliTel = "0" + d.Substring(0, 3) + " " + d.Substring(3, 3) + " " + d.Substring(6, 2) + " " + d.Substring(8, 2);
+                break;
+            }
+            // Adres: "İKAMET ADRESİ", "EV ADRESİ", "VELİ ADRESİ", "OTURDUĞU ADRES", "YAZIŞMA ADRESİ" etiketinden sonraki 1-3 satır
+            var am = Regex.Match(b, "(?<![" + Harf + "])(?:" + D("İKAMETGAH") + "|" + D("İKAMET") + "|" + D("EV") + "|" + D("VELİ") + "|" + D("YAZIŞMA") + "|" + D("OTURDUĞU") + "|" + D("YAŞADIĞI") + "|" + D("İLETİŞİM") + @")\s*" + D("ADRESİ") + "?" + @"\s*:\s*", Ro);
+            if (!am.Success) am = Regex.Match(b, "(?<![" + Harf + "])(?:" + D("İKAMETGAH") + "|" + D("İKAMET") + "|" + D("EV") + "|" + D("VELİ") + "|" + D("YAZIŞMA") + "|" + D("OTURDUĞU") + "|" + D("YAŞADIĞI") + "|" + D("İLETİŞİM") + @")\s*" + D("ADRES") + @"\s*[:\-]?\s*", Ro);
+            if (am.Success)
+            {
+                int bas = am.Index + am.Length;
+                // Sonraki etiketli satıra ("DOĞUM TARİHİ: ...") ya da boş satıra kadar, en çok 3 satır
+                var satirlar = new List<string>(); int pos = bas;
+                for (int i = 0; i < 3 && pos < b.Length; i++)
+                {
+                    int son = b.IndexOf('\n', pos); if (son < 0) son = b.Length;
+                    var sat = b.Substring(pos, son - pos).Trim();
+                    if (i > 0 && (sat == "" || Regex.IsMatch(sat, "^[" + Harf + @" ]{2,30}\s*:"))) break;
+                    if (sat != "") satirlar.Add(orj.Substring(pos, son - pos).Trim());
+                    pos = son + 1;
+                }
+                var adr = Regex.Replace(string.Join(" ", satirlar), @"\s+", " ").Trim(' ', ',', '-');
+                var ust = adr.ToUpper(Tr);
+                bool kurum = Regex.IsMatch(Katla(ust), "HASTANE|MUDURLUGU|BAKANLIGI|REHBERLIK|ARASTIRMA|UNIVERSITE|KURUMU");
+                if (adr.Length >= 8 && adr.Length <= 220 && (adr.Any(char.IsDigit) || adr.Length >= 20) && !kurum)
+                    r.VeliAdres = adr.Any(char.IsLower) ? adr : Baslik(adr, belirsizI);
+            }
         }
 
         /// <summary>RAM alt türü: "DESTEK EĞİTİM" / "Destek  eğitim" → "Destek Eğitim" (karşılaştırma Katla ile yapılır).</summary>

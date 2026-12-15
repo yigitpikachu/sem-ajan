@@ -434,17 +434,54 @@ namespace Sem.Yonetici
 
     class TabloBaslik : Control
     {
+        /// <summary>Sıralanan sütun (-1: varsayılan, en yeni gelen üstte) ve yön.</summary>
+        public int SiraSutun = -1; public bool SiraTers;
+        /// <summary>Başlığa tıklanınca sütun numarası.</summary>
+        public event Action<int> Tikla;
+        int uzerinde = -1;
         public TabloBaslik()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             BackColor = Renk.Zemin; Height = Tema.S(30);
         }
+        int SutunBul(Point p)
+        {
+            var s = RaporSutun.Bul(Width);
+            for (int i = 0; i < s.Length; i++) if (p.X >= s[i].X - Tema.S(6) && p.X < s[i].Right + Tema.S(4)) return i;
+            return -1;
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int i = SutunBul(e.Location);
+            if (i != uzerinde) { uzerinde = i; Cursor = i >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) { uzerinde = -1; Cursor = Cursors.Default; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            int i = SutunBul(e.Location);
+            if (e.Button == MouseButtons.Left && i >= 0) Tikla?.Invoke(i);
+            base.OnMouseUp(e);
+        }
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
             var s = RaporSutun.Bul(Width);
+            var f = Tema.Yazi(Tema.Pt.Ikincil);
             for (int i = 0; i < s.Length; i++)
-                Tema.YaziCiz(g, RaporSutun.Ad[i], Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi3, new RectangleF(s[i].X, 0, s[i].Width, Height));
+            {
+                bool aktif = i == SiraSutun;
+                var renk = aktif ? Renk.Yazi : i == uzerinde ? Renk.Yazi2 : Renk.Yazi3;
+                Tema.YaziCiz(g, RaporSutun.Ad[i], f, renk, new RectangleF(s[i].X, 0, s[i].Width, Height));
+                if (!aktif) continue;
+                // Küçük ok (vektör): yukarı = artan, aşağı = azalan
+                float ax = s[i].X + Math.Min(s[i].Width - Tema.S(12), Tema.Olc(g, RaporSutun.Ad[i], f) + Tema.S(6)), ay = Height / 2f - Tema.S(1), d = Tema.S(3);
+                using (var p = new Pen(renk, Math.Max(1.5f, Tema.S(1.5f))) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round })
+                {
+                    if (SiraTers) g.DrawLines(p, new[] { new PointF(ax, ay - d / 2), new PointF(ax + d, ay + d / 2), new PointF(ax + d * 2, ay - d / 2) });
+                    else g.DrawLines(p, new[] { new PointF(ax, ay + d / 2), new PointF(ax + d, ay - d / 2), new PointF(ax + d * 2, ay + d / 2) });
+                }
+            }
             Tema.Ayrac(g, 0, Width, Height - 1);
         }
     }
@@ -707,6 +744,18 @@ namespace Sem.Yonetici
         public readonly Buton AcBtn, YazdirBtn;
         public event Action<RKayit, string> Kopya;     // (kayıt, "tc" / "no")
         public event Action<RKayit> Sec, Ac, Yazdir, Kontrol, Eslestir;
+        // Veli bilgisi (ikincil, kapalı gelir; yalnız "Yönet" izniyle): açılınca form arşiv bilgisayarından ister
+        public event Action<RKayit> VeliIste, VeliDuzenle;
+        public event Action<string, string> VeliKopya;   // (alan adı, değer)
+        bool veliAcik, veliVar, veliElle; string veliAnahtar = "", veliAd = "", veliTel = "", veliAdres = "", veliHata = "";
+        bool VeliGorunur => yonetir && k != null && !k.ListeSatiri && k.Durum != "kontrol" && k.Ad != "";
+        static string VeliAnahtari(RKayit k) => k == null ? "" : k.Tc != "" ? k.Tc : "AD:" + k.Ad;
+        /// <summary>Formun getirdiği veli bilgisi (anahtar o an seçili öğrenciye ait değilse yok sayılır).</summary>
+        public void VeliAyarla(string anahtar, string ad, string tel, string adres, bool elle, string hata)
+        {
+            if (anahtar != veliAnahtar) return;
+            veliVar = hata == ""; veliAd = ad; veliTel = tel; veliAdres = adres; veliElle = elle; veliHata = hata; Invalidate();
+        }
         readonly List<(RectangleF alan, Action tik)> tiklar = new List<(RectangleF, Action)>();
         int uzerinde = -1, dugmeH; string kopyalandi = "";
         readonly Timer kopyaZaman = new Timer { Interval = 1400 };
@@ -755,6 +804,8 @@ namespace Sem.Yonetici
         protected override void Dispose(bool d) { if (d) kopyaZaman.Dispose(); base.Dispose(d); }
 
         public RKayit Kayit => k;
+        /// <summary>Veli bilgisi bölümünü açar (yoksa arşiv bilgisayarından ister).</summary>
+        public void VeliAc() { veliAcik = true; if (VeliGorunur && !veliVar) VeliIste?.Invoke(k); Invalidate(); }
 
         public void Goster(RKayit kayit, IEnumerable<RKayit> ogrenciRaporlari, bool yonetir)
         {
@@ -762,6 +813,8 @@ namespace Sem.Yonetici
             gecmis = ogrenciRaporlari?.ToList() ?? new List<RKayit>();
             var fa = string.Join(",", gecmis.Where(x => x.Durum == "guncel" || x.Durum == "eski").Select(x => x.Id).Take(8));
             if (fa != fotoAnahtar) { fotoAnahtar = fa; foto = null; fotoZemin?.Dispose(); fotoZemin = null; }
+            var va = VeliAnahtari(k);
+            if (va != veliAnahtar) { veliAnahtar = va; veliVar = false; veliHata = ""; veliAd = veliTel = veliAdres = ""; if (VeliGorunur && veliAcik) VeliIste?.Invoke(k); }
             bool kontrol = k?.Durum == "kontrol";
             bool liste = k != null && k.ListeSatiri;
             AcBtn.Text = liste ? (yonetir ? "Eşleştir" : "Raporu aç") : kontrol && yonetir ? "Kontrol et" : "Aç";
@@ -954,6 +1007,69 @@ namespace Sem.Yonetici
                 // Düğmeler çizim sırasında yerleştirilmez (taşımak yeniden çizim tetikleyip takılmaya yol açıyordu)
                 if (!ciz) { AcBtn.Visible = YazdirBtn.Visible = dugme; if (dugme) dugmeH = SaglikDenetci.IkiDugme(AcBtn, YazdirBtn, x, y, w); }
                 if (dugme) y += dugmeH + Tema.S(22);
+
+                // Veli bilgisi: ikincil, küçük; kapalı gelir. Satıra tıklayınca kopyalanır, kalem elle düzeltir.
+                if (VeliGorunur)
+                {
+                    float hh = Tema.S(26);
+                    if (ciz)
+                    {
+                        int hi = tiklar.Count; var kk = k;
+                        tiklar.Add((new RectangleF(x, y, w - (veliAcik && veliVar ? Tema.S(28) : 0), hh), () =>
+                        {
+                            veliAcik = !veliAcik; Invalidate();
+                            if (veliAcik && !veliVar) VeliIste?.Invoke(kk);
+                        }));
+                        var hr = hi == uzerinde ? Renk.Yazi2 : Renk.Yazi3;
+                        Tema.Ikon(g, veliAcik ? Ik.AsagiOk : Ik.Sag, new RectangleF(x - Tema.S(2), y + (hh - Tema.S(16)) / 2f, Tema.S(16), Tema.S(16)), 12, hr);
+                        Tema.YaziCiz(g, "Veli bilgisi", Tema.YaziKalin(Tema.Pt.Etiket), hr, new RectangleF(x + Tema.S(16), y, w - Tema.S(48), hh));
+                        if (veliAcik && veliVar)
+                        {
+                            var pa = new RectangleF(x + w - Tema.S(22), y + (hh - Tema.S(22)) / 2f, Tema.S(22), Tema.S(22));
+                            int pi = tiklar.Count; tiklar.Add((pa, () => VeliDuzenle?.Invoke(kk)));
+                            if (pi == uzerinde) Tema.Doldur(g, pa, Tema.S(5), Renk.Hover);
+                            Tema.Ikon(g, Ik.Duzenle, pa, 13, pi == uzerinde ? Renk.Yazi : Renk.Yazi3);
+                        }
+                    }
+                    y += hh;
+                    if (veliAcik)
+                    {
+                        var fv = Tema.Yazi(Tema.Pt.Ikincil);
+                        float lw2 = Tema.S(60);
+                        if (!veliVar)
+                        {
+                            if (ciz) Tema.YaziCiz(g, veliHata != "" ? "Alınamadı: " + veliHata : "Okunuyor…", fv, veliHata != "" ? Renk.HataKoyu : Renk.Yazi3, new RectangleF(x + Tema.S(16), y, w - Tema.S(16), Tema.S(22)));
+                            y += Tema.S(24);
+                        }
+                        else
+                        {
+                            foreach (var (etiket, alan, deger) in new[] { ("Veli", "ad", veliAd), ("Telefon", "tel", veliTel), ("Adres", "adres", veliAdres) })
+                            {
+                                float vw = w - Tema.S(16) - lw2 - Tema.S(22);
+                                float th = deger == "" ? Tema.S(18) : Math.Min((float)Math.Ceiling(olc.MeasureString(deger, fv, (int)vw).Height), Tema.S(54));
+                                float rh2 = Math.Max(Tema.S(22), th + Tema.S(6));
+                                if (ciz)
+                                {
+                                    Tema.YaziCiz(g, etiket, fv, Renk.Yazi3, new RectangleF(x + Tema.S(16), y, lw2, Tema.S(22)));
+                                    if (deger == "") Tema.YaziCiz(g, "—", fv, Renk.Yazi3, new RectangleF(x + Tema.S(16) + lw2, y, vw, Tema.S(22)));
+                                    else
+                                    {
+                                        var ra = new RectangleF(x + Tema.S(16) + lw2 - Tema.S(4), y, vw + Tema.S(4), rh2);
+                                        int ri = tiklar.Count; var d2 = deger; var e2 = etiket; var a2 = alan; var kk = k;
+                                        tiklar.Add((ra, () => { kopyalandi = kk.Id + "|v:" + a2; kopyaZaman.Stop(); kopyaZaman.Start(); Invalidate(); VeliKopya?.Invoke(e2, d2); }));
+                                        if (ri == uzerinde) Tema.Doldur(g, ra, Tema.S(5), Renk.Hover);
+                                        Tema.YaziCiz(g, deger, fv, Renk.Yazi2, new RectangleF(x + Tema.S(16) + lw2, y + Tema.S(2), vw, th + Tema.S(2)), StringAlignment.Near, StringAlignment.Near, false);
+                                        if (kopyalandi == k.Id + "|v:" + alan) Tema.Ikon(g, Ik.Tik, new RectangleF(x + w - Tema.S(20), y + Tema.S(2), Tema.S(18), Tema.S(18)), 13, Renk.YesilKoyu);
+                                    }
+                                }
+                                y += rh2;
+                            }
+                            if (ciz && veliElle) Tema.YaziCiz(g, "Elle düzeltildi", Tema.Yazi(Tema.Pt.Etiket), Renk.Yazi3, new RectangleF(x + Tema.S(16), y, w - Tema.S(16), Tema.S(18)));
+                            y += veliElle ? Tema.S(20) : Tema.S(4);
+                        }
+                    }
+                    y += Tema.S(10);
+                }
 
                 // Öğrencinin raporları
                 if (gecmis.Count > 0 && !kontrol)
@@ -1150,6 +1266,7 @@ namespace Sem.Yonetici
             };
             ozet = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi3, false); ozet.TextAlign = ContentAlignment.MiddleRight; ozet.AutoEllipsis = true;
             tbas = new TabloBaslik();
+            tbas.Tikla += BaslikTikla;
             tablo = new RaporTablosu();
             tablo.DoubleClick += (s, e) => { var k = tablo.Secili; if (k != null && !tablo.SonTikKopya) Ac(k); };
             tablo.Ogrenci += k => OgrenciAc(k);
@@ -1158,6 +1275,8 @@ namespace Sem.Yonetici
             tablo.SelectedIndexChanged += (s, e) => DenetciGoster();
             denetci = new RaporDenetci();
             denetci.Kopya += kopya;
+            denetci.VeliIste += VeliAl; denetci.VeliDuzenle += VeliDuzenle;
+            denetci.VeliKopya += (alan, deger) => Kopyala(deger, alan + " kopyalandı");
             denetci.Ac += k => Ac(k); denetci.Yazdir += k => Yazdir(k); denetci.Kontrol += k => KontrolEt(k); denetci.Eslestir += k => Eslestir(k);
             denetci.Sec += k =>
             {
@@ -1440,7 +1559,8 @@ namespace Sem.Yonetici
                 case "kontrol": l = l.Where(Kontrolde); break;
                 default: l = l.Where(k => q != "" || k.Durum != "eski"); break;
             }
-            if (filtre != "sure" && filtre != "yok") l = l.OrderBy(k => k.Durum == "kontrol" && d.Yonetir ? 0 : 1).ThenByDescending(k => k.Eklendi);
+            if (tbas.SiraSutun >= 0) l = Sirala(l, tbas.SiraSutun, tbas.SiraTers);
+            else if (filtre != "sure" && filtre != "yok") l = l.OrderBy(k => k.Durum == "kontrol" && d.Yonetir ? 0 : 1).ThenByDescending(k => k.Eklendi);
             var liste = l.ToList();
             foreach (var k in liste) tablo.Items.Add(k);
             tablo.BosBaslik = q != "" ? "Bulunamadı" : filtre == "sure" ? "Yenilenecek rapor yok" : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "Öğrenci listesi yok" : "Eksik rapor yok") : d.GecmisBitti ? "Henüz rapor yok" : "Eski raporlar hazırlanıyor";
@@ -1456,6 +1576,29 @@ namespace Sem.Yonetici
                 : ogrenci + " öğrenci · " + guncel.Count(k => k.Tur == "ÇÖZGER") + " ÇÖZGER · " + guncel.Count(k => k.Tur == "RAM") + " RAM";
             if (!bilgiZaman.Enabled) bilgi.Text = filtre == "yok" ? liste.Count + " öğrenci · Sağ tık: TC / rapor no kopyala" : AltBilgi(liste.Count);
             Diz(); DenetciGoster();
+        }
+
+        /// <summary>Başlığa tıklanınca: yeni sütun artan, aynı sütun azalan, üçüncü tık varsayılan sıraya (en yeni gelen üstte) döner.</summary>
+        void BaslikTikla(int c)
+        {
+            if (tbas.SiraSutun != c) { tbas.SiraSutun = c; tbas.SiraTers = false; }
+            else if (!tbas.SiraTers) tbas.SiraTers = true;
+            else { tbas.SiraSutun = -1; tbas.SiraTers = false; }
+            tbas.Invalidate(); Listele();
+        }
+
+        /// <summary>Sütuna göre sıralar (Türkçe harf sırası); boş değerler yön ne olursa olsun sonda, eşitlikte en yeni gelen önce.</summary>
+        static IEnumerable<RKayit> Sirala(IEnumerable<RKayit> l, int sutun, bool ters)
+        {
+            var cmp = StringComparer.Create(Tr, true);
+            string Metin(RKayit k) => sutun == 0 ? k.Ad : sutun == 1 ? (k.ListeSatiri ? RaporGorunumu.EksikHap(k) : k.TurTam) : sutun == 3 ? (k.Tur == "RAM" || k.ListeSatiri ? k.No : "") : "";
+            long Gun(RKayit k) => k.Surekli ? long.MaxValue - 1 : k.SonGun is DateTime b ? b.Ticks : long.MaxValue;
+            bool Bos(RKayit k) => sutun == 2 ? Gun(k) == long.MaxValue : Metin(k) == "";
+            var dolu = l.Where(k => !Bos(k)); var bos = l.Where(Bos);
+            IOrderedEnumerable<RKayit> o;
+            if (sutun == 2) o = ters ? dolu.OrderByDescending(Gun) : dolu.OrderBy(Gun);
+            else o = ters ? dolu.OrderByDescending(Metin, cmp) : dolu.OrderBy(Metin, cmp);
+            return o.ThenByDescending(k => k.Eklendi).Concat(bos.OrderByDescending(k => k.Eklendi));
         }
 
         /// <summary>Kontrol bekleyen ya da arşivlenmiş ama incelenmesi gereken (süre bilinmiyor, listede yok…) rapor.</summary>
@@ -1827,6 +1970,59 @@ namespace Sem.Yonetici
             });
         }
 
+        // ------------------------------------------------------------------ Veli bilgisi (yalnız arşiv bilgisayarında durur; burada yalnız gösterilir)
+        readonly Dictionary<string, (string ad, string tel, string adres, bool elle)> veliOnbellek = new Dictionary<string, (string, string, string, bool)>();
+        readonly HashSet<string> veliSoruluyor = new HashSet<string>();
+
+        void VeliAl(RKayit k)
+        {
+            var kn = kanal; if (kn == null || k == null) return;
+            string a = k.Tc != "" ? k.Tc : "AD:" + k.Ad;
+            if (veliOnbellek.TryGetValue(a, out var v)) { denetci.VeliAyarla(a, v.ad, v.tel, v.adres, v.elle, ""); return; }
+            if (!veliSoruluyor.Add(a)) return;
+            string tc = k.Tc, ad = k.Ad;
+            Task.Run(() =>
+            {
+                string hata = ""; (string ad, string tel, string adres, bool elle) r = ("", "", "", false);
+                try
+                {
+                    var c = kn.Gonder(new Mesaj("RAPOR_VELI") { ["tc"] = tc.StartsWith("AD:") ? "" : tc, ["ad"] = ad }, 15000);
+                    if (!c.Tamam) hata = c["aciklama"].Contains("Bilinmeyen") ? "arşiv bilgisayarındaki Sem güncellenmeli" : c["aciklama"];
+                    else r = (c["ad"], c["tel"], c["adres"], c["elle"] == "1");
+                }
+                catch (Exception ex) { hata = ex.Message; }
+                Ui(() =>
+                {
+                    veliSoruluyor.Remove(a);
+                    if (hata == "") veliOnbellek[a] = r; // hata olursa saklanmaz, yeniden açılınca sorulur
+                    denetci.VeliAyarla(a, r.ad, r.tel, r.adres, r.elle, hata);
+                });
+            });
+        }
+
+        void VeliDuzenle(RKayit k)
+        {
+            var kn = kanal; if (kn == null || k == null) return;
+            string a = k.Tc != "" ? k.Tc : "AD:" + k.Ad;
+            veliOnbellek.TryGetValue(a, out var v);
+            using (var f = new VeliForm(k.Ad, v.ad ?? "", v.tel ?? "", v.adres ?? ""))
+            {
+                if (f.ShowDialog(TopLevelControl ?? FindForm()) != DialogResult.OK) return;
+                Bilgi("Veli bilgisi kaydediliyor…");
+                string tc = k.Tc.StartsWith("AD:") ? "" : k.Tc, ad = k.Ad, vad = f.VeliAd, tel = f.Tel, adres = f.Adres;
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        var c = kn.Gonder(new Mesaj("RAPOR_VELI_YAZ") { ["tc"] = tc, ["ad"] = ad, ["veli"] = vad, ["tel"] = tel, ["adres"] = adres, ["kullanici"] = Environment.UserName }, 15000);
+                        if (!c.Tamam) throw new Exception(c["aciklama"]);
+                        Ui(() => { veliOnbellek.Remove(a); Bilgi("Veli bilgisi kaydedildi: " + ad); denetci.VeliAyarla(a, "", "", "", false, "yenileniyor"); VeliAl(k); });
+                    }
+                    catch (Exception ex) { Ui(() => Bilgi("Kaydedilemedi: " + ex.Message, true)); }
+                });
+            }
+        }
+
         void Incelendi(RKayit k)
         {
             var kn = kanal; if (kn == null) return;
@@ -1912,6 +2108,13 @@ namespace Sem.Yonetici
             if (filtreKod != null) { filtre = filtreKod; foreach (var x in haplar) x.Secili = (string)x.Tag == filtre; Listele(); }
             for (int i = 0; i < tablo.Items.Count; i++) if (((RKayit)tablo.Items[i]).Id == id) tablo.SelectedIndex = i;
             DenetciGoster();
+        }
+        internal void OnizlemeSira(int sutun, bool ters) { if (d == null) { Diz(); Al(); } tbas.SiraSutun = sutun; tbas.SiraTers = ters; tbas.Invalidate(); Listele(); }
+        internal void OnizlemeVeli(string ad, string tel, string adres, bool elle = false)
+        {
+            var k = tablo.Secili; if (k == null) return;
+            veliOnbellek[k.Tc != "" ? k.Tc : "AD:" + k.Ad] = (ad, tel, adres, elle);
+            denetci.VeliAc();
         }
         internal void OnizlemeFoto(Image img) => denetci.FotoAyarla(denetci.FotoAnahtar, img);
         internal void OnizlemeOgrenci(string id) { if (d == null) { Diz(); Al(); } var k = d.Kayitlar.First(x => x.Id == id); OgrenciAc(k); OnizlemeSec(id); }
@@ -2318,6 +2521,29 @@ namespace Sem.Yonetici
                     catch { }
                 });
             };
+        }
+    }
+
+    /// <summary>Veli bilgisini elle yazma / düzeltme (rapordan okunan yanlışsa ya da boşsa). Boş bırakılan alan boş kalır.</summary>
+    class VeliForm : ModernForm
+    {
+        readonly Giris veli, tel, adres;
+        public string VeliAd => veli.Text.Trim(); public string Tel => tel.Text.Trim(); public string Adres => adres.Text.Trim();
+        public VeliForm(string ogrenci, string vAd, string vTel, string vAdres) : base("Veli bilgisi", 480, 400)
+        {
+            SabitBoyut = true;
+            int g = Icerik.Width, y = 0;
+            var ust = Yazi.Etiket(ogrenci + " · yalnız rapor arşivi bilgisayarında saklanır", 9.5f, false, Renk.Yazi2, false); ust.SetBounds(0, y, g, Tema.S(22)); Icerik.Controls.Add(ust); y += Tema.S(34);
+            veli = Alan("Veli adı soyadı", vAd, "Ör. Ayşe Yılmaz", ref y, g);
+            tel = Alan("Telefon", vTel, "05xx xxx xx xx", ref y, g);
+            adres = Alan("Adres", vAdres, "Mahalle, sokak, no, ilçe", ref y, g);
+            var kaydet = AltDugmeler("Kaydet", ButonTuru.Birincil, Ik.Tik);
+            kaydet.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
+        }
+        Giris Alan(string etiket, string metin, string ipucu, ref int y, int g)
+        {
+            var l = Yazi.Etiket(etiket, 9f, true, Renk.Yazi2); l.Location = new Point(0, y); Icerik.Controls.Add(l); y += Tema.S(22);
+            var gk = new Giris { Ipucu = ipucu, Text = metin, Location = new Point(0, y), Width = g }; Icerik.Controls.Add(gk); y += Tema.S(52); return gk;
         }
     }
 
