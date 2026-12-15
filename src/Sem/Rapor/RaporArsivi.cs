@@ -46,6 +46,7 @@ namespace Sem.Rapor
         public int ApiId; public string ApiHash = "";  // ApiHash yalnız taşıma sırasında açık gelir; diskte ApiHashSifreli (DPAPI) durur
         public string ApiHashSifreli = "";
         public long GrupId; public string GrupAd = "";
+        public int SessizSinir;                  // arşive geri dönülünce: bu numaraya kadarki mesajlar başka bilgisayarda yanıtlanmıştı, yeniden yanıt yazılmaz
         public int SonMesaj; public bool GecmisBitti;  // SonMesaj -1: gruptaki son mesaj numarası motor turunda alınacak
         public string Klasor = "", Hesap = "";
         public string Izinler = "";              // "MUCAHIT=yonet;IDARE=gor" (Raporlar penceresi; panel her zaman tam yetkili)
@@ -408,7 +409,16 @@ namespace Sem.Rapor
             }
             if (albumGorulen.Count > 200) albumGorulen.Clear();
             int sinir = ertele.Count > 0 ? l.Where(o => ertele.Contains(o.Grup)).Min(o => o.Id) - 1 : enBuyuk;
-            await Isle(l.Where(o => o.Id <= sinir).ToList(), true);
+            var liste = l.Where(o => o.Id <= sinir).ToList();
+            int sessiz; lock (kilit) sessiz = ayar.SessizSinir;
+            if (sessiz > 0)
+            {
+                // Arşive geri dönüldü: aradaki raporlar öbür bilgisayarda zaten yanıtlanmıştı (yalnız tepki, yanıt tekrar yazılmaz)
+                await Isle(liste.Where(o => o.Id <= sessiz).ToList(), false);
+                liste = liste.Where(o => o.Id > sessiz).ToList();
+                if (sinir >= sessiz) lock (kilit) ayar.SessizSinir = 0;
+            }
+            await Isle(liste, true);
             lock (kilit) ayar.SonMesaj = Math.Max(ayar.SonMesaj, sinir);
             AyarKaydet();
         }
@@ -1167,6 +1177,83 @@ namespace Sem.Rapor
         }
 
         /// <summary>DURUM'a eklenen kısa özet: "acik;kontrol;yaklasan;gecen;arsiv;asama;hata;bilinmeyen;sahiplik;denetimSorun"</summary>
+        /// <summary>
+        /// Panelin listesi için: bu bilgisayarın diskinde duran arşiv ("rapor sayısı|son eklenme|çalışıyor 1/0"), arşiv yoksa boş.
+        /// Durdurulmuş (başka bilgisayara geçilmiş) arşiv de görünür: yanlışlıkla yeni arşiv açılırsa buna geri dönülebilsin.
+        /// </summary>
+        public static string ArsivOzeti()
+        {
+            try
+            {
+                Yukle();
+                int n; string son;
+                lock (kilit)
+                {
+                    n = dizin.Count(k => k.Durum == "guncel" || k.Durum == "eski");
+                    son = dizin.Where(k => !string.IsNullOrEmpty(k.Eklendi)).Select(k => k.Eklendi).OrderBy(x => x, StringComparer.Ordinal).LastOrDefault() ?? "";
+                }
+                return n == 0 ? "" : n + "|" + son + "|" + (ayar.Acik ? "1" : "0");
+            }
+            catch { return ""; }
+        }
+
+        /// <summary>
+        /// Bu bilgisayarda duran (durdurulmuş) arşive geri döner: düzeltmeler, onaylar, içe aktarılanlar olduğu gibi kalır.
+        /// kaynak: şu an çalışan rapor bilgisayarı (panel taşıma izni vermiştir). Telegram oturumu ve grup oradan alınır, o durur;
+        /// aradaki raporlar Telegram'dan yeniden alınır (öbür bilgisayarın yanıt yazdıklarına yeniden yanıt yazılmaz).
+        /// Kaynak yoksa (kapalı) arşiv açılır, Telegram'a panelden yeniden giriş yapılır.
+        /// </summary>
+        static Mesaj Devam(string kaynak)
+        {
+            lock (kilit) if (!dizin.Any(k => k.Durum == "guncel" || k.Durum == "eski")) return Mesaj.Hata("Bu bilgisayarda arşiv yok.");
+            if (ayar.Acik) return Mesaj.Hata("Bu bilgisayardaki arşiv zaten çalışıyor.");
+            var anahtar = AjanAyar.Oku().Anahtar;
+            new Thread(() =>
+            {
+                try
+                {
+                    asama = "Arşive geri dönülüyor"; hata = "";
+                    if (!string.IsNullOrEmpty(kaynak))
+                    {
+                        var a = Ag.Gonder(kaynak, anahtar, new Mesaj("RAPOR_TASI_AL") { ["yol"] = "ayar.json" }, 30000);
+                        if (!a.Tamam) throw new Exception(a["aciklama"]);
+                        var o = Json.Deserialize<RaporAyar>(Encoding.UTF8.GetString(a.Veri));
+                        Mesaj s = null;
+                        try { s = Ag.Gonder(kaynak, anahtar, new Mesaj("RAPOR_TASI_AL") { ["yol"] = "tg.session" }, 30000); } catch { }
+                        var b = Ag.Gonder(kaynak, anahtar, new Mesaj("RAPOR_BIRAK") { ["kenara"] = "1" }, 120000);
+                        if (!b.Tamam) throw new Exception("Öbür bilgisayar durdurulamadı: " + b["aciklama"]);
+                        lock (kilit)
+                        {
+                            if (s != null && s.Tamam && s.Veri != null && s.Veri.Length > 0 && !string.IsNullOrEmpty(o.ApiHash))
+                            {
+                                Directory.CreateDirectory(Veri);
+                                File.WriteAllBytes(Oturum, s.Veri);
+                                ayar.ApiId = o.ApiId; ayar.ApiHashSifreli = Koru(o.ApiHash); ayar.ApiHash = ""; ayar.Hesap = o.Hesap ?? "";
+                            }
+                            if (o.GrupId != 0 && o.GrupId != ayar.GrupId)
+                            {
+                                // Grup değişmiş: mesaj numaraları farklı; grup baştan taranır, aynı dosyalar özetinden tanınıp tekrar kaydedilmez
+                                ayar.GrupId = o.GrupId; ayar.GrupAd = o.GrupAd; ayar.SonMesaj = 0; ayar.GecmisBitti = false; ayar.SessizSinir = 0;
+                            }
+                            else ayar.SessizSinir = Math.Max(ayar.SessizSinir, o.SonMesaj);
+                            ayar.Sahiplik = Math.Max(ayar.Sahiplik + 1, o.Sahiplik);
+                        }
+                    }
+                    lock (kilit) { ayar.Acik = true; kokKorundu = false; }
+                    AyarKaydet();
+                    asama = "Arşiv klasörü denetleniyor";
+                    ArsiviDenetle();
+                    int n; lock (kilit) n = dizin.Count(k => k.Durum == "guncel" || k.Durum == "eski");
+                    Olay("Bu bilgisayardaki arşive geri dönüldü (" + n + " rapor, düzeltmeler korundu). Aradaki raporlar Telegram'dan alınıyor.", 1);
+                    asama = "";
+                    if (is_ != null) is_.Join(3000);
+                    MotoruBaslat();
+                }
+                catch (Exception e) { asama = ""; hata = "Arşive dönülemedi: " + Kisa(e); Gunluk("Arşive dönüş: " + e); }
+            }) { IsBackground = true }.Start();
+            return Mesaj.Basari();
+        }
+
         public static string KisaOzet()
         {
             Yukle();
@@ -1720,7 +1807,7 @@ namespace Sem.Rapor
         }
 
         /// <summary>Eski ana bilgisayar: motoru durdurur; oturum dosyasını bırakır (artık yeni bilgisayar kullanır).</summary>
-        static Mesaj Birak()
+        static Mesaj Birak(bool kenara = false)
         {
             if (!DurdurVeKilitle()) return Mesaj.Hata("Rapor arşivi şu an meşgul; biraz sonra tekrar deneyin.");
             try
@@ -1733,8 +1820,45 @@ namespace Sem.Rapor
             finally { tgKilit.Release(); }
             tasima = null;
             try { Komut("net", "share " + PaylasimAdi + " /delete /y"); } catch { }
-            Olay("Rapor arşivi başka bilgisayara taşındı. Buradaki klasör yerinde bırakıldı (eski kopya).", 0);
+            if (kenara) { KenaraAl(); Olay("Rapor arşivi önceki bilgisayara geri döndü; buradaki kopya ayrı klasörde saklandı.", 0); }
+            else Olay("Rapor arşivi başka bilgisayara taşındı. Buradaki klasör yerinde bırakıldı (eski kopya).", 0);
             return Mesaj.Basari();
+        }
+
+        /// <summary>Veri klasörünün o anki hâlini silmeden ayrı klasöre kopyalar ("rapor-onceki-tarih"); yolunu döndürür.</summary>
+        static string OncekiniSakla()
+        {
+            var hedef = Veri + "-onceki-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            foreach (var f in Directory.GetFiles(Veri, "*", SearchOption.AllDirectories))
+            {
+                var y = Path.Combine(hedef, f.Substring(Veri.Length).TrimStart('\\', '/'));
+                Directory.CreateDirectory(Path.GetDirectoryName(y));
+                try { File.Copy(f, y, true); } catch (Exception e) { Gunluk("Önceki arşiv kopyalanamadı: " + f + " " + e.Message); }
+            }
+            try { KlasoruKoru(hedef); } catch { }
+            return hedef;
+        }
+
+        /// <summary>
+        /// Terk edilen arşiv (başka bilgisayardaki eski arşive geri dönüldü): silinmez, ayrı klasöre konur; burası boş arşiv olur.
+        /// Böylece panel bu bilgisayarı "eski arşiv var" diye göstermez. Yedek bilgisayarı görevi (yedek kaynağı) korunur.
+        /// </summary>
+        static void KenaraAl()
+        {
+            try
+            {
+                lock (kilit)
+                {
+                    var eski = ayar;
+                    var yol = OncekiniSakla();
+                    foreach (var f in new[] { DizinDosya, AyarDosya, OlayDosya }) try { File.Delete(f); } catch { }
+                    ayar = null; dizin = null; lock (olaylar) olaylar.Clear(); Yukle();
+                    ayar.PanelAd = eski.PanelAd; ayar.YedekKaynak = eski.YedekKaynak; ayar.YedekSahiplik = eski.YedekSahiplik; ayar.Sahiplik = eski.Sahiplik;
+                    AyarKaydet();
+                    Gunluk("Terk edilen arşiv saklandı: " + yol);
+                }
+            }
+            catch (Exception e) { Gunluk("Arşiv kenara alınamadı: " + e.Message); }
         }
 
         /// <summary>Yeni ana bilgisayar: eskisinden her şeyi çeker, arşiv klasörünü yedeklerden yeniden kurar, motoru başlatır.</summary>
@@ -1771,6 +1895,8 @@ namespace Sem.Rapor
                     lock (kilit)
                     {
                         calisiyor = false; uyandir.Set();
+                        // Bu bilgisayarda daha önceki bir arşiv varsa üzerine yazılmadan önce ayrı klasörde saklanır
+                        if (dizin.Any(k => k.Durum == "guncel" || k.Durum == "eski")) { var y0 = OncekiniSakla(); Gunluk("Taşımadan önceki arşiv saklandı: " + y0); }
                         foreach (var f in Directory.GetFiles(gecici, "*", SearchOption.AllDirectories))
                         {
                             var hedef = Path.Combine(Veri, f.Substring(gecici.Length).TrimStart('\\', '/'));

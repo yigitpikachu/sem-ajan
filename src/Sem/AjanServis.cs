@@ -1376,7 +1376,7 @@ namespace Sem.Ajan
             r["sorun"] = SorunBildir.Bekleyenler();
             // Her alan ayrı: biri hata verirse (arşivi olmayan bilgisayarda) kısayol bilgisi yine gider, panel eşitleyebilir
             try { r["rapor"] = Rapor.RaporArsivi.KisaOzet(); } catch { r["rapor"] = ""; }
-            r["rapor_kisayol"] = Rapor.RaporArsivi.KisayolHedef(); r["rapor_izin"] = Rapor.RaporArsivi.IzinMetni(); r["rapor_yedek"] = Rapor.RaporArsivi.YedekMetni();
+            r["rapor_kisayol"] = Rapor.RaporArsivi.KisayolHedef(); r["rapor_izin"] = Rapor.RaporArsivi.IzinMetni(); r["rapor_yedek"] = Rapor.RaporArsivi.YedekMetni(); r["rapor_arsiv"] = Rapor.RaporArsivi.ArsivOzeti();
             r["perf_uyari"] = Performans.Uyari;
             r["islem_son"] = Performans.SonBiten();
             if (ayar.Yonetici)
