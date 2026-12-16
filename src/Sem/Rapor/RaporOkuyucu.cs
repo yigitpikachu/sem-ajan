@@ -235,13 +235,28 @@ namespace Sem.Rapor
                 }
                 if (r.VeliAdres == "")
                 {
-                    var am2 = Regex.Match(b, "^[^\\n]{0,6}?(?<![" + Harf + "])" + D("ADRES") + @"[İIl1!ı]?[ \t:.]+([^\n]+)\n([^\n]*)", Ro);
-                    if (am2.Success)
+                    // Metin sırası PDF'e göre değişir: adres etiketin yanında, bir üstünde ya da altında; 1-3 satır. Adres gibi görünen (mah., sk., no…) satırlar toplanır.
+                    var satirlar = b.Split('\n'); var orjSat = orj.Split('\n');
+                    string Kes(string x) { var m = Regex.Match(x, @"\s*[İI]L\s*/\s*[İI]L[ÇC]E|\s+" + D("OKULU") + @"|\s+" + D("SINIFI")); return (m.Success ? x.Substring(0, m.Index) : x).Trim(); }
+                    var adresGibi = new Regex(@"(?<![" + Harf + "])(MAH|MH|SK|SOK|SOKAK|CAD|CADDE|BULV|NO|BLOK|APT|S[İI]TES[İI]|KAT|DA[İI]RE|D)(?![" + Harf + "])|/|\\d", Ro);
+                    var etiketli = new Regex("(?<![" + Harf + "])(T\\.?\\s*C\\.?|AD|ADI|SOYAD|SOYADI|ANNE|BABA|DO[ĞG]UM|OKULU|SINIFI|TELEFON|RAPOR|BA[ŞS]LANGI[ÇC]|B[İI]T[İI][ŞS])(?![" + Harf + "])", Ro);
+                    int li = Array.FindIndex(satirlar, x => Regex.IsMatch(x, "^[^\\n]{0,6}?(?<![" + Harf + "])" + D("ADRES") + @"[İIl1!ı]?(?:[ \t:.]|$)"));
+                    if (li >= 0)
                     {
-                        string Kes(string x) { var i = Regex.Match(x, @"\s+[İI]L\s*/\s*[İI]L[ÇC]E|\s+" + D("OKULU") + @"|\s+" + D("SINIFI")); return (i.Success ? x.Substring(0, i.Index) : x).Trim(); }
-                        var l2 = Kes(am2.Groups[2].Value);
-                        bool devam = l2 != "" && !Regex.IsMatch(l2, "^(" + D("OKULU") + "|" + D("TIBBİ") + "|" + D("SINIFI") + ")");
-                        var adr = Regex.Replace(Kes(orj.Substring(am2.Groups[1].Index, am2.Groups[1].Length)) + (devam ? " " + orj.Substring(am2.Groups[2].Index, l2.Length) : ""), @"\s+", " ").Trim();
+                        var parcalar = new List<string>();
+                        string Al(int n, int bas, int uz) => Regex.Replace(orjSat[n].Substring(bas, Math.Min(uz, orjSat[n].Length - bas)), @"\s+", " ").Trim();
+                        // etiket satırı: etiketten sonrası (İl/İlçe'ye kadar)
+                        var lm = Regex.Match(satirlar[li], @"^[^\n]{0,6}?(?<![" + Harf + "])" + D("ADRES") + @"[İIl1!ı]?[ \t:.]*", Ro);
+                        var ilk = Kes(satirlar[li].Substring(lm.Length));
+                        if (li > 0 && !etiketli.IsMatch(satirlar[li - 1]) && satirlar[li - 1].Trim().Length >= 6 && adresGibi.IsMatch(satirlar[li - 1])) parcalar.Add(Al(li - 1, 0, satirlar[li - 1].Length));
+                        if (ilk != "") parcalar.Add(Al(li, lm.Length, ilk.Length));
+                        for (int n = li + 1; n <= li + 2 && n < satirlar.Length; n++)
+                        {
+                            var t = Kes(satirlar[n]);
+                            if (t == "" || Regex.IsMatch(t, "^(" + D("OKULU") + "|" + D("TIBBİ") + "|" + D("SINIFI") + "|" + D("TELEFON") + "|" + D("DOĞUM") + "|" + D("ANNE") + "|" + D("BABA") + ")") || etiketli.IsMatch(t) || !(adresGibi.IsMatch(t) || n == li + 1)) break;
+                            parcalar.Add(Al(n, 0, t.Length));
+                        }
+                        var adr = string.Join(" ", parcalar).Trim(' ', ',', '-');
                         if (adr.Length >= 8 && adr.Length <= 220) r.VeliAdres = adr.Any(char.IsLower) ? adr : Baslik(adr, belirsizI);
                     }
                 }

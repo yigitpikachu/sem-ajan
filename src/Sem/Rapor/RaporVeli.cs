@@ -40,7 +40,7 @@ namespace Sem.Rapor
                     veli = Oku<VeliDosyasi>(VeliDosya) ?? new VeliDosyasi();
                     if (veli.Veliler == null) veli.Veliler = new Dictionary<string, VeliKaydi>();
                     if (veli.Taranan == null) veli.Taranan = new List<string>();
-                    if (veli.Surum < 3) { veli.Taranan.Clear(); veli.Surum = 3; } // 1.9.19: ayrıştırıcı gerçek RAM / ÇÖZGER örnekleriyle düzeltildi
+                    if (veli.Surum < 4) { veli.Taranan.Clear(); veli.Surum = 4; } // 1.9.19: ayrıştırıcı gerçek RAM / ÇÖZGER örnekleriyle düzeltildi
                     foreach (var v in veli.Veliler.Values) { v.Ad = v.Ad ?? ""; v.Tel = v.Tel ?? ""; v.Adres = v.Adres ?? ""; v.Tarih = v.Tarih ?? ""; v.Zaman = v.Zaman ?? ""; }
                 }
                 return veli;

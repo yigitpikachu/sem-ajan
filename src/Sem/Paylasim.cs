@@ -884,7 +884,7 @@ namespace Sem.Ajan
         /// istek "pencere" olarak işaretlenir, rapor bilgisayarı bu bilgisayarın iznine göre cevap verir.
         /// </summary>
         /// <summary>Raporlar penceresinin kullandığı komutlar; kanaldan başka komut geçmez.</summary>
-        public static readonly string[] PencereKomutlari = { "RAPOR_DURUM", "RAPOR_DOSYA", "RAPOR_OZET", "RAPOR_FOTO", "RAPOR_ICE_AKTAR", "RAPOR_KARAR", "RAPOR_KALDIR", "RAPOR_SIMDI", "RAPOR_ATLANAN", "RAPOR_LISTE" };
+        public static readonly string[] PencereKomutlari = { "RAPOR_DURUM", "RAPOR_DOSYA", "RAPOR_OZET", "RAPOR_FOTO", "RAPOR_ICE_AKTAR", "RAPOR_KARAR", "RAPOR_KALDIR", "RAPOR_SIMDI", "RAPOR_ATLANAN", "RAPOR_LISTE", "RAPOR_VELI", "RAPOR_VELI_YAZ", "RAPOR_VELI_EKSIK", "RAPOR_OLAYLAR" };
 
         static readonly SemaphoreSlim raporSira = new SemaphoreSlim(8, 8);
 
