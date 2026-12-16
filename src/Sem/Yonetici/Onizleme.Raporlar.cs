@@ -141,8 +141,14 @@ namespace Sem.Arayuz
             {
                 RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
                 var f = new RaporPenceresi(null);
-                f.CreateControl(); f.Gorunum.OnizlemeAdresEksik("r2", "r4", "r6", "r7"); f.Gorunum.OnizlemeSec("r4");
+                f.CreateControl(); f.Gorunum.OnizlemeAdresEksik("r2|adres yok, telefon yok", "r4|adres şüpheli", "r6|telefon şüpheli", "r7|adres yok"); f.Gorunum.OnizlemeSec("r4");
                 f.Gorunum.OnizlemeVeli("Ayşe Kılıç (anne)", "0532 000 00 00", "");
+                return Pencere(f);
+            }));
+            l.Add(("31e-raporlar-adres-duzelt", () =>
+            {
+                var d = SahteRaporDurumu(); var k = d.Kayitlar[3]; k.VeliNeden = "adres şüpheli";
+                var f = new VeliForm(null, k, "Ayşe Kılıç (anne)", "0532 000 00", "Örnek Mah.", "Mert Arslan");
                 return Pencere(f);
             }));
             l.Add(("32-raporlar-kontrol-bekleyen", () =>

@@ -26,7 +26,7 @@ namespace Sem.Yonetici
     // ================================================================== Veri (rapor bilgisayarından gelen durum)
     class RKayit
     {
-        public string Id, Durum, Tur, Alt, Ad, Tc, No, Tarih, Bitis, Dosya, Eklendi, Gonderen, Neden, Metin, Isaret = "", Egitim = "";
+        public string Id, Durum, Tur, Alt, Ad, Tc, No, Tarih, Bitis, Dosya, Eklendi, Gonderen, Neden, Metin, Isaret = "", Egitim = "", VeliNeden = "";
         /// <summary>Eksik rapor satırında eksik olan: "ikisi" / "RAM" / "ÇÖZGER".</summary>
         public string Eksik = "";
         /// <summary>Eksik satırında: arşivde listeyle eşleşmemiş, adı ya da TC'si buna çok benzeyen rapor (TC yanlış okunmuş olabilir).</summary>
@@ -535,8 +535,10 @@ namespace Sem.Yonetici
         protected override void OnMouseLeave(EventArgs e) { uzerindeSutun = -1; IpucuGoster(""); base.OnMouseLeave(e); }
 
         /// <summary>Satırın ikinci satırı (ad altındaki açıklama).</summary>
-        static string AltYazi(RKayit k)
+        public bool AdresGorunumu; // "Adres eksik" sekmesi: ikinci satırda neden yazar
+        string AltYazi(RKayit k)
         {
+            if (AdresGorunumu && k.VeliNeden != "") return "Kontrol: " + k.VeliNeden;
             bool eski = k.Durum == "eski", kontrol = k.Durum == "kontrol", incele = !kontrol && !eski && k.Isaret != "";
             return k.ListeSatiri ? RaporGorunumu.EksikMetin(k) + (k.Egitim != "" ? " · " + k.Egitim : "")
                     : kontrol ? "Kontrol bekliyor · " + k.Neden : incele ? "İncelenecek: " + k.Isaret : eski ? (!k.Surekli && k.SonGun != null && k.GunKaldi < 0 ? "Eski rapor (süresi doldu)" : "Eski rapor (daha yenisi var)")
@@ -620,7 +622,7 @@ namespace Sem.Yonetici
             using (var z = new SolidBrush(Renk.Zemin)) g.FillRectangle(z, b);
             b.Width = Math.Min(b.Width, Parent?.Width ?? b.Width); // başlıkla aynı sütunlar
             bool sec = (e.State & DrawItemState.Selected) != 0;
-            var sat = new RectangleF(b.X, b.Y + Tema.S(1), b.Width, b.Height - Tema.S(2));
+            var sat = new RectangleF(b.X, b.Y + Tema.S(1), b.Width - Tema.S(12), b.Height - Tema.S(2)); // ince kaydırma çubuğunun (12 px) solunda biter: sağ köşeler de yuvarlak
             if (sec) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Renk.Mavi);
             else if (e.Index == uzerinde) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Renk.Hover);
             else if (e.Index % 2 == 0) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Color.FromArgb(0xF7, 0xF7, 0xF8));
@@ -1271,7 +1273,7 @@ namespace Sem.Yonetici
             tbas = new TabloBaslik();
             tbas.Tikla += BaslikTikla;
             tablo = new RaporTablosu();
-            tablo.DoubleClick += (s, e) => { var k = tablo.Secili; if (k != null && !tablo.SonTikKopya) Ac(k); };
+            tablo.DoubleClick += (s, e) => { var k = tablo.Secili; if (k != null && !tablo.SonTikKopya) { if (filtre == "adres") VeliDuzenle(k); else Ac(k); } };
             tablo.Ogrenci += k => OgrenciAc(k);
             Action<RKayit, string> kopya = (k, alan) => { if (alan == "tc") Kopyala(k.Tc, "TC kopyalandı: " + k.Tc + " (" + k.Ad + ")"); else Kopyala(k.No, "Rapor no kopyalandı: " + k.No + " (" + k.Ad + ")"); };
             tablo.Kopya += kopya;
@@ -1499,6 +1501,8 @@ namespace Sem.Yonetici
             Goster(hapKontrol, kontrolGorunur, kontrolSay.ToString());
             Goster(hapYok, d.Yonetir, d.Ogrenciler.Count > 0 ? yoklar.Count.ToString() : "");
             Goster(hapAdres, d.Yonetir, veliEksikVar ? veliEksik.Count.ToString() : "");
+            tablo.AdresGorunumu = filtre == "adres";
+            foreach (var k in d.Kayitlar) k.VeliNeden = veliEksik.TryGetValue(k.Id, out var vn) ? vn : "";
             foreach (var h in eksikHaplar)
             {
                 var tur = ((string)h.Tag).Substring(6);
@@ -1558,7 +1562,7 @@ namespace Sem.Yonetici
             {
                 case "yok": l = l.OrderBy(k => k.Ad, StringComparer.Create(Tr, true)); break;
                 // Raporu olup adresi bilinmeyen öğrenciler (okunamadı / raporda yok): elle girilecekler
-                case "adres": l = l.Where(k => veliEksik.Contains(k.Id)).OrderBy(k => k.Ad, StringComparer.Create(Tr, true)); break;
+                case "adres": l = l.Where(k => veliEksik.ContainsKey(k.Id)).OrderBy(k => k.Ad, StringComparer.Create(Tr, true)); break;
                 case "cozger": l = l.Where(k => k.Tur == "ÇÖZGER" && (q != "" || k.Durum != "eski")); break;
                 case "ram": l = l.Where(k => k.Tur == "RAM" && (q != "" || k.Durum != "eski")); break;
                 // Yenileme: dolmuş, 30 gün, 90 gün içinde dolacak ve süresi bilinmeyen güncel raporlar
@@ -1571,8 +1575,8 @@ namespace Sem.Yonetici
             else if (filtre != "sure" && filtre != "yok" && filtre != "adres") l = l.OrderBy(k => k.Durum == "kontrol" && d.Yonetir ? 0 : 1).ThenByDescending(k => k.Eklendi);
             var liste = l.ToList();
             foreach (var k in liste) tablo.Items.Add(k);
-            tablo.BosBaslik = q != "" ? "Bulunamadı" : filtre == "sure" ? "Yenilenecek rapor yok" : filtre == "adres" ? (veliEksikVar ? "Adresi eksik öğrenci yok" : "Yükleniyor…") : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "Öğrenci listesi yok" : "Eksik rapor yok") : d.GecmisBitti ? "Henüz rapor yok" : "Eski raporlar hazırlanıyor";
-            tablo.BosAlt = q != "" ? "Bu ada, TC'ye ya da rapor numarasına ait rapor yok." : filtre == "sure" ? "90 gün içinde süresi dolacak ya da süresi bilinmeyen rapor olunca burada görünür." : filtre == "adres" ? "Raporu olan her öğrencinin adresi var." : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "e-Okul / MEBBİS öğrenci listesini \"Öğrenci listesi\" ile yapıştırın; RAM ya da ÇÖZGER raporu eksik olanlar burada listelenir." : "Listedeki her öğrencinin geçerli RAM ve ÇÖZGER raporu var.") : d.GecmisBitti ? "Gruba atılan ÇÖZGER ve RAM raporları burada görünür." : "Gruptaki eski mesajlar taranıyor; bulunan raporlar birazdan burada.";
+            tablo.BosBaslik = q != "" ? "Bulunamadı" : filtre == "sure" ? "Yenilenecek rapor yok" : filtre == "adres" ? (veliEksikVar ? "Kontrol edilecek öğrenci yok" : "Yükleniyor…") : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "Öğrenci listesi yok" : "Eksik rapor yok") : d.GecmisBitti ? "Henüz rapor yok" : "Eski raporlar hazırlanıyor";
+            tablo.BosAlt = q != "" ? "Bu ada, TC'ye ya da rapor numarasına ait rapor yok." : filtre == "sure" ? "90 gün içinde süresi dolacak ya da süresi bilinmeyen rapor olunca burada görünür." : filtre == "adres" ? "RAM raporu olan her öğrencinin adresi ve telefonu tamam görünüyor." : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "e-Okul / MEBBİS öğrenci listesini \"Öğrenci listesi\" ile yapıştırın; RAM ya da ÇÖZGER raporu eksik olanlar burada listelenir." : "Listedeki her öğrencinin geçerli RAM ve ÇÖZGER raporu var.") : d.GecmisBitti ? "Gruba atılan ÇÖZGER ve RAM raporları burada görünür." : "Gruptaki eski mesajlar taranıyor; bulunan raporlar birazdan burada.";
             if (secili != null) for (int i = 0; i < tablo.Items.Count; i++) if (((RKayit)tablo.Items[i]).Id == secili) { tablo.SelectedIndex = i; break; }
             tablo.EndUpdate(); tablo.Invalidate();
 
@@ -1582,7 +1586,7 @@ namespace Sem.Yonetici
                 ? "Dolmuş " + guncel.Count(k => k.GunKaldi < 0) + " · 30 gün " + guncel.Count(k => k.GunKaldi >= 0 && k.GunKaldi <= 30) + " · 90 gün " + guncel.Count(k => k.GunKaldi > 30 && k.GunKaldi <= 90) + " · süre bilinmiyor " + guncel.Count(k => k.SureBilinmiyor)
                 : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "" : EksikOzeti(yoklar))
                 : ogrenci + " öğrenci · " + guncel.Count(k => k.Tur == "ÇÖZGER") + " ÇÖZGER · " + guncel.Count(k => k.Tur == "RAM") + " RAM";
-            if (!bilgiZaman.Enabled) bilgi.Text = filtre == "adres" ? liste.Count + " öğrenci · Seçince sağda Veli bilgisinden kalemle adresi elle girin" : filtre == "yok" ? liste.Count + " öğrenci · Sağ tık: TC / rapor no kopyala" : AltBilgi(liste.Count);
+            if (!bilgiZaman.Enabled) bilgi.Text = filtre == "adres" ? liste.Count + " öğrenci (RAM raporu; adres ya da telefon eksik / şüpheli) · Çift tık: raporu görerek düzelt" : filtre == "yok" ? liste.Count + " öğrenci · Sağ tık: TC / rapor no kopyala" : AltBilgi(liste.Count);
             Diz(); DenetciGoster();
         }
 
@@ -2008,7 +2012,7 @@ namespace Sem.Yonetici
             });
         }
 
-        readonly HashSet<string> veliEksik = new HashSet<string>(); bool veliEksikVar, veliEksikSoruluyor;
+        readonly Dictionary<string, string> veliEksik = new Dictionary<string, string>(); bool veliEksikVar, veliEksikSoruluyor;
         /// <summary>Adresi bilinmeyen öğrencilerin rapor kimlikleri (arşiv bilgisayarından).</summary>
         void VeliEksikAl()
         {
@@ -2023,7 +2027,7 @@ namespace Sem.Yonetici
                 {
                     veliEksikSoruluyor = false;
                     if (ids == null) return;
-                    veliEksik.Clear(); foreach (var i in ids) veliEksik.Add(i); veliEksikVar = true;
+                    veliEksik.Clear(); foreach (var i in ids) { var a = i.Split(new[] { '|' }, 2); veliEksik[a[0]] = a.Length > 1 ? a[1] : ""; } veliEksikVar = true;
                     if (d != null) Listele();
                 });
             });
@@ -2033,19 +2037,37 @@ namespace Sem.Yonetici
         {
             var kn = kanal; if (kn == null || k == null) return;
             string a = k.Tc != "" ? k.Tc : "AD:" + k.Ad;
+            // Henüz alınmadıysa önce arşivden al (boş form açılıp üzerine yazılmasın)
+            if (!veliOnbellek.ContainsKey(a)) { VeliAl(k); Bilgi("Veli bilgisi alınıyor, biraz sonra tekrar deneyin"); return; }
             veliOnbellek.TryGetValue(a, out var v);
-            using (var f = new VeliForm(k.Ad, v.ad ?? "", v.tel ?? "", v.adres ?? ""))
+            bool adresModu = filtre == "adres";
+            int sira = tablo.SelectedIndex, sonraki = adresModu && sira >= 0 && sira + 1 < tablo.Items.Count ? sira + 1 : -1;
+            // Raporu görerek yazmak için rapor solda: adres kontrolünde (RAM raporu) her zaman, diğer yerde de rapor dosyası varsa
+            using (var f = new VeliForm(kn, k, v.ad ?? "", v.tel ?? "", v.adres ?? "", sonraki >= 0 ? ((RKayit)tablo.Items[sonraki]).Ad : ""))
             {
                 if (f.ShowDialog(TopLevelControl ?? FindForm()) != DialogResult.OK) return;
                 Bilgi("Veli bilgisi kaydediliyor…");
-                string tc = k.Tc.StartsWith("AD:") ? "" : k.Tc, ad = k.Ad, vad = f.VeliAd, tel = f.Tel, adres = f.Adres;
+                string tc = k.Tc.StartsWith("AD:") ? "" : k.Tc, ad = k.Ad, vad = f.VeliAd, tel = f.Tel, adres = f.Adres; bool git = f.Sonraki;
                 Task.Run(() =>
                 {
                     try
                     {
                         var c = kn.Gonder(new Mesaj("RAPOR_VELI_YAZ") { ["tc"] = tc, ["ad"] = ad, ["veli"] = vad, ["tel"] = tel, ["adres"] = adres, ["kullanici"] = Environment.UserName }, 15000);
                         if (!c.Tamam) throw new Exception(c["aciklama"]);
-                        Ui(() => { veliOnbellek.Remove(a); Bilgi("Veli bilgisi kaydedildi: " + ad); denetci.VeliAyarla(a, "", "", "", false, "yenileniyor"); VeliAl(k); VeliEksikAl(); });
+                        Ui(() =>
+                        {
+                            veliOnbellek[a] = (Rapor.RaporOkuyucu.AdDuzelt(vad), tel, adres, true);
+                            Bilgi("Veli bilgisi kaydedildi: " + ad);
+                            denetci.VeliAyarla(a, veliOnbellek[a].ad, tel, adres, true, "");
+                            VeliEksikAl();
+                            if (git && sonraki >= 0)
+                            {
+                                // Listeden düşen satır nedeniyle sıra kayar: bir sonraki öğrencinin adıyla bulunur
+                                var hedefId = ((RKayit)tablo.Items[sonraki]).Id;
+                                for (int i = 0; i < tablo.Items.Count; i++) if (((RKayit)tablo.Items[i]).Id == hedefId) { tablo.SelectedIndex = i; break; }
+                                var s2 = tablo.Secili; if (s2 != null && s2.Id == hedefId) BeginInvoke((Action)(() => VeliDuzenle(s2)));
+                            }
+                        });
                     }
                     catch (Exception ex) { Ui(() => Bilgi("Kaydedilemedi: " + ex.Message, true)); }
                 });
@@ -2141,7 +2163,7 @@ namespace Sem.Yonetici
         internal void OnizlemeAdresEksik(params string[] ids)
         {
             if (d == null) { Diz(); Al(); }
-            veliEksik.Clear(); foreach (var i in ids) veliEksik.Add(i); veliEksikVar = true;
+            veliEksik.Clear(); foreach (var i in ids) { var a = i.Split(new[] { '|' }, 2); veliEksik[a[0]] = a.Length > 1 ? a[1] : ""; } veliEksikVar = true;
             filtre = "adres"; foreach (var x in haplar) x.Secili = (string)x.Tag == filtre; Listele();
         }
         internal void OnizlemeSira(int sutun, bool ters) { if (d == null) { Diz(); Al(); } tbas.SiraSutun = sutun; tbas.SiraTers = ters; tbas.Invalidate(); Listele(); }
@@ -2559,26 +2581,42 @@ namespace Sem.Yonetici
         }
     }
 
-    /// <summary>Veli bilgisini elle yazma / düzeltme (rapordan okunan yanlışsa ya da boşsa). Boş bırakılan alan boş kalır.</summary>
+    /// <summary>
+    /// Veli bilgisini elle yazma / düzeltme. Solda raporun kendisi (bakarak yazılır), sağda veli adı, telefon, adres.
+    /// "Kaydet ve sonrakine geç": Adres eksik listesinde art arda girmek için. Boş bırakılan alan boş kalır.
+    /// </summary>
     class VeliForm : ModernForm
     {
         readonly Giris veli, tel, adres;
+        public bool Sonraki;
         public string VeliAd => veli.Text.Trim(); public string Tel => tel.Text.Trim(); public string Adres => adres.Text.Trim();
-        public VeliForm(string ogrenci, string vAd, string vTel, string vAdres) : base("Veli bilgisi", 480, 400)
+        public VeliForm(IRaporKanal kanal, RKayit k, string vAd, string vTel, string vAdres, string sonrakiAd) : base("Veli bilgisi", 1000, 600)
         {
-            SabitBoyut = true;
-            int g = Icerik.Width, y = 0;
-            var ust = Yazi.Etiket(ogrenci + " · yalnız rapor arşivi bilgisayarında saklanır", 9.5f, false, Renk.Yazi2, false); ust.SetBounds(0, y, g, Tema.S(22)); Icerik.Controls.Add(ust); y += Tema.S(34);
-            veli = Alan("Veli adı soyadı", vAd, "Ör. Ayşe Yılmaz", ref y, g);
-            tel = Alan("Telefon", vTel, "05xx xxx xx xx", ref y, g);
-            adres = Alan("Adres", vAdres, "Mahalle, sokak, no, ilçe", ref y, g);
+            int off = Tema.S(460);
+            int g = Icerik.Width - off, y = 0;
+            var onizleme = new RaporOnizleme { Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left };
+            onizleme.SetBounds(0, 0, off - Tema.S(24), Icerik.Height);
+            Icerik.Controls.Add(onizleme);
+            if (kanal != null) onizleme.Yukle(() => RaporIstemci.Dosya(kanal, k, "kontrol"));
+            var ust = Yazi.Etiket(k.Ad + " · " + k.TurTam, 10.5f, true, Renk.Yazi, false); ust.SetBounds(off, y, g, Tema.S(24)); Icerik.Controls.Add(ust); y += Tema.S(26);
+            var alt = Yazi.Etiket((k.VeliNeden != "" ? "Kontrol: " + k.VeliNeden + " · " : "") + "yalnız rapor arşivi bilgisayarında saklanır", 9f, false, k.VeliNeden != "" ? Renk.Turuncu : Renk.Yazi2, false); alt.SetBounds(off, y, g, Tema.S(22)); Icerik.Controls.Add(alt); y += Tema.S(36);
+            veli = Alan("Veli adı soyadı", vAd, "Ör. Ayşe Yılmaz", ref y, off, g);
+            tel = Alan("Telefon", vTel, "05xx xxx xx xx", ref y, off, g);
+            adres = Alan("Adres", vAdres, "Mahalle, sokak, no, ilçe", ref y, off, g);
             var kaydet = AltDugmeler("Kaydet", ButonTuru.Birincil, Ik.Tik);
-            kaydet.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
+            kaydet.Click += (s, e) => { Sonraki = false; DialogResult = DialogResult.OK; Close(); };
+            if (sonrakiAd != "")
+            {
+                var ileri = new Buton("Kaydet, sonrakine geç", Ik.Sag, ButonTuru.Ikincil) { Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
+                ileri.Location = new Point(off, Icerik.Height - ileri.Height);
+                ileri.Click += (s, e) => { Sonraki = true; DialogResult = DialogResult.OK; Close(); };
+                Icerik.Controls.Add(ileri);
+            }
         }
-        Giris Alan(string etiket, string metin, string ipucu, ref int y, int g)
+        Giris Alan(string etiket, string metin, string ipucu, ref int y, int off, int g)
         {
-            var l = Yazi.Etiket(etiket, 9f, true, Renk.Yazi2); l.Location = new Point(0, y); Icerik.Controls.Add(l); y += Tema.S(22);
-            var gk = new Giris { Ipucu = ipucu, Text = metin, Location = new Point(0, y), Width = g }; Icerik.Controls.Add(gk); y += Tema.S(52); return gk;
+            var l = Yazi.Etiket(etiket, 9f, true, Renk.Yazi2); l.Location = new Point(off, y); Icerik.Controls.Add(l); y += Tema.S(22);
+            var gk = new Giris { Ipucu = ipucu, Text = metin, Location = new Point(off, y), Width = g }; Icerik.Controls.Add(gk); y += Tema.S(52); return gk;
         }
     }
 

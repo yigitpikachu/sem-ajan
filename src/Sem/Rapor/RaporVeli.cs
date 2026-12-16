@@ -126,17 +126,42 @@ namespace Sem.Rapor
             return r;
         }
 
-        /// <summary>Güncel raporu olup adresi bilinmeyen öğrenciler: her öğrencinin en yeni güncel raporunun kimliği (elle girilsin).</summary>
+        /// <summary>
+        /// Kontrol edilecekler: güncel RAM raporu olan öğrencilerden adresi ya da telefonu eksik / şüpheli olanlar (ÇÖZGER'de adres yoktur, listelenmez).
+        /// Satır: "rapor kimliği|neden" (öğrencinin en yeni güncel RAM raporu).
+        /// </summary>
         static Mesaj VeliEksik()
         {
             var v = VeliAl(); var r = Mesaj.Basari();
-            List<RaporKayit> l; lock (kilit) l = dizin.Where(k => k.Durum == "guncel").ToList();
-            var ids = new List<string>();
+            List<RaporKayit> l; lock (kilit) l = dizin.Where(k => k.Durum == "guncel" && k.Tur == "RAM").ToList();
+            var satir = new List<string>();
             lock (veliKilit)
                 foreach (var g in l.GroupBy(k => VeliAnahtar(k.Tc, k.Ad)))
-                    if (!(v.Veliler.TryGetValue(g.Key, out var x) && x.Adres != "")) ids.Add(g.OrderByDescending(k => k.Tarih).First().Id);
-            r.Veri = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", ids));
+                {
+                    v.Veliler.TryGetValue(g.Key, out var x);
+                    var neden = VeliNedeni(x);
+                    if (neden != "") satir.Add(g.OrderByDescending(k => k.Tarih).First().Id + "|" + neden);
+                }
+            r.Veri = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", satir));
             return r;
+        }
+
+        /// <summary>Boşsa ya da şüpheliyse nedeni (adres yok, adres şüpheli, telefon yok, telefon şüpheli); tamamsa "".</summary>
+        static string VeliNedeni(VeliKaydi x)
+        {
+            var nedenler = new List<string>();
+            var adres = x?.Adres ?? ""; var tel = x?.Tel ?? "";
+            if (adres == "") nedenler.Add("adres yok");
+            else
+            {
+                int harf = adres.Count(char.IsLetter), rakam = adres.Count(char.IsDigit);
+                bool kurum = System.Text.RegularExpressions.Regex.IsMatch(RaporOkuyucu.Katla(adres.ToUpper(new System.Globalization.CultureInfo("tr-TR"))), "HASTANE|MUDURLUGU|BAKANLIGI|REHBERLIK|ARASTIRMA|UNIVERSITE|OKULU");
+                bool bozuk = adres.IndexOfAny(new[] { '?', '\uFFFD', '|', '_', '~' }) >= 0 || (adres.Length > 0 && harf + rakam < adres.Length * 0.6);
+                if (adres.Length < 15 || rakam == 0 || kurum || bozuk) nedenler.Add("adres şüpheli");
+            }
+            if (tel == "") nedenler.Add("telefon yok");
+            else if (new string(tel.Where(char.IsDigit).ToArray()) is string d && !(d.Length == 11 && d.StartsWith("05"))) nedenler.Add("telefon şüpheli");
+            return string.Join(", ", nedenler);
         }
 
         static Mesaj VeliYaz(string tc, string ad, string vAd, string tel, string adres)

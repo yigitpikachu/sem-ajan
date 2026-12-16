@@ -57,6 +57,7 @@ namespace Sem.Rapor
                 case "RAPOR_FOTO": return Izinli(yetki, false) ?? FotoVer(m["ids"]);
                 // ---- Yönetme ("Yönet" izni)
                 case "RAPOR_VELI": return Izinli(yetki, true) ?? VeliVer(m["tc"] ?? "", m["ad"] ?? "");
+                case "RAPOR_OLAYLAR": return Izinli(yetki, false) ?? Olaylar(m["adet"]);
                 case "RAPOR_VELI_EKSIK": return Izinli(yetki, true) ?? VeliEksik();
                 case "RAPOR_VELI_YAZ": return Izinli(yetki, true) ?? Kaydet(VeliYaz(m["tc"] ?? "", m["ad"] ?? "", m["veli"], m["tel"], m["adres"]), kim, kullanici, "veli bilgisini düzeltti", m["ad"]);
                 case "RAPOR_ICE_AKTAR": return Izinli(yetki, true) ?? IceAktar(m);
@@ -124,6 +125,14 @@ namespace Sem.Rapor
         {
             if (yetki == "tam" || yetki == "yonet" || (!yonet && yetki == "gor")) return null;
             return Mesaj.Hata(yetki == "" ? "Bu bilgisayarın raporlara erişim izni yok. İzni yönetim panelinden verilebilir." : "Bu işlem için \"Yönet\" izni gerekiyor.");
+        }
+
+        /// <summary>Son olaylar ("zaman|tür|metin"): panel, Etkinlik'teki "N yeni rapor arşivlendi" satırının ayrıntısını (kimler) buradan alır.</summary>
+        static Mesaj Olaylar(string adet)
+        {
+            int n; if (!int.TryParse(adet, out n) || n < 1) n = 20; n = Math.Min(n, 100);
+            string[] ol; lock (olaylar) ol = olaylar.Skip(Math.Max(0, olaylar.Count - n)).ToArray();
+            var r = Mesaj.Basari(); r.Veri = Encoding.UTF8.GetBytes(string.Join("\n", ol)); return r;
         }
 
         static Mesaj Uyandir() { uyandir.Set(); return Mesaj.Basari(); }

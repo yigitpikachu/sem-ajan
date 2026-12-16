@@ -427,7 +427,7 @@ namespace Sem.Yonetici
                 using (var z = new SolidBrush(Renk.Zemin)) g.FillRectangle(z, b);
                 b.Width = Math.Min(b.Width, Parent?.Width ?? b.Width); // başlıkla aynı sütunlar
                 bool sec = (e.State & DrawItemState.Selected) != 0;
-                var sat = new RectangleF(b.X, b.Y + Tema.S(1), b.Width, b.Height - Tema.S(2));
+                var sat = new RectangleF(b.X, b.Y + Tema.S(1), b.Width - Tema.S(12), b.Height - Tema.S(2)); // sağ köşeler ince kaydırma çubuğunun altında kesilmesin
                 if (sec) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Renk.Mavi);
                 else if (e.Index == uzerinde) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Renk.Hover);
                 else if (e.Index % 2 == 1) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Color.FromArgb(0xF7, 0xF7, 0xF8));

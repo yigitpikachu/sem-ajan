@@ -199,6 +199,9 @@ namespace Sem.Yonetici
             // ------------------------------------------------ Etkinlik sayfası
             sayfaKayit = SayfaOlustur("Yapılan işlemler", "Etkinlik", "Bu oturumda gönderilen komutlar ve sonuçları", out var _);
             kayit = new KayitListesi { Dock = DockStyle.Fill, BosBaslik = "Henüz işlem yok", BosAlt = "Bu oturumda gönderdiğiniz komutlar ve sonuçları burada listelenir." };
+            // Satıra tıklayınca ayrıntı: tam metin, zaman ve varsa kimler / hangi öğrenciler
+            kayit.Ac += o => MK.Bilgi(this, o.Tur == 2 ? "Etkinlik · sorun" : o.Tur == 1 ? "Etkinlik · tamamlandı" : "Etkinlik",
+                o.Zaman.ToString("d MMMM yyyy HH:mm:ss", Tr) + "\n\n" + o.Metin + (o.Detay != "" ? "\n\n" + o.Detay : ""), o.Tur == 2);
             var kkutu = InceKaydirma.Sar(kayit); kkutu.Dock = DockStyle.Fill;
             sayfaKayit.Controls.Add(kkutu); kkutu.BringToFront();
 
@@ -776,6 +779,20 @@ namespace Sem.Yonetici
         int raporArsivSon = -1, raporKontrolSon = -1;
         readonly Dictionary<string, DateTime> raporKisayolGonderildi = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Etkinlik satırının ayrıntısı: rapor bilgisayarının son olaylarından, yeni gelen raporların kimler olduğu (öğrenci, tür, bitiş).</summary>
+        string RaporOlayDetayi(Pc p, int adet, params string[] oneki)
+        {
+            try
+            {
+                var c = Baglanti.Gonder(p.Ip, new Mesaj("RAPOR_OLAYLAR") { ["adet"] = Math.Min(100, adet * 4 + 10).ToString() }, 8000);
+                if (!c.Tamam || c.Veri == null) return "";
+                var l = System.Text.Encoding.UTF8.GetString(c.Veri).Split('\n').Select(x => x.Split(new[] { '|' }, 3)).Where(a => a.Length == 3 && oneki.Any(o => a[2].StartsWith(o)))
+                         .Select(a => a[0].Length >= 16 ? a[0].Substring(11) + "  " + a[2] : a[2]).ToList();
+                return string.Join("\n", l.Skip(Math.Max(0, l.Count - adet)));
+            }
+            catch { return ""; }
+        }
+
         /// <summary>DURUM'daki "1;kontrol;yaklaşan;geçen;arşiv;aşama;hata" özeti: menü rozeti, Etkinlik kaydı, günde bir süre bildirimi.</summary>
         void RaporOzeti(Pc p, string ozet)
         {
@@ -803,8 +820,8 @@ namespace Sem.Yonetici
             // Eski raporlar toplanırken her yeni rapor için ayrı kayıt düşmesin: aşama bitince toplu
             if (x[5] == "")
             {
-                if (raporArsivSon >= 0 && arsiv > raporArsivSon) Kaydet("Raporlar: " + (arsiv - raporArsivSon) + " yeni rapor arşivlendi", 1);
-                if (raporKontrolSon >= 0 && kontrol > raporKontrolSon) Kaydet("Raporlar: " + (kontrol - raporKontrolSon) + " rapor kontrol bekliyor (Raporlar sayfasından onaylayın)", 2);
+                if (raporArsivSon >= 0 && arsiv > raporArsivSon) Kaydet("Raporlar: " + (arsiv - raporArsivSon) + " yeni rapor arşivlendi", 1, RaporOlayDetayi(p, arsiv - raporArsivSon, "Arşivlendi", "Fotoğrafın yerine PDF"));
+                if (raporKontrolSon >= 0 && kontrol > raporKontrolSon) Kaydet("Raporlar: " + (kontrol - raporKontrolSon) + " rapor kontrol bekliyor (Raporlar sayfasından onaylayın)", 2, RaporOlayDetayi(p, kontrol - raporKontrolSon, "Kontrol bekliyor"));
                 raporArsivSon = arsiv; raporKontrolSon = kontrol;
             }
             try
@@ -1651,10 +1668,10 @@ namespace Sem.Yonetici
             if (yeni) { tost.Top = TostHedefY() + Tema.S(18); tostAnim.Start(); }
         }
 
-        void Kaydet(string s, int tur = 0)
+        void Kaydet(string s, int tur = 0, string detay = "")
         {
-            if (InvokeRequired) { BeginInvoke((Action)(() => Kaydet(s, tur))); return; }
-            kayit.Items.Insert(0, new KayitListesi.Oge { Zaman = DateTime.Now, Metin = s, Tur = tur });
+            if (InvokeRequired) { BeginInvoke((Action)(() => Kaydet(s, tur, detay))); return; }
+            kayit.Items.Insert(0, new KayitListesi.Oge { Zaman = DateTime.Now, Metin = s, Tur = tur, Detay = detay ?? "" });
             // En çok 500 kayıt: eskiler sondan atılır (uzun açık kalan panelde liste şişmesin)
             if (kayit.Items.Count > 500) { kayit.BeginUpdate(); while (kayit.Items.Count > 450) kayit.Items.RemoveAt(kayit.Items.Count - 1); kayit.EndUpdate(); }
             if (!sayfaKayit.Visible && tur == 2) { menuKayit.Rozet = "!"; menuKayit.Invalidate(); }
