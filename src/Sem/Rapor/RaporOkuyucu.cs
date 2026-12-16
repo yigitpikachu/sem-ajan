@@ -221,7 +221,7 @@ namespace Sem.Rapor
                 var anne = Ilk("ANNE ADI"); var baba = Ilk("BABA ADI");
                 r.Veli = string.Join(" · ", new[] { anne != "" ? anne + " (anne)" : "", baba != "" ? baba + " (baba)" : "" }.Where(x => x != ""));
             }
-            if (r.Tur == "RAM")
+            if (r.Tur == "RAM" || r.Ocr)
             {
                 if (r.VeliTel == "")
                 {
@@ -235,7 +235,7 @@ namespace Sem.Rapor
                 }
                 if (r.VeliAdres == "")
                 {
-                    var am2 = Regex.Match(b, "^[ \\t]*" + D("ADRESİ") + @"[ \t]+([^\n]+)\n([^\n]*)", Ro);
+                    var am2 = Regex.Match(b, "^[^\\n]{0,6}?(?<![" + Harf + "])" + D("ADRES") + @"[İIl1!ı]?[ \t:.]+([^\n]+)\n([^\n]*)", Ro);
                     if (am2.Success)
                     {
                         string Kes(string x) { var i = Regex.Match(x, @"\s+[İI]L\s*/\s*[İI]L[ÇC]E|\s+" + D("OKULU") + @"|\s+" + D("SINIFI")); return (i.Success ? x.Substring(0, i.Index) : x).Trim(); }

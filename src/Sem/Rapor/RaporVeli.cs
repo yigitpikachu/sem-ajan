@@ -40,7 +40,7 @@ namespace Sem.Rapor
                     veli = Oku<VeliDosyasi>(VeliDosya) ?? new VeliDosyasi();
                     if (veli.Veliler == null) veli.Veliler = new Dictionary<string, VeliKaydi>();
                     if (veli.Taranan == null) veli.Taranan = new List<string>();
-                    if (veli.Surum < 2) { veli.Taranan.Clear(); veli.Surum = 2; } // 1.9.19: ayrıştırıcı gerçek RAM / ÇÖZGER örnekleriyle düzeltildi
+                    if (veli.Surum < 3) { veli.Taranan.Clear(); veli.Surum = 3; } // 1.9.19: ayrıştırıcı gerçek RAM / ÇÖZGER örnekleriyle düzeltildi
                     foreach (var v in veli.Veliler.Values) { v.Ad = v.Ad ?? ""; v.Tel = v.Tel ?? ""; v.Adres = v.Adres ?? ""; v.Tarih = v.Tarih ?? ""; v.Zaman = v.Zaman ?? ""; }
                 }
                 return veli;
@@ -123,6 +123,19 @@ namespace Sem.Rapor
                 { v.Veliler.Remove("AD:" + RaporOkuyucu.AdAnahtar(ad)); v.Veliler[a] = x; VeliKaydet(); }
                 r["ad"] = x?.Ad ?? ""; r["tel"] = x?.Tel ?? ""; r["adres"] = x?.Adres ?? ""; r["elle"] = x != null && x.Elle ? "1" : "0";
             }
+            return r;
+        }
+
+        /// <summary>Güncel raporu olup adresi bilinmeyen öğrenciler: her öğrencinin en yeni güncel raporunun kimliği (elle girilsin).</summary>
+        static Mesaj VeliEksik()
+        {
+            var v = VeliAl(); var r = Mesaj.Basari();
+            List<RaporKayit> l; lock (kilit) l = dizin.Where(k => k.Durum == "guncel").ToList();
+            var ids = new List<string>();
+            lock (veliKilit)
+                foreach (var g in l.GroupBy(k => VeliAnahtar(k.Tc, k.Ad)))
+                    if (!(v.Veliler.TryGetValue(g.Key, out var x) && x.Adres != "")) ids.Add(g.OrderByDescending(k => k.Tarih).First().Id);
+            r.Veri = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", ids));
             return r;
         }
 

@@ -137,6 +137,14 @@ namespace Sem.Arayuz
                 f.Gorunum.OnizlemeVeli("", "", "");
                 return Pencere(f);
             }));
+            l.Add(("31d-raporlar-adres-eksik", () =>
+            {
+                RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
+                var f = new RaporPenceresi(null);
+                f.CreateControl(); f.Gorunum.OnizlemeAdresEksik("r2", "r4", "r6", "r7"); f.Gorunum.OnizlemeSec("r4");
+                f.Gorunum.OnizlemeVeli("Ayşe Kılıç (anne)", "0532 000 00 00", "");
+                return Pencere(f);
+            }));
             l.Add(("32-raporlar-kontrol-bekleyen", () =>
             {
                 RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();

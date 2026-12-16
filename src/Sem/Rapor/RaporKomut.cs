@@ -57,6 +57,7 @@ namespace Sem.Rapor
                 case "RAPOR_FOTO": return Izinli(yetki, false) ?? FotoVer(m["ids"]);
                 // ---- Yönetme ("Yönet" izni)
                 case "RAPOR_VELI": return Izinli(yetki, true) ?? VeliVer(m["tc"] ?? "", m["ad"] ?? "");
+                case "RAPOR_VELI_EKSIK": return Izinli(yetki, true) ?? VeliEksik();
                 case "RAPOR_VELI_YAZ": return Izinli(yetki, true) ?? Kaydet(VeliYaz(m["tc"] ?? "", m["ad"] ?? "", m["veli"], m["tel"], m["adres"]), kim, kullanici, "veli bilgisini düzeltti", m["ad"]);
                 case "RAPOR_ICE_AKTAR": return Izinli(yetki, true) ?? IceAktar(m);
                 case "RAPOR_KARAR": return Izinli(yetki, true) ?? Kaydet(Karar(m), kim, kullanici, "kontrol / düzeltme", m["islem"] + " " + m["ad"]);
