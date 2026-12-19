@@ -50,7 +50,24 @@ namespace Sem.Rapor
         static void VeliKaydet() { lock (veliKilit) Yaz(VeliDosya, veli); }
 
         /// <summary>Öğrenci anahtarı: geçerli TC, yoksa "AD:" + sadeleştirilmiş ad.</summary>
-        static string VeliAnahtar(string tc, string ad) => tc != "" && !tc.StartsWith("AD:") ? tc : "AD:" + RaporOkuyucu.AdAnahtar(ad);
+        internal static string VeliAnahtar(string tc, string ad) => !string.IsNullOrEmpty(tc) && !tc.StartsWith("AD:") ? tc : "AD:" + RaporOkuyucu.AdAnahtar(ad);
+
+        // kilit ve veliKilit altında. Yalnız adla kayıt varsa dizini bir kez tara.
+        static ILookup<string, string> VeliAdEslesmeleri() =>
+            dizin.Where(k => k.Durum == "guncel" || k.Durum == "eski")
+                 .ToLookup(k => VeliAnahtar("", k.Ad), k => k.Tc);
+
+        // TC sonradan öğrenilince yeni bir PDF'den okunan bilgi, adla kaydedilmiş
+        // elle düzeltmeyi gölgelemesin. Adı hâlâ başka bir öğrenci kullanıyorsa taşıma.
+        static string VeliKayitAnahtari(VeliDosyasi v, string anahtar, string ad, Lazy<ILookup<string, string>> eslesmeler)
+        {
+            if (anahtar.Length != 11 || anahtar.StartsWith("AD:") || string.IsNullOrWhiteSpace(ad)) return anahtar;
+            if (v.Veliler.TryGetValue(anahtar, out var mevcut) && mevcut.Elle) return anahtar;
+            var adAnahtari = VeliAnahtar("", ad);
+            if (!v.Veliler.TryGetValue(adAnahtari, out var eski) || (mevcut != null && !eski.Elle)) return anahtar;
+            var tcler = eslesmeler.Value[adAnahtari];
+            return tcler.Any() && tcler.All(tc => tc == anahtar) ? adAnahtari : anahtar;
+        }
 
         /// <summary>Raporda bulunan veli bilgisini kaydeder: elle yazılana dokunmaz; boş alan dolar; daha yeni rapor eskisinin yerine geçer.</summary>
         static void VeliIsle(RaporKayit k, RaporBilgi b)
@@ -115,12 +132,13 @@ namespace Sem.Rapor
         static Mesaj VeliVer(string tc, string ad)
         {
             var v = VeliAl(); var r = Mesaj.Basari();
-            lock (veliKilit)
+            lock (kilit) lock (veliKilit)
             {
-                var a = VeliAnahtar(tc, ad); VeliKaydi x;
+                var a = VeliAnahtar(tc, ad);
+                var kaynak = VeliKayitAnahtari(v, a, ad, new Lazy<ILookup<string, string>>(VeliAdEslesmeleri));
+                v.Veliler.TryGetValue(kaynak, out var x);
                 // TC sonradan öğrenildiyse ad anahtarlı kayıt TC'ye taşınır
-                if (!v.Veliler.TryGetValue(a, out x) && a.Length == 11 && ad != "" && v.Veliler.TryGetValue("AD:" + RaporOkuyucu.AdAnahtar(ad), out x))
-                { v.Veliler.Remove("AD:" + RaporOkuyucu.AdAnahtar(ad)); v.Veliler[a] = x; VeliKaydet(); }
+                if (kaynak != a) { v.Veliler.Remove(kaynak); v.Veliler[a] = x; VeliKaydet(); }
                 r["ad"] = x?.Ad ?? ""; r["tel"] = x?.Tel ?? ""; r["adres"] = x?.Adres ?? ""; r["elle"] = x != null && x.Elle ? "1" : "0";
             }
             return r;
@@ -133,14 +151,15 @@ namespace Sem.Rapor
         static Mesaj VeliEksik()
         {
             var v = VeliAl(); var r = Mesaj.Basari();
-            List<RaporKayit> l; lock (kilit) l = dizin.Where(k => k.Durum == "guncel" && k.Tur == "RAM").ToList();
             var satir = new List<string>();
-            lock (veliKilit)
-                foreach (var g in l.GroupBy(k => VeliAnahtar(k.Tc, k.Ad)))
+            var eslesmeler = new Lazy<ILookup<string, string>>(VeliAdEslesmeleri);
+            lock (kilit) lock (veliKilit)
+                foreach (var g in dizin.Where(k => k.Durum == "guncel" && k.Tur == "RAM").GroupBy(k => VeliAnahtar(k.Tc, k.Ad)))
                 {
-                    v.Veliler.TryGetValue(g.Key, out var x);
+                    var rapor = g.OrderByDescending(k => k.Tarih).First();
+                    v.Veliler.TryGetValue(VeliKayitAnahtari(v, g.Key, rapor.Ad, eslesmeler), out var x);
                     var neden = VeliNedeni(x);
-                    if (neden != "") satir.Add(g.OrderByDescending(k => k.Tarih).First().Id + "|" + neden);
+                    if (neden != "") satir.Add(rapor.Id + "|" + neden);
                 }
             r.Veri = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", satir));
             return r;
@@ -149,10 +168,12 @@ namespace Sem.Rapor
         /// <summary>Boşsa ya da şüpheliyse nedeni (adres yok, adres şüpheli, telefon yok, telefon şüpheli); tamamsa "".</summary>
         static string VeliNedeni(VeliKaydi x)
         {
+            // Elle yazılan bilgi şüpheli sayılmaz; yalnız boş kalan alan listede tutar.
+            bool elle = x?.Elle == true;
             var nedenler = new List<string>();
             var adres = x?.Adres ?? ""; var tel = x?.Tel ?? "";
-            if (adres == "") nedenler.Add("adres yok");
-            else
+            if (string.IsNullOrWhiteSpace(adres)) nedenler.Add("adres yok");
+            else if (!elle)
             {
                 int harf = adres.Count(char.IsLetter), rakam = adres.Count(char.IsDigit);
                 bool kurum = System.Text.RegularExpressions.Regex.IsMatch(RaporOkuyucu.Katla(adres.ToUpper(new System.Globalization.CultureInfo("tr-TR"))), "HASTANE|MUDURLUGU|BAKANLIGI|REHBERLIK|ARASTIRMA|UNIVERSITE|OKULU");
@@ -160,7 +181,7 @@ namespace Sem.Rapor
                 if (adres.Length < 15 || rakam == 0 || kurum || bozuk) nedenler.Add("adres şüpheli");
             }
             if (tel == "") nedenler.Add("telefon yok");
-            else if (new string(tel.Where(char.IsDigit).ToArray()) is string d && !(d.Length == 11 && d.StartsWith("05"))) nedenler.Add("telefon şüpheli");
+            else if (!elle && new string(tel.Where(char.IsDigit).ToArray()) is string d && !(d.Length == 11 && d.StartsWith("05"))) nedenler.Add("telefon şüpheli");
             return string.Join(", ", nedenler);
         }
 
@@ -174,8 +195,13 @@ namespace Sem.Rapor
                 if (yeni.Ad.Length > 80 || yeni.Tel.Length > 40 || yeni.Adres.Length > 300) return Mesaj.Hata("Bilgi çok uzun.");
                 if (v.Veliler.TryGetValue(a, out var eski)) yeni.Tarih = eski.Tarih;
                 v.Veliler[a] = yeni; // boşsa da kalır: "Elle" işareti rapordan yeniden doldurmayı engeller
+                try { VeliKaydet(); }
+                catch
+                {
+                    if (eski == null) v.Veliler.Remove(a); else v.Veliler[a] = eski;
+                    throw;
+                }
             }
-            VeliKaydet();
             return Mesaj.Basari();
         }
     }
