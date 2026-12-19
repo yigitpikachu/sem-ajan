@@ -45,10 +45,8 @@ namespace Sem.Ajan
             try { EventWaitHandle ys; if (EventWaitHandle.TryOpenExisting(@"Local\SemYeniSurum", out ys)) using (ys) ys.Set(); } catch { }
             try { PaneliGeriGetir(); } catch { }
             // Ana bilgisayarda Sem Ajan simgesi varken ayrı "Sem Paylaş" simgesi gösterilmez (ikisi tek simgede)
-            var simgeBekci = new System.Windows.Forms.Timer { Interval = 10000 };
-            simgeBekci.Tick += (s, e) => TepsiAyarla(paylasimAcik);
-            simgeBekci.Start();
-            TepsiAyarla(false); // paylaşım ayarı gelmeden de "Sorun bildir" hazır olsun
+            TepsiAyarla(false);
+            TepsiSimgesi.Goster(tepsi, ExitThread, PanelAcik);
         }
 
         /// <summary>Dosyaya sağ tık > Gönder > "Sem Paylaş".</summary>
@@ -129,11 +127,9 @@ namespace Sem.Ajan
         void TepsiAyarla(bool acik)
         {
             paylasimAcik = acik;
-            if (PanelAcik()) { if (tepsi != null) { tepsi.Visible = false; tepsi.Dispose(); tepsi = null; } return; }
             if (tepsi == null)
             {
-                tepsi = new NotifyIcon { Visible = true };
-                try { tepsi.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+                tepsi = new NotifyIcon { Icon = ModernForm.UygulamaIkonu };
                 var m = new TepsiMenusu();
                 var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => PaylasAc());
                 var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => KlasorAc(kokKlasor));
@@ -149,6 +145,20 @@ namespace Sem.Ajan
             }
             foreach (var o in paylasimOgeleri) o.Visible = acik;
             tepsi.Text = acik ? "Sem Paylaş: dosya gönder" : "Sem: sorun bildir";
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && tepsi != null)
+            {
+                var menu = tepsi.ContextMenuStrip;
+                tepsi.Dispose();
+                tepsi = null;
+                menu?.Dispose();
+                duvarBekci.Dispose();
+                gizli.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         static bool RaporErisimiVar()
@@ -315,8 +325,7 @@ namespace Sem.Ajan
                     break;
                 }
                 case "CIK":
-                    TepsiAyarla(false);
-                    Environment.Exit(0);
+                    ExitThread();
                     break;
                 case "KILITLE":
                     Yerel.LockWorkStation();

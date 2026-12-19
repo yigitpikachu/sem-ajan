@@ -1400,6 +1400,7 @@ namespace Sem.Yonetici
         {
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
             BackColor = Renk.Yuzey; DoubleBuffered = true; KeyPreview = true; Font = Tema.Yazi(Tema.Pt.Govde);
+            Tema.AcilirCerceveKur(this);
             ClientSize = Tema.S(330, 300);
             Deactivate += (s, e) => Close();
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
@@ -1448,21 +1449,11 @@ namespace Sem.Yonetici
         /// <summary>Basılı tutulması gereken satıra kısa basılınca ipucu yazısı kısa süre değişir.</summary>
         string KisaUyari { set { Text = value; } }
 
-        protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ClassStyle |= 0x20000; return c; } }
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            dwmYuvarlak = Tema.KoseleriYuvarla(Handle);
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            Tema.Kaliteli(e.Graphics);
-            Tema.PencereKenari(e.Graphics, Width, Height, dwmYuvarlak, Tema.S(12));
+            Tema.PencereKenari(e.Graphics, ClientSize);
         }
-        bool dwmYuvarlak;
 
         protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); }
     }

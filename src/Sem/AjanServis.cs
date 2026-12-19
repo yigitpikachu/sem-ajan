@@ -637,7 +637,24 @@ namespace Sem.Ajan
                             && ad.StartsWith("Sem.exe", StringComparison.OrdinalIgnoreCase) && ad.EndsWith(".eski", StringComparison.OrdinalIgnoreCase);
                 if (!eski) return;
                 uint pid; if (!GetNamedPipeClientProcessId(p.SafePipeHandle, out pid)) return;
-                using (var sur = Process.GetProcessById((int)pid)) { sur.Kill(); sur.WaitForExit(5000); }
+                using (var sur = Process.GetProcessById((int)pid))
+                {
+                    // Yalnız doğrulanan eski ekran bağlantısına çıkış isteği gönder.
+                    // Böylece NotifyIcon, süreç ve tek örnek kilidi kapanmadan kaldırılır.
+                    try
+                    {
+                        var cik = Encoding.UTF8.GetBytes(EkranHatti.Paketle(new[] { "CIK" }) + "\n");
+                        p.WriteAsync(cik, 0, cik.Length).Wait(500);
+                    }
+                    catch (IOException) { }
+                    catch (AggregateException) { }
+                    if (!sur.WaitForExit(3000))
+                    {
+                        Gunluk.Yaz("Eski ekran çıkış isteğine yanıt vermedi, zorla kapatılıyor");
+                        sur.Kill();
+                        sur.WaitForExit(5000);
+                    }
+                }
                 sonEkranBaslatma = DateTime.MinValue;
                 Gunluk.Yaz("Ekran kanalı: güncellemeden kalan eski ekran süreci kapatıldı, yenisi açılıyor");
             }

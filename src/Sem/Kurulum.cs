@@ -74,9 +74,22 @@ namespace Sem
 
         static void DigerSemleriKapat()
         {
-            int ben = Process.GetCurrentProcess().Id;
+            int ben;
+            using (var kurulum = Process.GetCurrentProcess()) ben = kurulum.Id;
             foreach (var p in Process.GetProcessesByName("Sem"))
-                if (p.Id != ben) { try { p.Kill(); p.WaitForExit(5000); } catch { } }
+            using (p)
+            {
+                if (p.Id == ben) continue;
+                try
+                {
+                    // Yalnız kurulu kopya. Aynı adda başka programlara dokunma.
+                    if (!string.Equals(p.MainModule.FileName, AjanAyar.KurulumExe, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (TepsiSimgesi.CikisIste(p) || p.HasExited) continue;
+                    p.Kill();
+                    p.WaitForExit(5000);
+                }
+                catch { }
+            }
         }
 
         /// <summary>Kendini Program Files\Sem\Sem.exe olarak kopyalar. Çalışan eski exe kilitliyse önce adını değiştirir

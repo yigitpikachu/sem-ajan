@@ -17,13 +17,13 @@ namespace Sem.Yonetici
 {
     public partial class AnaForm : Form
     {
-        readonly List<Pc> pcler = Depo.ListeOku();
+        readonly List<Pc> pcler;
         readonly object pcKilit = new object();
         readonly Dictionary<string, PcKart> kartlar = new Dictionary<string, PcKart>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, GrupBaslik> basliklar = new Dictionary<string, GrupBaslik>();
         readonly System.Windows.Forms.Timer yenile, onizlemeZaman;
         int yenileniyor, onizleniyor;
-        YonetimAyar ayarlar = YonetimAyar.Oku();
+        YonetimAyar ayarlar;
 
         // Saatin yanında çalışma
         readonly bool tepsiModu;
@@ -57,8 +57,11 @@ namespace Sem.Yonetici
 
         readonly string acJetonu;
 
-        public AnaForm(bool tepsiModu, EventWaitHandle gosterSinyali, string acJetonu = "")
+        public AnaForm(bool tepsiModu, EventWaitHandle gosterSinyali, string acJetonu = "", bool onizleme = false)
         {
+            onizlemeModu = onizleme;
+            pcler = onizleme ? new List<Pc>() : Depo.ListeOku();
+            ayarlar = onizleme ? new YonetimAyar() : YonetimAyar.Oku();
             this.acJetonu = acJetonu ?? "";
             this.tepsiModu = tepsiModu; gorunurIzin = !tepsiModu;
             Text = "Sem Ajan";
@@ -237,17 +240,13 @@ namespace Sem.Yonetici
             OzellikleriUygula();
 
             // ------------------------------------------------ Saatin yanındaki simge
-            tepsi = new NotifyIcon { Icon = Icon, Text = "Sem Ajan", Visible = true };
+            tepsi = new NotifyIcon { Icon = Icon, Text = "Sem Ajan" };
+            Disposed += (s, e) => tepsi.Dispose();
             tepsi.MouseUp += (s, e) =>
             {
                 if (e.Button == MouseButtons.Left) Guvenli(TepsiPaneli);
                 else if (e.Button == MouseButtons.Right)
-                    new AcilirMenu().Ekle("Paneli aç", Ik.Ac, () => Guvenli(PaneliAc))
-                        .Ekle("Sabah durumu", Ik.Gunes, () => Guvenli(() => SabahKarti(true)))
-                        .Ekle(ToplantiAcik ? "Toplantı modunu bitir (" + ToplantiSaati + ")" : "Toplantı modu…", Ik.Duraklat, () => Guvenli(ToplantiDegistir))
-                        .Ekle("Dosya gönder…", Ik.Paylas, () => { try { Process.Start(AjanAyar.KurulumExe, "/paylas"); } catch { } })
-                        .Ekle("Sem Dosyalar klasörü", Ik.Klasor, () => { try { Process.Start("explorer.exe", "\"" + Sem.Ajan.Klasorler.Kok + "\""); } catch { } })
-                        .Ayrac().Ekle("Sem Ajan'dan çık", Ik.Kapat, Cik).ImlecteGoster(this);
+                    YonetimTepsiMenusu().ImlecteGoster(this);
             };
             tepsi.BalloonTipClicked += (s, e) => Guvenli(PaneliAc);
 
@@ -264,6 +263,9 @@ namespace Sem.Yonetici
                 Basla();
             };
             if (tepsiModu) { CreateHandle(); BeginInvoke((Action)TepsideBasla); }
+
+            if (onizleme) return;
+            TepsiSimgesi.Goster(tepsi, Cik);
 
             // Güncellemeden sonra yeni sürümle açılan ekran tarafı "yeni sürüm var" sinyali verir: zamanlayıcıyı beklemeden geç.
             new Thread(() =>
@@ -456,13 +458,11 @@ namespace Sem.Yonetici
         void Cik()
         {
             cikiliyor = true;
-            try { tepsi.Visible = false; tepsi.Dispose(); } catch { }
             Application.Exit();
         }
 
         // ------------------------------------------------------------------ Kenarlıksız pencere
         int Kenar => Tema.S(5);
-        int KoseYaricap => Tema.S(7);
         PencereDugmeleri pencereDugmeleri;
         bool dwmYuvarlak;
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ReleaseCapture();
@@ -535,7 +535,7 @@ namespace Sem.Yonetici
             using (var b = new SolidBrush(Renk.YanMenu)) g.FillRectangle(b, 0, 0, yan.Right, Height);
             Tema.Kaliteli(g);
             if (dwmYuvarlak) return; // Windows 11 kenarı kendi çizer
-            Tema.PencereKenari(g, Width, Height, false, 0);
+            Tema.PencereKenari(g, ClientSize, false);
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr r, IntPtr rgn, uint flags);
@@ -590,9 +590,16 @@ namespace Sem.Yonetici
                 e.Cancel = true; Hide();
                 return;
             }
-            try { tepsi.Visible = false; } catch { }
             base.OnFormClosing(e);
         }
+
+        internal AcilirMenu YonetimTepsiMenusu() =>
+            new AcilirMenu().Ekle("Paneli aç", Ik.Ac, () => Guvenli(PaneliAc))
+                .Ekle("Sabah durumu", Ik.Gunes, () => Guvenli(() => SabahKarti(true)))
+                .Ekle(ToplantiAcik ? "Toplantı modunu bitir (" + ToplantiSaati + ")" : "Toplantı modu…", Ik.Duraklat, () => Guvenli(ToplantiDegistir))
+                .Ekle("Dosya gönder…", Ik.Paylas, () => { try { Process.Start(AjanAyar.KurulumExe, "/paylas"); } catch { } })
+                .Ekle("Sem Dosyalar klasörü", Ik.Klasor, () => { try { Process.Start("explorer.exe", "\"" + Sem.Ajan.Klasorler.Kok + "\""); } catch { } })
+                .Ayrac().Ekle("Sem Ajan'dan çık", Ik.Kapat, Cik);
 
         void TepsiPaneli() => TepsiPaneliOlustur().Show();
 

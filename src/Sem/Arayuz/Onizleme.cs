@@ -21,6 +21,7 @@ namespace Sem.Arayuz
             var klasor = args.FirstOrDefault() ?? "onizleme";
             var filtre = args.Skip(1).FirstOrDefault() ?? "";
             Directory.CreateDirectory(klasor);
+            Yonetici.Depo.OnizlemeKlasoru = klasor;
             int n = 0;
             foreach (var (ad, uret) in Sahneler())
             {
@@ -79,7 +80,15 @@ namespace Sem.Arayuz
             var ic = new Bitmap(c.Width, c.Height, PixelFormat.Format32bppRgb);
             using (var g = Graphics.FromImage(ic)) Ciz(c, ic, g, true);
             var dis = new Bitmap(c.Width + pay * 2, c.Height + pay * 2);
-            using (var g = Graphics.FromImage(dis)) { g.Clear(Arka); g.DrawImage(ic, pay, pay); }
+            using (var g = Graphics.FromImage(dis))
+            {
+                g.Clear(pay == 0 ? Color.Transparent : Arka);
+                g.TranslateTransform(pay, pay);
+                if (c.Region != null) g.IntersectClip(c.Region);
+                else if (c is ModernForm || c is AcilirMenu || c is TepsiMenusu || c is Yonetici.TepsiPanel)
+                    using (var bolge = Tema.PencereBolgesi(c.ClientSize)) g.IntersectClip(bolge);
+                g.DrawImageUnscaled(ic, 0, 0);
+            }
             ic.Dispose();
             if (c is Form ff) ff.Dispose();
             return dis;

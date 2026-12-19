@@ -110,6 +110,31 @@ namespace Sem.Arayuz
             return d;
         }
 
+        static Bitmap UzunRaporProfili(bool altta)
+        {
+            var d = RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
+            var ogrenci = d.Kayitlar.First(k => k.Id == "r2");
+            for (int i = 2; i <= 7; i++)
+            {
+                int gun = -365 * i - 3;
+                d.Kayitlar.Add(new RKayit
+                {
+                    Id = "eski" + i, Ad = ogrenci.Ad, Tc = ogrenci.Tc, Durum = "eski", Tur = "RAM", Alt = "",
+                    Tarih = Gun(gun), Bitis = Gun(gun + 364), Eklendi = Zaman(gun, 10), No = (9000000 - i).ToString(),
+                    Dosya = "ornek.pdf", Gonderen = "Telegram", Neden = "", Metin = ""
+                });
+            }
+            var f = new RaporPenceresi(null);
+            f.CreateControl();
+            f.Gorunum.OnizlemeSec(ogrenci.Id);
+            f.Gorunum.OnizlemeVeli("Ayşe Kaya (anne)\nMehmet Kaya (baba)\nElif Kaya (yakını)",
+                "0532 000 00 00\n0532 000 00 01\n0532 000 00 02",
+                "Örnek Mahallesi, Deneme Sokak, Çınar Sitesi, B Blok, Kat 3, Daire 12, Kadıköy / İstanbul");
+            f.ClientSize = Tema.S(1040, 624);
+            if (altta) f.Gorunum.OnizlemeProfilAltaKaydir();
+            return Pencere(f);
+        }
+
         static void RaporSahneleri(List<(string, Func<Bitmap>)> l)
         {
             l.Add(("29-raporlar-kurulmamis", () => { RaporGorunumu.OnizlemeDurum = null; return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 8, null); }));
@@ -151,6 +176,8 @@ namespace Sem.Arayuz
                 var f = new VeliForm(null, k, "Ayşe Kılıç (anne)", "0532 000 00", "Örnek Mah.", "Mert Arslan");
                 return Pencere(f);
             }));
+            l.Add(("31f-raporlar-profil-ust", () => UzunRaporProfili(false)));
+            l.Add(("31g-raporlar-profil-alt", () => UzunRaporProfili(true)));
             l.Add(("32-raporlar-kontrol-bekleyen", () =>
             {
                 RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
@@ -243,10 +270,7 @@ namespace Sem.Arayuz
                  .Ayrac().Ekle("TC kimlik no kopyala", Ik.Kopyala, null).Ekle("Rapor no kopyala", Ik.Kopyala, null)
                  .Ayrac().Ekle("Düzelt…", Ik.Duzenle, null).Ekle("Arşivden kaldır", Ik.Sil, null, true);
                 m.Yerlestir();
-                var b = new Bitmap(m.Width + 48, m.Height + 48);
-                using (var g = Graphics.FromImage(b)) { g.Clear(Arka); using (var b1 = new Bitmap(m.Width, m.Height)) { using (var g1 = Graphics.FromImage(b1)) m.Ciz(g1); g.DrawImage(b1, 24, 24); } }
-                m.Dispose();
-                return b;
+                return Pencere(m);
             }));
         }
     }

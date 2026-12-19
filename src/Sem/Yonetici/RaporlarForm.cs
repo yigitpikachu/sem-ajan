@@ -741,6 +741,8 @@ namespace Sem.Yonetici
     /// </summary>
     class RaporDenetci : Control
     {
+        readonly Panel kaydirma = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
+        public readonly Panel Kutu;
         RKayit k; List<RKayit> gecmis = new List<RKayit>();
         bool yonetir;
         public readonly Buton AcBtn, YazdirBtn;
@@ -756,7 +758,8 @@ namespace Sem.Yonetici
         public void VeliAyarla(string anahtar, string ad, string tel, string adres, bool elle, string hata)
         {
             if (anahtar != veliAnahtar) return;
-            veliVar = hata == ""; veliAd = ad; veliTel = tel; veliAdres = adres; veliElle = elle; veliHata = hata; Invalidate();
+            veliVar = hata == ""; veliAd = ad; veliTel = tel; veliAdres = adres; veliElle = elle; veliHata = hata;
+            Yerlestir();
         }
         readonly List<(RectangleF alan, Action tik)> tiklar = new List<(RectangleF, Action)>();
         int uzerinde = -1, dugmeH; string kopyalandi = "";
@@ -800,6 +803,10 @@ namespace Sem.Yonetici
                 if (k.Durum == "kontrol") Ac?.Invoke(k); else Yazdir?.Invoke(k);
             };
             Controls.Add(AcBtn); Controls.Add(YazdirBtn);
+            // Çizim ve düğmeler birlikte kayar. Tekerlek iletisi düğmelerden de üst panele ulaşır.
+            kaydirma.Controls.Add(this);
+            Kutu = InceKaydirma.Sar(kaydirma);
+            Kutu.Resize += (s, e) => Yerlestir();
             kopyaZaman.Tick += (s, e) => { kopyaZaman.Stop(); kopyalandi = ""; Invalidate(); };
             Goster(null, null, false);
         }
@@ -807,7 +814,7 @@ namespace Sem.Yonetici
 
         public RKayit Kayit => k;
         /// <summary>Veli bilgisi bölümünü açar (yoksa arşiv bilgisayarından ister).</summary>
-        public void VeliAc() { veliAcik = true; if (VeliGorunur && !veliVar) VeliIste?.Invoke(k); Invalidate(); }
+        public void VeliAc() { veliAcik = true; if (VeliGorunur && !veliVar) VeliIste?.Invoke(k); Yerlestir(); }
 
         public void Goster(RKayit kayit, IEnumerable<RKayit> ogrenciRaporlari, bool yonetir)
         {
@@ -816,17 +823,28 @@ namespace Sem.Yonetici
             var fa = string.Join(",", gecmis.Where(x => x.Durum == "guncel" || x.Durum == "eski").Select(x => x.Id).Take(8));
             if (fa != fotoAnahtar) { fotoAnahtar = fa; foto = null; fotoZemin?.Dispose(); fotoZemin = null; }
             var va = VeliAnahtari(k);
-            if (va != veliAnahtar) { veliAnahtar = va; veliVar = false; veliHata = ""; veliAd = veliTel = veliAdres = ""; if (VeliGorunur && veliAcik) VeliIste?.Invoke(k); }
+            if (va != veliAnahtar)
+            {
+                kaydirma.AutoScrollPosition = Point.Empty;
+                veliAnahtar = va; veliVar = false; veliHata = ""; veliAd = veliTel = veliAdres = "";
+                if (VeliGorunur && veliAcik) VeliIste?.Invoke(k);
+            }
             bool kontrol = k?.Durum == "kontrol";
             bool liste = k != null && k.ListeSatiri;
             AcBtn.Text = liste ? (yonetir ? "Eşleştir" : "Raporu aç") : kontrol && yonetir ? "Kontrol et" : "Aç";
             AcBtn.Ikon = liste ? (yonetir ? Ik.Tik : Ik.Goz) : kontrol && yonetir ? Ik.Duzenle : Ik.Goz;
             YazdirBtn.Text = liste ? (yonetir ? "Raporu aç" : "Yazdır") : kontrol ? "Dosyayı aç" : "Yazdır"; YazdirBtn.Ikon = liste ? (yonetir ? Ik.Goz : Ik.Yazdir) : kontrol ? Ik.Ac : Ik.Yazdir;
-            Duzen(null);
-            Invalidate();
+            Yerlestir();
         }
 
-        protected override void OnResize(EventArgs e) { base.OnResize(e); Duzen(null); }
+        void Yerlestir()
+        {
+            // Sar, yerel çubuğu gizlemek için iç paneli genişletir. Görünen genişliği kullan.
+            Width = Kutu.ClientSize.Width;
+            Height = Math.Max(Kutu.ClientSize.Height, Duzen(null));
+            tiklar.Clear(); uzerinde = -1;
+            Kutu.Invalidate(true);
+        }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -894,11 +912,11 @@ namespace Sem.Yonetici
             }
         }
 
-        /// <summary>Yerleşim ve çizim tek yerde: g null ise yalnız düğmeler yerleşir.</summary>
-        void Duzen(Graphics g)
+        /// <summary>İçerik yüksekliğini döndürür. Düğmeler yalnız ölçüm sırasında yerleşir.</summary>
+        int Duzen(Graphics g)
         {
             bool ciz = g != null;
-            if (k == null) { AcBtn.Visible = YazdirBtn.Visible = false; return; }
+            if (k == null) { AcBtn.Visible = YazdirBtn.Visible = false; return 0; }
             Graphics olc = g ?? CreateGraphics();
             try
             {
@@ -1019,8 +1037,8 @@ namespace Sem.Yonetici
                         int hi = tiklar.Count; var kk = k;
                         tiklar.Add((new RectangleF(x, y, w - (veliAcik && veliVar ? Tema.S(28) : 0), hh), () =>
                         {
-                            veliAcik = !veliAcik; Invalidate();
-                            if (veliAcik && !veliVar) VeliIste?.Invoke(kk);
+                            if (!veliAcik) VeliAc();
+                            else { veliAcik = false; Yerlestir(); }
                         }));
                         var hr = hi == uzerinde ? Renk.Yazi2 : Renk.Yazi3;
                         Tema.Ikon(g, veliAcik ? Ik.AsagiOk : Ik.Sag, new RectangleF(x - Tema.S(2), y + (hh - Tema.S(16)) / 2f, Tema.S(16), Tema.S(16)), 12, hr);
@@ -1048,7 +1066,7 @@ namespace Sem.Yonetici
                             foreach (var (etiket, alan, deger) in new[] { ("Veli", "ad", veliAd), ("Telefon", "tel", veliTel), ("Adres", "adres", veliAdres) })
                             {
                                 float vw = w - Tema.S(16) - lw2 - Tema.S(22);
-                                float th = deger == "" ? Tema.S(18) : Math.Min((float)Math.Ceiling(olc.MeasureString(deger, fv, (int)vw).Height), Tema.S(54));
+                                float th = deger == "" ? Tema.S(18) : (float)Math.Ceiling(olc.MeasureString(deger, fv, (int)vw).Height);
                                 float rh2 = Math.Max(Tema.S(22), th + Tema.S(6));
                                 if (ciz)
                                 {
@@ -1079,12 +1097,12 @@ namespace Sem.Yonetici
                     if (ciz) Tema.YaziCiz(g, "Öğrencinin raporları", Tema.YaziKalin(Tema.Pt.Etiket), Renk.Yazi3, new RectangleF(x, y, w, Tema.S(16)));
                     y += Tema.S(24);
                     float sh2 = Tema.S(34);
-                    var liste = gecmis.Take(Math.Max(1, (int)((Height - y - Tema.S(24)) / sh2))).ToList();
+                    float listeH = gecmis.Count * sh2 + Tema.S(8);
                     if (ciz)
                     {
-                        Tema.Doldur(g, new RectangleF(x, y, w, liste.Count * sh2 + Tema.S(8)), Tema.S(Olcu.KartYaricap), Renk.Alan);
+                        Tema.Doldur(g, new RectangleF(x, y, w, listeH), Tema.S(Olcu.KartYaricap), Renk.Alan);
                         float sy = y + Tema.S(4);
-                        foreach (var r in liste)
+                        foreach (var r in gecmis)
                         {
                             var alan = new RectangleF(x + Tema.S(4), sy, w - Tema.S(8), sh2);
                             int i = tiklar.Count; var rr = r;
@@ -1100,7 +1118,9 @@ namespace Sem.Yonetici
                             sy += sh2;
                         }
                     }
+                    y += listeH;
                 }
+                return (int)Math.Ceiling(y + Tema.S(16));
             }
             finally { if (g == null) olc.Dispose(); }
         }
@@ -1279,6 +1299,8 @@ namespace Sem.Yonetici
             tablo.Kopya += kopya;
             tablo.SelectedIndexChanged += (s, e) => DenetciGoster();
             denetci = new RaporDenetci();
+            // Gizli önizleme formunda AutoScrollPosition için panel önceden oluşturulmalı.
+            if (OnizlemeDurum != null) denetci.Kutu.CreateControl();
             denetci.Kopya += kopya;
             denetci.VeliIste += VeliAl; denetci.VeliDuzenle += VeliDuzenle;
             denetci.VeliKopya += (alan, deger) => Kopyala(deger, alan + " kopyalandı");
@@ -1295,7 +1317,7 @@ namespace Sem.Yonetici
             bilgiZaman.Tick += (s, e) => { bilgiZaman.Stop(); bilgi.ForeColor = Renk.Yazi2; bilgi.Text = AltBilgi(); };
 
             ust.Controls.Add(ara);
-            Controls.Add(ust); Controls.Add(denetci); foreach (var h in haplar) Controls.Add(h); Controls.Add(ogrBar); Controls.Add(ozet); Controls.Add(tbas);
+            Controls.Add(ust); Controls.Add(denetci.Kutu); foreach (var h in haplar) Controls.Add(h); Controls.Add(ogrBar); Controls.Add(ozet); Controls.Add(tbas);
             Controls.Add(InceKaydirma.Sar(tablo)); Controls.Add(bilgi); Controls.Add(geriAl);
             RaporIstemci.GeciciTemizle();
             Resize += (s, e) => Diz();
@@ -1326,7 +1348,7 @@ namespace Sem.Yonetici
             // Sağda ayrıntı paneli (dar pencerede gizlenir)
             bool dg = w >= Tema.S(820);
             int dw = dg ? Tema.S(Olcu.Denetci + 20) : 0;
-            if (dg) denetci.SetBounds(w - dw, y, dw, Height - y); else denetci.SetBounds(-Tema.S(4000), y, Tema.S(300), Tema.S(100));
+            if (dg) denetci.Kutu.SetBounds(w - dw, y, dw, Height - y); else denetci.Kutu.SetBounds(-Tema.S(4000), y, Tema.S(300), Tema.S(100));
             int lx = pay, lw = w - dw - pay - (dg ? Tema.S(20) : pay);
             y += Tema.S(panelde ? 4 : 14);
 
@@ -1382,7 +1404,7 @@ namespace Sem.Yonetici
             }
             denetci.Goster(k, gecmis, d != null && d.Yonetir);
             if (filtre == "adres" && k != null) denetci.VeliAc();
-            FotoYukle();
+            if (OnizlemeDurum == null) FotoYukle();
         }
 
         /// <summary>Öğrenci fotoğrafları (anahtar: rapor kimlikleri); null = raporlarında fotoğraf yok. Pencere açıkken bir kez sorulur.</summary>
@@ -1692,15 +1714,14 @@ namespace Sem.Yonetici
 
             const string baslik = "Eski raporları içe aktar";
             string ozetMetni = "";
-            using (var f = new Form { Text = baslik, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
-                ClientSize = Tema.S(600, 144), MaximizeBox = false, MinimizeBox = false, BackColor = Renk.Zemin })
+            using (var f = new ModernForm(baslik, 616, 206))
             using (var iptal = new CancellationTokenSource())
             {
                 var durum = Yazi.Etiket("PDF dosyaları aranıyor…", Tema.Pt.Govde, false, Renk.Yazi2, false);
-                durum.SetBounds(Tema.S(16), Tema.S(14), Tema.S(568), Tema.S(76));
+                durum.SetBounds(0, 0, f.Icerik.Width, Tema.S(76));
                 var dur = new Buton("Durdur", Ik.Sil, ButonTuru.Ikincil);
-                dur.Location = new Point(f.ClientSize.Width - dur.Width - Tema.S(16), Tema.S(94));
-                f.Controls.Add(durum); f.Controls.Add(dur);
+                dur.Location = new Point(f.Icerik.Width - dur.Width, f.Icerik.Height - dur.Height);
+                f.Icerik.Controls.Add(durum); f.Icerik.Controls.Add(dur);
                 bool bitti = false;
                 void Durdur() { iptal.Cancel(); dur.Enabled = false; durum.Text = "Durduruluyor… Devam eden işlem tamamlanacak."; }
                 dur.Click += (s, e) => Durdur();
@@ -1719,7 +1740,7 @@ namespace Sem.Yonetici
                 f.ShowDialog(FindForm());
             }
             Yenile();
-            MessageBox.Show(FindForm(), ozetMetni, baslik, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MesajKutusu.Bilgi(FindForm(), baslik, ozetMetni);
         }
 
         static string PdfleriAktar(IRaporKanal kn, string yol, bool zip, CancellationToken iptal, Action<string> bildir)
@@ -2177,6 +2198,14 @@ namespace Sem.Yonetici
             denetci.VeliAc();
         }
         internal void OnizlemeFoto(Image img) => denetci.FotoAyarla(denetci.FotoAnahtar, img);
+        internal void OnizlemeProfilAltaKaydir()
+        {
+            var panel = (Panel)denetci.Parent;
+            panel.PerformLayout();
+            panel.AutoScrollPosition = new Point(0, denetci.Height);
+            if (denetci.Top >= 0 || denetci.Bottom != panel.ClientSize.Height)
+                throw new InvalidOperationException("Profilin sonuna kaydırılamadı.");
+        }
         internal void OnizlemeOgrenci(string id) { if (d == null) { Diz(); Al(); } var k = d.Kayitlar.First(x => x.Id == id); OgrenciAc(k); OnizlemeSec(id); }
     }
 
@@ -2224,13 +2253,17 @@ namespace Sem.Yonetici
                 KanalYokMetni = () => ("Rapor bilgisayarına ulaşılamadı", "", false),
             };
             // Başlık şeridi yok: görünüm kendi üst satırını (başlık, arama) çizer; sağ üstte küçült / kapat
-            Icerik.Anchor = AnchorStyles.None; Icerik.SetBounds(0, Tema.S(1), ClientSize.Width, ClientSize.Height - Tema.S(14)); Icerik.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            // İçerik üst köşelerdeki yayı örtmesin. Profilin kaydırma yüksekliği aynı kalır.
+            int pay = Tema.S(4);
+            Icerik.Anchor = AnchorStyles.None;
+            Icerik.SetBounds(pay, pay, ClientSize.Width - 2 * pay, ClientSize.Height - Tema.S(14));
+            Icerik.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             var kucult = new Buton("", Ik.Kucult, ButonTuru.Sade) { Size = Tema.S(28, 28), Anchor = AnchorStyles.Top | AnchorStyles.Right, TabStop = false };
             kucult.Click += (s, e) => WindowState = FormWindowState.Minimized;
-            KapatDugmesi.Top = (Tema.S(Olcu.AracCubugu) - KapatDugmesi.Height) / 2;
+            KapatDugmesi.Top = pay + (Tema.S(Olcu.AracCubugu) - KapatDugmesi.Height) / 2;
             kucult.Location = new Point(KapatDugmesi.Left - kucult.Width - Tema.S(4), KapatDugmesi.Top);
             Controls.Add(kucult); kucult.BringToFront();
-            gor.SagBosluk = ClientSize.Width - kucult.Left + Tema.S(12);
+            gor.SagBosluk = Icerik.Right - kucult.Left + Tema.S(12);
             gor.UstTasi(Tasi);
             Icerik.Controls.Add(gor);
             Shown += (s, e) => gor.Focus();

@@ -16,7 +16,8 @@ namespace Sem.Arayuz
     {
         static partial void EkranSahneleri(List<(string, Func<Bitmap>)> l)
         {
-            l.Add(("80-tepsi-menusu", TepsiMenusuResmi));
+            l.Add(("80-tepsi-menusu", () => TepsiMenusuResmi(true)));
+            l.Add(("80b-tepsi-paylasim-kapali", () => TepsiMenusuResmi(false)));
             l.Add(("81-sem-paylas-bos", () => Pencere(new PaylasForm(new string[0], onizleme: true))));
             l.Add(("81b-sem-paylas-secim", () =>
             {
@@ -99,24 +100,30 @@ namespace Sem.Arayuz
             }
         }
 
-        static Bitmap TepsiMenusuResmi()
+        // Menü ekrana çıkmadan gerçek yerleşim ve ToolStripRenderer yolunu çalıştır.
+        sealed class TepsiOrnegi : TepsiMenusu
         {
-            int w = 420, h = 240;
-            return Cizim(w, h, g =>
+            internal void Hazirla()
             {
-                MasaustuCiz(g, w, h);
-                var ogeler = new[] { ("Dosya gönder…", Ik.GonderOk), ("Sem Dosyalar", Ik.Klasor), (null, null), ("Sorun bildir…", Ik.Uyari) };
-                int mw = Tema.S(220), x = Tema.S(130), y0 = Tema.S(56), y = y0 + Tema.S(5);
-                int mh = Tema.S(5) * 2 + ogeler.Sum(o => o.Item1 == null ? Tema.S(9) : Tema.S(Olcu.Satir));
-                Tema.YuzenKart(g, new RectangleF(x, y0, mw, mh), Tema.S(Olcu.KartYaricap), Renk.Yuzey, 0.6f);
-                int i = 0;
-                foreach (var (m, ik) in ogeler)
-                {
-                    if (m == null) { TepsiMenusu.AyracCiz(g, new Rectangle(x + Tema.S(5), y, mw - Tema.S(10), Tema.S(9))); y += Tema.S(9); continue; }
-                    TepsiMenusu.OgeCiz(g, new Rectangle(x + Tema.S(5), y, mw - Tema.S(10), Tema.S(Olcu.Satir)), m, ik, i++ == 0);
-                    y += Tema.S(Olcu.Satir);
-                }
-            });
+                OnOpening(new System.ComponentModel.CancelEventArgs());
+                PerformLayout();
+                Size = GetPreferredSize(Size.Empty);
+                Items.Cast<ToolStripItem>().First(o => o.Available).Select();
+            }
+        }
+
+        static Bitmap TepsiMenusuResmi(bool paylasim)
+        {
+            using (var m = new TepsiOrnegi())
+            {
+                m.Ekle("Dosya gönder…", Ik.GonderOk, null).Visible = paylasim;
+                m.Ekle("Sem Dosyalar", Ik.Klasor, null).Visible = paylasim;
+                m.Ayrac().Visible = paylasim;
+                m.Ekle("Raporlar", Ik.Belge, null).Visible = paylasim;
+                m.Ekle("Sorun bildir…", Ik.Uyari, null);
+                m.Hazirla();
+                return Pencere(m);
+            }
         }
 
         static Bitmap SemPaylasGonderiyor()

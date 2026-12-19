@@ -19,6 +19,16 @@ namespace Sem.Arayuz
             l.Add(("03-ana-pencere-liste-coklu-secim", () => AnaPencere(true, new[] { "IDARE-ELA", "IDARE-SUMEYYE", "KURUCU" })));
             l.Add(("04-ana-pencere-liste-secimsiz-bildirim", () => AnaPencere(true, new string[0], "Duyuru gönderildi: 6 bilgisayara ulaştı.")));
             l.Add(("05-bilgisayar-sag-tik-menusu", SagTikMenusu));
+            l.Add(("05b-yonetim-tepsi-menusu", () =>
+            {
+                using (var f = new AnaForm(false, null, onizleme: true))
+                {
+                    var m = f.YonetimTepsiMenusu();
+                    m.Yerlestir();
+                    m.OnizlemeUzerinde = 0;
+                    return Pencere(m);
+                }
+            }));
             l.Add(("06-tepsi-paneli", () => Pencere(new TepsiPanel(6, 7, "17:00", 1, () => { }, () => { }, () => { }, () => { }, () => { }))));
             l.Add(("07-ana-pencere-dar-izgara", () => AnaPencere(false, new[] { "IDARE-ELA", "MUCAHIT", "MUDUR" }, null, 900, 640)));
             l.Add(("08-ana-pencere-dar-liste", () => AnaPencere(true, new[] { "IDARE-ELA" }, null, 860, 600)));
@@ -86,18 +96,18 @@ namespace Sem.Arayuz
             var f = AnaForm.OnizlemeKur(SahtePcler(), true, new[] { "IDARE-ELA" }, Olcu.AnaGenislik, Olcu.AnaYukseklik, null);
             var m = f.OnizlemeMenu();
             m.Yerlestir();
-            var alt = new AcilirMenu().Ekle("Yazıcı kur", Ik.YaziciIk, null).Ekle("Yazıcıyı onar", Ik.Anahtar_, null).Ekle("Yazıcıyı sabitle", Ik.Kalkan, null);
-            alt.Yerlestir();
-            m.OnizlemeUzerinde = 14; // "Yazıcı" (alt menü açık)
-            int pay = 24;
-            var bmp = new Bitmap(m.Width + alt.Width + pay * 2, m.Height + pay * 2);
+            var alt = m.OnizlemeAltMenu(out var alan);
+            int pay = 24, x = m.Width - Tema.S(4), y = alan.Top - Tema.S(5);
+            var bmp = new Bitmap(x + alt.Width + pay * 2, Math.Max(m.Height, y + alt.Height) + pay * 2);
             using (var g = Graphics.FromImage(bmp))
+            using (var ana = Pencere(m, 0))
+            using (var altResim = Pencere(alt, 0))
             {
                 g.Clear(Arka);
-                using (var b1 = new Bitmap(m.Width, m.Height)) { using (var g1 = Graphics.FromImage(b1)) m.Ciz(g1); g.DrawImage(b1, pay, pay); }
-                using (var b2 = new Bitmap(alt.Width, alt.Height)) { using (var g2 = Graphics.FromImage(b2)) alt.Ciz(g2); g.DrawImage(b2, pay + m.Width - Tema.S(4), pay + m.OgeAlani(14).Y - Tema.S(5)); }
+                g.DrawImageUnscaled(ana, pay, pay);
+                g.DrawImageUnscaled(altResim, pay + x, pay + y);
             }
-            m.Dispose(); alt.Dispose(); f.Dispose();
+            f.Dispose();
             return bmp;
         }
     }
@@ -112,8 +122,7 @@ namespace Sem.Yonetici
         /// <summary>Önizleme: pencereyi sahte bilgisayarlarla, gösterilmeden kurar.</summary>
         internal static AnaForm OnizlemeKur(List<Pc> pcListe, bool listeGorunum, string[] secili, int w, int h, string tost)
         {
-            var f = new AnaForm(false, null) { onizlemeModu = true };
-            try { f.tepsi.Visible = false; } catch { }
+            var f = new AnaForm(false, null, onizleme: true);
             f.ClientSize = new Size(Sem.Arayuz.Tema.S(w), Sem.Arayuz.Tema.S(h));
             lock (f.pcKilit) { f.pcler.Clear(); f.pcler.AddRange(pcListe); }
             f.ayarlar.Liste = listeGorunum; f.ayarlar.Onizleme = true;

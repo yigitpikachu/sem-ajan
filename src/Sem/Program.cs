@@ -43,7 +43,7 @@ namespace Sem
                 using (var m = new Mutex(true, @"Local\SemEkran", out yeni))
                 {
                     if (!yeni) return 0;
-                    Application.Run(new Ekran());
+                    using (var ekran = new Ekran()) Application.Run(ekran);
                 }
                 return 0;
             }
@@ -94,7 +94,7 @@ namespace Sem
                         }
                         catch { }
                     };
-                    try { Application.Run(new Yonetici.AnaForm(tepsi, goster, jeton)); }
+                    try { using (var panel = new Yonetici.AnaForm(tepsi, goster, jeton)) Application.Run(panel); }
                     finally { try { m.ReleaseMutex(); } catch { } }
                 }
                 return 0;
@@ -104,7 +104,7 @@ namespace Sem
             if (!YoneticiMi())
             {
                 try { Process.Start(new ProcessStartInfo(Application.ExecutablePath) { Verb = "runas", UseShellExecute = true }); }
-                catch { MessageBox.Show("Kurulum için yönetici izni gerekiyor.", "Sem Ajan", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                catch { Arayuz.MesajKutusu.Bilgi(null, "Sem Ajan", "Kurulum için yönetici izni gerekiyor.", true); }
                 return 0;
             }
             Application.Run(new KurulumForm());

@@ -34,6 +34,7 @@ namespace Sem.Yonetici
         {
             this.pc = pc;
             Text = "Uzaktan kontrol · " + pc.Baslik;
+            HandleCreated += (s, a) => Tema.KoseleriYuvarla(Handle);
             if (ModernForm.UygulamaIkonu != null) Icon = ModernForm.UygulamaIkonu;
             BackColor = Color.FromArgb(24, 24, 27); ForeColor = Color.White; Font = Tema.Yazi(9.5f);
             var e = Screen.FromPoint(Cursor.Position).WorkingArea;

@@ -399,14 +399,67 @@ namespace Sem.Arayuz
             try { int v = 2; return DwmSetWindowAttribute(h, 33, ref v, 4) == 0; } catch { return false; }
         }
 
-        /// <summary>Kenarlıksız pencerenin kenar çizgisi: Windows 11'de sistemin yuvarlak köşesine uyar, Windows 10'da düz dikdörtgen.</summary>
-        public static void PencereKenari(Graphics g, int w, int h, bool yuvarlak, float yaricap)
+        // GDI+ bir yolu Region'a çevirirken karşılıklı köşeleri farklı yuvarlayabilir.
+        // Çizginin dış sınırını piksel merkezlerinde hesaplayıp dört köşeye yansıt.
+        internal static Region PencereBolgesi(Size boyut)
         {
-            using (var pen = new Pen(Color.FromArgb(196, 196, 200)))
+            int w = boyut.Width, h = boyut.Height;
+            int r = Math.Min(S(Olcu.Yaricap), (Math.Min(w, h) - 1) / 2);
+            var bolge = new Region(new Rectangle(0, r, w, h - 2 * r));
+            for (int y = 0; y < r; y++)
             {
-                if (yuvarlak) { Kaliteli(g); using (var p = Yuvarlak(new RectangleF(0, 0, w - 1, h - 1), yaricap)) g.DrawPath(pen, p); }
-                else { var eski = g.SmoothingMode; g.SmoothingMode = SmoothingMode.None; g.DrawRectangle(pen, 0, 0, w - 1, h - 1); g.SmoothingMode = eski; }
+                int x = (int)Math.Ceiling(r - Math.Sqrt((r + 0.5) * (r + 0.5) - (r - y) * (r - y)));
+                bolge.Union(new Rectangle(x, y, w - 2 * x, 1));
+                bolge.Union(new Rectangle(x, h - y - 1, w - 2 * x, 1));
             }
+            return bolge;
+        }
+
+        // Ana pencerenin DWM gölgesi ve köşeleri. Çerçeveyi kendimiz çizdiğimizde
+        // Windows'un ikinci bir kenar çizmesini önle. Windows 10'da köşeleri bölgeyle kes.
+        internal static void AcilirCerceveKur(Control c)
+        {
+            bool sistemKosesi = false;
+            void BolgeyiAyarla()
+            {
+                if (!c.IsHandleCreated || sistemKosesi || c is Form f && !f.TopLevel ||
+                    c.ClientSize.Width < 2 || c.ClientSize.Height < 2) return;
+                c.Region = PencereBolgesi(c.ClientSize);
+            }
+            c.HandleCreated += (s, e) =>
+            {
+                if (c is Form f && !f.TopLevel) { c.Region = null; return; }
+                sistemKosesi = KoseleriYuvarla(c.Handle);
+                YumusakGolge(c.Handle);
+                if (sistemKosesi)
+                {
+                    c.Region = null;
+                    int yok = -2; // DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE
+                    DwmSetWindowAttribute(c.Handle, 34, ref yok, 4);
+                }
+                else BolgeyiAyarla();
+            };
+            c.ClientSizeChanged += (s, e) => BolgeyiAyarla();
+        }
+
+        internal static void PencereKenari(Graphics g, Size boyut, bool yuvarlak = true)
+        {
+            int w = boyut.Width, h = boyut.Height;
+            if (w < 2 || h < 2) return;
+            var durum = g.Save();
+            try
+            {
+                // HighQuality yarım piksel kaydırır: 0'daki çizgi kırpılırken w-1 ve h-1 iki piksele yayılır.
+                g.PixelOffsetMode = PixelOffsetMode.None;
+                g.SmoothingMode = yuvarlak ? SmoothingMode.AntiAlias : SmoothingMode.None;
+                using (var pen = new Pen(Color.FromArgb(196, 196, 200)))
+                {
+                    if (yuvarlak)
+                        using (var p = Yuvarlak(new RectangleF(0, 0, w - 1, h - 1), S(Olcu.Yaricap))) g.DrawPath(pen, p);
+                    else g.DrawRectangle(pen, 0, 0, w - 1, h - 1);
+                }
+            }
+            finally { g.Restore(durum); }
         }
 
         /// <summary>Kenarlıksız, boyutlandırılabilir pencerede kenara yakın noktayı boyutlandırma koduna çevirir (WM_NCHITTEST).</summary>

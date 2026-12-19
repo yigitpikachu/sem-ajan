@@ -654,6 +654,7 @@ namespace Sem.Arayuz
         public ModernForm(string baslik, int genislik, int yukseklik, bool kapatilabilir = true)
         {
             this.baslik = baslik; baslikVar = baslik != null;
+            Tema.AcilirCerceveKur(this);
             FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterParent;
             BackColor = Renk.Zemin; ShowInTaskbar = false; KeyPreview = true;
             Font = Tema.Yazi(Tema.Pt.Govde);
@@ -686,7 +687,7 @@ namespace Sem.Arayuz
         public bool Gomulu { get; private set; }
         public void Gom(Control kap)
         {
-            Gomulu = true; SabitBoyut = true;
+            Gomulu = true; SabitBoyut = true; Region = null;
             TopLevel = false; FormBorderStyle = FormBorderStyle.None; Dock = DockStyle.Fill;
             if (KapatDugmesi != null) KapatDugmesi.Visible = false;
             kap.Controls.Add(this);
@@ -733,18 +734,6 @@ namespace Sem.Arayuz
 
         protected void Tasi() { if (Environment.OSVersion.Platform == PlatformID.Win32NT) { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); } }
 
-        protected override CreateParams CreateParams
-        {
-            get { var cp = base.CreateParams; cp.ClassStyle |= 0x20000; /* CS_DROPSHADOW */ return cp; }
-        }
-
-        protected override void OnHandleCreated(EventArgs e)
-        {
-            base.OnHandleCreated(e);
-            // CS_DROPSHADOW yeterli. DWM çerçevesini istemci alanına taşımayın.
-            if (TopLevel) Tema.KoseleriYuvarla(Handle);
-        }
-
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
 
         // Diyalog açıkken arkadaki pencere hafifçe kararır: hangi pencerenin önde olduğu her zaman belli olur
@@ -778,6 +767,7 @@ namespace Sem.Arayuz
             base.OnPaint(e);
             var g = e.Graphics; Tema.Kaliteli(g);
             if (Gomulu) return;
+            Tema.PencereKenari(g, ClientSize);
             if (baslikVar)
             {
                 int h = BaslikYuksekligi;
@@ -806,7 +796,7 @@ namespace Sem.Arayuz
     }
 
     /// <summary>
-    /// Açılır menü (B01): 10 px köşe, tek yumuşak gölge, 30 px satırlar, küçük bölüm başlıkları, ayraçlar,
+    /// Açılır menü (B01): yuvarlak köşe, ince kenar, 30 px satırlar, küçük bölüm başlıkları, ayraçlar,
     /// sağda kısa ipucu ("basılı tut") ve alt menü (›). Üzerine gelinen satır vurgu rengiyle dolar. Dışına tıklanınca kapanır.
     /// </summary>
     public class AcilirMenu : Form
@@ -824,6 +814,7 @@ namespace Sem.Arayuz
 
         public AcilirMenu()
         {
+            Tema.AcilirCerceveKur(this);
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
             TopMost = true; BackColor = Renk.Yuzey; DoubleBuffered = true; KeyPreview = true;
             Deactivate += (s, e) => BeginInvoke((Action)KapanmaDenetle);
@@ -843,11 +834,6 @@ namespace Sem.Arayuz
         }
 
         void HepsiniKapat() { altMenu?.HepsiniKapat(); if (!IsDisposed) Close(); }
-
-        protected override CreateParams CreateParams
-        {
-            get { var c = base.CreateParams; c.ClassStyle |= 0x20000; /* CS_DROPSHADOW */ return c; }
-        }
 
         public AcilirMenu Ekle(string metin, string ikon, Action tik, bool tehlike = false, string ipucu = "")
         { ogeler.Add(new Oge { Metin = metin, Ikon = ikon, Tik = tik, Tehlike = tehlike, Ipucu = ipucu ?? "" }); return this; }
@@ -886,7 +872,6 @@ namespace Sem.Arayuz
                 o.Alan = new Rectangle(pad, y, w - 2 * pad, h); y += h;
             }
             ClientSize = new Size(w, y + pad);
-            if (IsHandleCreated) dwmYuvarlak = Tema.KoseleriYuvarla(Handle);
         }
 
         /// <summary>Menüyü bir kontrolün üstünde (yukari) ya da altında gösterir.</summary>
@@ -955,8 +940,16 @@ namespace Sem.Arayuz
             if (sahip != null && sahip.IsHandleCreated) sahip.BeginInvoke(o.Tik); else o.Tik();
         }
 
-        /// <summary>Öğenin menüdeki alanı (önizleme, alt menü konumu).</summary>
-        public Rectangle OgeAlani(int i) => i >= 0 && i < ogeler.Count ? ogeler[i].Alan : Rectangle.Empty;
+        internal AcilirMenu OnizlemeAltMenu(out Rectangle alan)
+        {
+            uzerinde = ogeler.FindIndex(o => o.Alt != null);
+            var oge = ogeler[uzerinde];
+            alan = oge.Alan;
+            var m = new AcilirMenu();
+            oge.Alt(m);
+            m.Yerlestir();
+            return m;
+        }
 
         /// <summary>Önizleme: bir satırı üzerine gelinmiş gibi gösterir.</summary>
         public int OnizlemeUzerinde { set { uzerinde = value; } }
@@ -986,23 +979,27 @@ namespace Sem.Arayuz
                 if (o.Alt != null)
                     Tema.Ikon(g, Ik.Sag, new RectangleF(r.Right - Tema.S(22), r.Y, Tema.S(14), r.Height), 12, vurgu ? Color.White : Renk.Yazi3);
             }
-            Tema.PencereKenari(g, Width, Height, dwmYuvarlak, Tema.S(Olcu.KartYaricap));
+            Tema.PencereKenari(g, ClientSize);
         }
-        bool dwmYuvarlak;
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); dwmYuvarlak = Tema.KoseleriYuvarla(Handle); }
     }
 
     /// <summary>
     /// Saatin yanındaki simgenin menüsü (B09). Tepsi menüsünün öne gelme ve kapanma davranışı Windows'ta kalsın diye
-    /// ContextMenuStrip'tir; görünümü AcilirMenu ile aynıdır: beyaz, 10 px köşe, 30 px satır, 16 px ikon, üzerine gelince vurgu dolgusu.
+    /// ContextMenuStrip'tir; görünümü AcilirMenu ile aynıdır: beyaz, yuvarlak köşe, 30 px satır, 16 px ikon, üzerine gelince vurgu dolgusu.
     /// Öğenin ikon adı Tag'de durur.
     /// </summary>
     public class TepsiMenusu : ContextMenuStrip
     {
+        // ToolStripDropDownMenu yerleşimde Padding'i DefaultPadding'e geri döndürür.
+        // Satırlar x=0'da başlar, yatay boşluğu çizici verir.
+        protected override Padding DefaultPadding => new Padding(0, Tema.S(5), 0, Tema.S(5));
+
         public TepsiMenusu()
         {
+            DropShadowEnabled = false;
+            Tema.AcilirCerceveKur(this);
             Renderer = new Cizici(); ShowImageMargin = false; ShowCheckMargin = false;
-            Padding = new Padding(Tema.S(5)); BackColor = Renk.Yuzey; Font = Tema.Yazi(Tema.Pt.Govde);
+            BackColor = Renk.Yuzey; Font = Tema.Yazi(Tema.Pt.Govde);
         }
 
         public ToolStripMenuItem Ekle(string metin, string ikon, EventHandler tik)
@@ -1020,16 +1017,15 @@ namespace Sem.Arayuz
         /// <summary>Görünen öğelerin hepsi aynı genişlikte: en uzun yazı + ikon + boşluklar (en az 200 px).</summary>
         protected override void OnOpening(System.ComponentModel.CancelEventArgs e)
         {
+            base.OnOpening(e);
+            if (e.Cancel) return;
             int w = Tema.S(200);
             using (var g = CreateGraphics())
                 foreach (ToolStripItem o in Items)
-                    if (o is ToolStripMenuItem) w = Math.Max(w, (int)Math.Ceiling(Tema.Olc(g, o.Text, Font)) + Tema.S(35 + 18));
+                    if (o.Available && o is ToolStripMenuItem) w = Math.Max(w, (int)Math.Ceiling(Tema.Olc(g, o.Text, Font)) + Tema.S(35 + 18 + 10));
+            MinimumSize = new Size(w, 0);
             foreach (ToolStripItem o in Items) o.Width = w;
-            base.OnOpening(e);
         }
-
-        bool dwmYuvarlak;
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); dwmYuvarlak = Tema.KoseleriYuvarla(Handle); }
 
         /// <summary>Bir menü satırını çizer (önizlemede de kullanılır).</summary>
         public static void OgeCiz(Graphics g, Rectangle r, string metin, string ikon, bool vurgu, bool etkin = true)
@@ -1043,19 +1039,17 @@ namespace Sem.Arayuz
 
         public static void AyracCiz(Graphics g, Rectangle r) => Tema.Ayrac(g, r.X + Tema.S(8), r.Right - Tema.S(8), r.Y + r.Height / 2);
 
-        /// <summary>Kenar ve köşe: Windows 11'de sistemin yuvarlak köşesi, Windows 10'da düz ince kenar.</summary>
-        public static void KenarCiz(Graphics g, int w, int h, bool yuvarlak) => Tema.PencereKenari(g, w, h, yuvarlak, Tema.S(Olcu.KartYaricap));
-
         class Cizici : ToolStripRenderer
         {
             protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(Renk.Yuzey);
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) =>
-                KenarCiz(e.Graphics, e.ToolStrip.Width, e.ToolStrip.Height, (e.ToolStrip as TepsiMenusu)?.dwmYuvarlak ?? false);
+                Tema.PencereKenari(e.Graphics, e.ToolStrip.ClientSize);
             protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
             protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
             {
                 var o = e.Item;
-                OgeCiz(e.Graphics, new Rectangle(0, 0, o.Width, o.Height), o.Text, o.Tag as string, o.Selected, o.Enabled);
+                int pay = Tema.S(5);
+                OgeCiz(e.Graphics, new Rectangle(pay, 0, o.Width - 2 * pay, o.Height), o.Text, o.Tag as string, o.Selected, o.Enabled);
             }
             protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { }
             protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e) { }

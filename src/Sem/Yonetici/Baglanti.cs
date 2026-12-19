@@ -138,7 +138,8 @@ namespace Sem.Yonetici
     /// <summary>Yönetim ekranının bu bilgisayardaki dosyaları (%LocalAppData%\Sem).</summary>
     static class Depo
     {
-        public static string Klasor { get { var k = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sem"); Directory.CreateDirectory(k); return k; } }
+        internal static string OnizlemeKlasoru;
+        public static string Klasor { get { if (OnizlemeKlasoru != null) return OnizlemeKlasoru; var k = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sem"); Directory.CreateDirectory(k); return k; } }
         static string ListeDosya => Path.Combine(Klasor, "bilgisayarlar.txt");
         static string EskiDosya => Path.Combine(Klasor, "eski_anahtarlar.txt");
 
