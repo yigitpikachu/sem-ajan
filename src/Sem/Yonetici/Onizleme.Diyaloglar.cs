@@ -50,16 +50,19 @@ namespace Sem.Arayuz
             l.Add(("66-islem-detayi", () => Pencere(new IslemDetayForm(pc(), new IslemKaydi { Id = "1", Islem = "checkup", Ad = "", Durum = "s", Asama = "Disk taraması", Sonuc = "", Ek = "", Ilerleme = 40, Bas = DateTime.Now.AddMinutes(-12) }, "Tam check-up"))));
             l.Add(("67-ekrani-gor", () => Canli(new EkranGorForm(pc()))));
             l.Add(("68-sifre-degistir", () => Pencere(new SifreDegistirForm(new byte[32]))));
-            l.Add(("69-giris", () => Pencere(new GirisFormu(s => true))));
+            l.Add(("69-giris", () => Pencere(new GirisFormu(s => true, true))));
+            l.Add(("69b-giris-kayitli", () => Pencere(new GirisFormu(s => true, true, true))));
+            l.Add(("69c-giris-kilitli", () => Pencere(new GirisFormu(s => true, true, true, true))));
+            l.Add(("69d-giris-diger", () => Pencere(new GirisFormu(s => true, false))));
             l.Add(("70-kurulum-sihirbazi", () => Pencere(new KurulumForm())));
             l.Add(("71-gruplar-ve-bilgisayar-ekle", () => YanYana(Pencere(new GruplarForm()), Pencere(Diyalog.MetinFormu("Bilgisayar ekle", "Liste kendiliğinden dolar. Bir bilgisayar görünmüyorsa IP adresini yazın (ör. 192.168.1.25).", "", "Ekle")))));
             l.Add(("72-bilgisayari-duzenle", () => Pencere(new PcDuzenleForm(pc(), false))));
             l.Add(("73-dosya-tarayici", () => Canli(new DosyaTarayici(pc()))));
-            l.Add(("74-duyurular-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 1, f => f.OnizlemeDuyurular())));
-            l.Add(("75-etkinlik-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 2, f => f.OnizlemeKayitlar())));
+            l.Add(("74-duyurular-sayfa", () => AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 1, f => f.OnizlemeDuyurular())));
+            l.Add(("75-etkinlik-sayfa", () => AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 2, f => f.OnizlemeKayitlar())));
             l.Add(("76-yazici-sayfa", () => CanliSayfa(3)));
             l.Add(("77-internet-ve-ag-sayfa", () => CanliSayfa(4)));
-            l.Add(("78-sorunlar-sayfa", () => AnaPencere(true, new string[0], null, 1240, 780, 5)));
+            l.Add(("78-sorunlar-sayfa", () => AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 5)));
             l.Add(("97-sabah-durumu-ve-toplanti-modu", () =>
             {
                 var s = DateTime.Now;
@@ -70,7 +73,7 @@ namespace Sem.Arayuz
             }));
             l.Add(("98-yedek-ve-tekrarlayan-duyurular", () =>
             {
-                var a = AnaForm.OnizlemeKur(SahtePcler(), true, new string[0], 1240, 780, null);
+                var a = AnaForm.OnizlemeKur(SahtePcler(), true, new string[0], Olcu.AnaGenislik, Olcu.AnaYukseklik, null);
                 return YanYana(Pencere(a.OnizlemeYedek()), Pencere(a.OnizlemeTekrar()));
             }));
             l.Add(("99-duyuru-ve-sorun-detayi", () =>

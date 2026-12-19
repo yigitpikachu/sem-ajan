@@ -1316,7 +1316,7 @@ namespace Sem.Yonetici
             int bx = w - (sagPay > 0 ? sagPay : pay), by = (ustH - Tema.S(Olcu.Buton)) / 2 - (panelde ? Tema.S(6) : 0);
             if (panelde) { if (ayarBtn.Text == "") ayarBtn.Size = Tema.S(Olcu.Buton, Olcu.Buton); bx -= ayarBtn.Width; ayarBtn.Location = new Point(bx, by); bx -= Tema.S(4); }
             if (klasorVar) { bx -= klasorBtn.Width; klasorBtn.Location = new Point(bx, by); bx -= Tema.S(8); } else klasorBtn.Location = new Point(-Tema.S(400), 0);
-            int araW = Math.Max(Tema.S(160), Math.Min(Tema.S(300), (bx - pay) / 3));
+            int araW = Math.Max(Tema.S(160), Math.Min(Tema.S(panelde ? 196 : 260), (bx - pay) / 3));
             bx -= araW; ara.SetBounds(bx, by, araW, Tema.S(Olcu.Buton)); bx -= Tema.S(16);
             ust.Sinir = bx;
             cubuk.SetBounds(pay, ustH - Tema.S(panelde ? 8 : 4), Math.Max(0, w - pay * 2), Tema.S(3));
@@ -1345,7 +1345,10 @@ namespace Sem.Yonetici
             tbas.SetBounds(lx, y, lw, Tema.S(30)); y += Tema.S(32);
             var kutu = tablo.Parent;
             int altH = Tema.S(40);
-            kutu.SetBounds(lx, y, lw, Math.Max(Tema.S(60), Height - y - altH));
+            // Alt bilgi çizgisi bir sonraki satırın yazısını kesmesin.
+            int satir = tablo.ItemHeight;
+            int listeH = Math.Max(satir, (Height - y - altH) / satir * satir);
+            kutu.SetBounds(lx, y, lw, listeH);
             int ay = Height - altH;
             altCizgi = new Rectangle(lx, ay, lw, 1);
             int ozW = ozet.Text == "" ? 0 : Math.Min(lw / 2, TextRenderer.MeasureText(ozet.Text, ozet.Font).Width + Tema.S(8));
@@ -2210,7 +2213,7 @@ namespace Sem.Yonetici
     class RaporPenceresi : ModernForm
     {
         internal readonly RaporGorunumu Gorunum;
-        public RaporPenceresi(EventWaitHandle goster, IRaporKanal kanal0 = null) : base(null, 1100, 700)
+        public RaporPenceresi(EventWaitHandle goster, IRaporKanal kanal0 = null) : base(null, 1040, 660)
         {
             SabitBoyut = true; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen;
             Text = "Sem Raporlar";

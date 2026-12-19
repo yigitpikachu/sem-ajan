@@ -73,27 +73,70 @@ namespace Sem.Yonetici
     /// <summary>Yönetim ekranına giriş.</summary>
     class GirisFormu : ModernForm
     {
-        public string Sifre => sifre.Text;
-        readonly Giris sifre;
-
-        public GirisFormu(Func<string, bool> dogrula) : base(null, 420, 376)
+        public GirisFormu(Func<string, bool> dogrula, bool anaPc, bool kayitli = false, bool kilitli = false)
+            : base(null, 332, anaPc ? 216 : 180)
         {
-            Text = "Sem Ajan"; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen; TopMost = false;
+            Text = "Sem Ajan"; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen;
             int g = Icerik.Width;
-            var logo = new PictureBox { Image = Tema.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = Tema.S(104, 104), BackColor = Renk.Zemin };
-            logo.Location = new Point((g - logo.Width) / 2, Tema.S(8));
-            var b = Yazi.Etiket("Sem Ajan", 17f, true, Renk.Yazi, false); b.TextAlign = ContentAlignment.MiddleCenter; b.SetBounds(0, Tema.S(122), g, Tema.S(36));
-            var a = Yazi.Etiket("Devam etmek için yönetici şifrenizi girin.", 10f, false, Renk.Yazi2, false); a.TextAlign = ContentAlignment.MiddleCenter; a.SetBounds(0, Tema.S(160), g, Tema.S(24));
-            sifre = new Giris(true) { Location = new Point(0, Tema.S(212)), Width = g, Ipucu = "Yönetici şifresi" };
-            var hata = Yazi.Etiket("", 9f, false, Renk.Hata, false); hata.TextAlign = ContentAlignment.MiddleCenter; hata.SetBounds(0, Tema.S(258), g, Tema.S(22));
-            var gir = new Buton("Giriş yap", "", ButonTuru.Birincil) { Location = new Point(0, Tema.S(288)), Width = g };
-            Icerik.Controls.AddRange(new Control[] { logo, b, a, sifre, hata, gir });
+            var logo = new PictureBox { Image = Tema.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = Tema.S(40, 40) };
+            var baslik = Yazi.Etiket("Sem Ajan", Tema.Pt.Baslik, true, Renk.Yazi, false);
+            baslik.SetBounds(Tema.S(52), 0, g - Tema.S(80), Tema.S(22));
+            var alt = Yazi.Etiket(kilitli ? "Oturum kilitli" : "Bilgisayar yönetimi", Tema.Pt.Govde, false, Renk.Yazi2, false);
+            alt.SetBounds(Tema.S(52), Tema.S(22), g - Tema.S(64), Tema.S(20));
+            bool kaydiKullan = anaPc && kayitli && !kilitli;
+            var sifre = new Giris(true) { Location = Tema.P(0, 56), Width = g, Bicim = GirisBicimi.Yok,
+                Ipucu = kaydiKullan ? "Kayıtlı şifreyle giriş yap" : "Yönetici şifresi", TabIndex = 0 };
+            var hatirla = new Anahtar("Şifreyi hatırla") { Location = Tema.P(0, 92), Width = g, Acik = kayitli,
+                Visible = anaPc, TabIndex = 1, AccessibleName = "Şifreyi hatırla", AccessibleRole = AccessibleRole.CheckButton };
+            var hata = Yazi.Etiket("", Tema.Pt.Govde, false, Renk.HataKoyu, false);
+            hata.SetBounds(0, Tema.S(anaPc ? 128 : 92), g, Tema.S(20));
+            var gir = new Buton("Giriş yap", "", ButonTuru.Birincil) { Location = Tema.P(0, anaPc ? 152 : 116), Width = g, TabIndex = 2 };
+            Icerik.Controls.AddRange(new Control[] { logo, baslik, alt, sifre, hatirla, hata, gir });
+
+            void ElleGir()
+            {
+                kaydiKullan = false;
+                sifre.Ipucu = "Yönetici şifresi";
+            }
+            sifre.TextChanged += (s, e) => { if (kaydiKullan) ElleGir(); };
+            hatirla.Degisti += (s, e) =>
+            {
+                if (hatirla.Acik) return;
+                ElleGir();
+                if (!AjanAyar.SifreyiUnut())
+                {
+                    hatirla.Acik = true;
+                    hata.Text = "Kayıtlı şifre silinemedi.";
+                }
+            };
             int deneme = 0;
             Action dene = () =>
             {
-                if (sifre.Text == "") return;
-                if (dogrula(sifre.Text)) { DialogResult = DialogResult.OK; Close(); return; }
+                string aday = sifre.Text;
+                if (kaydiKullan)
+                {
+                    try { aday = AjanAyar.HatirlananSifre(); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.Cryptography.CryptographicException)
+                    {
+                        hata.Text = "Kayıt okunamadı. Şifrenizi girin.";
+                        hatirla.Acik = false; sifre.Focus(); return;
+                    }
+                }
+                if (string.IsNullOrEmpty(aday)) { sifre.Focus(); return; }
+                if (dogrula(aday))
+                {
+                    if (anaPc && hatirla.Acik && !kaydiKullan)
+                    {
+                        try { AjanAyar.SifreHatirla(aday); }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.Cryptography.CryptographicException)
+                        {
+                            MesajKutusu.Bilgi(this, "Şifre kaydedilemedi", "Bir sonraki girişte şifrenizi tekrar girin.", true);
+                        }
+                    }
+                    sifre.Text = ""; DialogResult = DialogResult.OK; Close(); return;
+                }
                 deneme++; hata.Text = deneme >= 3 ? "Çok fazla hatalı deneme." : "Şifre yanlış, tekrar deneyin.";
+                if (kaydiKullan) hatirla.Acik = false;
                 sifre.Text = ""; sifre.Focus();
                 if (deneme >= 3) { DialogResult = DialogResult.Cancel; Close(); }
             };
@@ -110,7 +153,7 @@ namespace Sem.Yonetici
         public string Metin => metin.Text.Trim();
 
         /// <summary>B04: hazır mesaj çipleri, başlık, mesaj, alıcılar (gri kutuda mavi çipler), altta kısa açıklama ve Gönder.</summary>
-        public DuyuruYazForm(int kisi, string ek = "", IEnumerable<string> alicilar = null) : base("Duyuru gönder", 560, 470)
+        public DuyuruYazForm(int kisi, string ek = "", IEnumerable<string> alicilar = null) : base("Duyuru gönder", 528, 470)
         {
             SabitBoyut = true;
             int g = Icerik.Width, y = 0;
@@ -121,7 +164,7 @@ namespace Sem.Yonetici
             int x = hz.Right + Tema.S(4);
             var cipler = new List<Buton>();
             bas = new Giris { Text = "Duyuru", Ipucu = "Başlık", Width = g };
-            metin = new Giris(false, true) { Ipucu = "Mesaj", Width = g, Height = Tema.S(110) };
+            metin = new Giris(false, true) { Ipucu = "Mesaj", Width = g, Height = Tema.S(92) };
             foreach (var (b0, m) in new[] {
                 ("Toplantı", "Öğretmenler odasında 10 dakika sonra kısa bir toplantı yapılacaktır."),
                 ("Mesai bitiyor", "Mesai bitiyor. Bilgisayarlar birazdan kapanacak, lütfen işlerinizi kaydedin."),
@@ -541,18 +584,19 @@ namespace Sem.Yonetici
         readonly Giris eski, yeni1, yeni2;
         public string YeniSifre => yeni1.Text;
 
-        public SifreDegistirForm(byte[] mevcutAnahtar) : base("Şifre değiştir", 460, 470)
+        public SifreDegistirForm(byte[] mevcutAnahtar) : base("Şifre değiştir", 436, 404)
         {
             int g = Icerik.Width;
             var a = Yazi.Etiket("Tüm bilgisayarların şifresi birlikte değişir. O an kapalı olanlar açıldıklarında kendiliğinden yeni şifreye geçer.", 10f, false, Renk.Yazi2, false);
-            a.SetBounds(0, 0, g, Tema.S(48)); Icerik.Controls.Add(a);
-            Diyalog.Baslik(Icerik, "Şu anki şifre", Tema.S(60));
-            eski = new Giris(true) { Location = new Point(0, Tema.S(84)), Width = g };
-            Diyalog.Baslik(Icerik, "Yeni şifre", Tema.S(140));
-            yeni1 = new Giris(true) { Location = new Point(0, Tema.S(164)), Width = g, Ipucu = "En az 4 karakter" };
-            Diyalog.Baslik(Icerik, "Yeni şifre tekrar", Tema.S(220));
-            yeni2 = new Giris(true) { Location = new Point(0, Tema.S(244)), Width = g };
-            var hata = Yazi.Etiket("", 9f, false, Renk.Hata); hata.Location = new Point(0, Tema.S(294));
+            a.SetBounds(0, 0, g, Tema.S(42)); Icerik.Controls.Add(a);
+            Diyalog.Baslik(Icerik, "Şu anki şifre", Tema.S(46));
+            eski = new Giris(true) { Location = Tema.P(0, 68), Width = g };
+            Diyalog.Baslik(Icerik, "Yeni şifre", Tema.S(112));
+            yeni1 = new Giris(true) { Location = Tema.P(0, 134), Width = g, Ipucu = "En az 8 karakter" };
+            Diyalog.Baslik(Icerik, "Yeni şifre tekrar", Tema.S(178));
+            yeni2 = new Giris(true) { Location = Tema.P(0, 200), Width = g };
+            var hata = Yazi.Etiket("", Tema.Pt.Govde, false, Renk.HataKoyu, false);
+            hata.SetBounds(0, Tema.S(238), g, Tema.S(20));
             Icerik.Controls.AddRange(new Control[] { eski, yeni1, yeni2, hata });
             var ok = Diyalog.AltDugmeler(this, "Değiştir", ButonTuru.Birincil, Ik.Anahtar);
             ok.Click += (s, e) =>
@@ -602,14 +646,14 @@ namespace Sem.Yonetici
 
         string durumSonra = "";
 
-        public DosyaTarayici(Pc pc) : base("Dosyalar  ·  " + pc.Baslik, 720, 560)
+        public DosyaTarayici(Pc pc) : base("Dosyalar  ·  " + pc.Baslik, 656, 468)
         {
             this.pc = pc;
             int g = Icerik.Width;
-            var geri = new Buton("", Ik.Sol, ButonTuru.Ikincil) { Size = Tema.S(40, 40), Location = new Point(0, 0) };
-            var bas = new Buton("", Ik.Ev, ButonTuru.Ikincil) { Size = Tema.S(40, 40), Location = new Point(Tema.S(48), 0) };
-            yol = Yazi.Etiket("", 10f, false, Renk.Yazi2, false); yol.SetBounds(Tema.S(100), 0, g - Tema.S(100), Tema.S(40)); yol.TextAlign = ContentAlignment.MiddleLeft; yol.AutoEllipsis = true;
-            var kart = new KartPanel { Location = new Point(0, Tema.S(52)), Size = new Size(g, Icerik.Height - Tema.S(112)), Padding = Tema.Pd(6, 8, 6, 12), BackColor = Renk.Zemin, Golge = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            var geri = new Buton("", Ik.Sol, ButonTuru.Ikincil) { Size = Tema.S(32, 32) };
+            var bas = new Buton("", Ik.Ev, ButonTuru.Ikincil) { Size = Tema.S(32, 32), Location = Tema.P(40, 0) };
+            yol = Yazi.Etiket("", Tema.Pt.Govde, false, Renk.Yazi2, false); yol.SetBounds(Tema.S(84), 0, g - Tema.S(84), Tema.S(32)); yol.TextAlign = ContentAlignment.MiddleLeft; yol.AutoEllipsis = true;
+            var kart = new KartPanel { Location = Tema.P(0, 44), Size = new Size(g, Icerik.Height - Tema.S(88)), Padding = Tema.Pd(6, 8, 6, 12), BackColor = Renk.Zemin, Golge = false, Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             l = new DosyaListesi { Dock = DockStyle.Fill };
             kart.Controls.Add(InceKaydirma.Sar(l));
             durum = Yazi.Etiket("", 9.5f, false, Renk.Yazi2, false); durum.SetBounds(0, Icerik.Height - Tema.S(40), g - Tema.S(200), Tema.S(40)); durum.TextAlign = ContentAlignment.MiddleLeft;
@@ -1226,10 +1270,10 @@ namespace Sem.Yonetici
         {
             this.pc = pc; SabitBoyut = true;
             var alan = Screen.PrimaryScreen.WorkingArea;
-            int w = Math.Min(Tema.S(1100), (int)(alan.Width * 0.8)), h = (int)((w - Tema.S(48)) * 9 / 16.0) + Tema.S(64 + 20 + 56);
+            int w = Math.Min(Tema.S(960), (int)(alan.Width * 0.8)), h = (int)((w - 2 * Icerik.Left) * 9 / 16.0) + Icerik.Top + Tema.S(16 + 56);
             if (h > alan.Height * 0.92) { h = (int)(alan.Height * 0.92); }
             ClientSize = new Size(w, h);
-            Icerik.Size = new Size(ClientSize.Width - Tema.S(48), ClientSize.Height - Icerik.Top - Tema.S(20));
+            Icerik.Size = new Size(ClientSize.Width - 2 * Icerik.Left, ClientSize.Height - Icerik.Top - Tema.S(16));
             int g = Icerik.Width;
             var kart = new KartPanel { Location = new Point(0, 0), Size = new Size(g, Icerik.Height - Tema.S(56)), BackColor = Renk.Zemin, Golge = false, Dolgu = Color.FromArgb(28, 30, 34), Padding = Tema.Pd(1, 1, 1, 2) };
             resim = new PictureBox { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.FromArgb(28, 30, 34) };

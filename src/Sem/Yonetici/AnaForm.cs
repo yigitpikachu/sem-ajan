@@ -62,7 +62,7 @@ namespace Sem.Yonetici
             this.acJetonu = acJetonu ?? "";
             this.tepsiModu = tepsiModu; gorunurIzin = !tepsiModu;
             Text = "Sem Ajan";
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = Tema.S(1240, 800); MinimumSize = Tema.S(860, 680);
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = Tema.S(Olcu.AnaGenislik, Olcu.AnaYukseklik); MinimumSize = Tema.S(860, 600);
             // Küçük ekranlarda (1366×768, %125 ölçek) pencere çalışma alanına sığsın; en küçük boyut da ekranı aşmasın
             {
                 var alan = Screen.PrimaryScreen.WorkingArea;
@@ -76,7 +76,7 @@ namespace Sem.Yonetici
             Application.AddMessageFilter(new KenarFiltresi(this, () => Tema.S(7)));
             if (ModernForm.UygulamaIkonu != null) Icon = ModernForm.UygulamaIkonu;
 
-            // ------------------------------------------------ Yan menü (216 px, #F2F2F4)
+            // ------------------------------------------------ Yan menü (192 px, #F2F2F4)
             yan = new Panel { Dock = DockStyle.Left, Width = Tema.S(Olcu.YanMenu), BackColor = Renk.YanMenu };
             yan.Paint += (s, e) => { using (var pen = new Pen(Color.FromArgb(0xE0, 0xE0, 0xE3))) e.Graphics.DrawLine(pen, yan.Width - 1, 0, yan.Width - 1, yan.Height); };
             var logo = new PictureBox { Image = Tema.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = Tema.S(30, 30), Location = Tema.P(18, 20), BackColor = Renk.YanMenu };
@@ -105,7 +105,7 @@ namespace Sem.Yonetici
             yan.Controls.Add(surum);
             yan.Resize += (s, e) => surum.Location = new Point(Tema.S(20), yan.Height - Tema.S(32));
 
-            // ------------------------------------------------ Araç çubuğu (56 px): başlık, alt yazı, arama, görünüm, yenile, pencere düğmeleri
+            // ------------------------------------------------ Araç çubuğu (48 px): başlık, alt yazı, arama, görünüm, yenile, pencere düğmeleri
             arac = new Panel { Dock = DockStyle.Top, Height = Tema.S(Olcu.AracCubugu), BackColor = Renk.Zemin };
             arac.Paint += (s, e) => AracCiz(e.Graphics);
             araKutu = new Giris { Ara = true, Ipucu = "Ara", Size = Tema.S(200, 28) };
@@ -146,7 +146,7 @@ namespace Sem.Yonetici
             denetci = new Denetci { Dock = DockStyle.Right };
 
             // Kart ızgarası (A tarzı)
-            izgara = new Izgara { Dock = DockStyle.Fill, Padding = Tema.Pd(24, 16, 12, 0) };
+            izgara = new Izgara { Dock = DockStyle.Fill, Padding = Tema.Pd(16, 12, 8, 0) };
             BirakmaHedefi(izgara);
             izgara.Resize += (s, e) => GenislikleriAyarla();
             bosMesaj = Yazi.Etiket("Henüz bilgisayar bulunamadı.\nDiğer bilgisayarlarda Sem Ajan kurulu ve açık olmalı. Birkaç saniye içinde burada görünürler.", Tema.Pt.Govde, false, Renk.Yazi2, false);
@@ -296,7 +296,7 @@ namespace Sem.Yonetici
         /// <summary>Sayfa paneli kurar. Başlık ve alt yazı araç çubuğunda görünür; bas: sayfanın araç çubuğundaki kendi düğmeleri (sağdan sola dizilir).</summary>
         Panel SayfaOlustur(string ust, string baslik, string alt, out Panel bas)
         {
-            var sayfa = new Panel { Dock = DockStyle.Fill, BackColor = Renk.Zemin, Padding = Tema.Pd(24, 16, 24, 16), Visible = false };
+            var sayfa = new Panel { Dock = DockStyle.Fill, BackColor = Renk.Zemin, Padding = Tema.Pd(16, 12, 16, 12), Visible = false };
             bas = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Renk.Zemin, Visible = false, Margin = Padding.Empty, Padding = Padding.Empty };
             arac.Controls.Add(bas);
             sayfaBilgi[sayfa] = (baslik, alt, bas);
@@ -400,6 +400,7 @@ namespace Sem.Yonetici
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref SonGirdi g);
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct SonGirdi { public uint Boy; public uint Zaman; }
         const int BostaKilitDakika = 15;
+        bool kilitli;
         System.Windows.Forms.Timer bostaZaman;
 
         static double BostaDakika()
@@ -429,7 +430,7 @@ namespace Sem.Yonetici
         {
             if (cikiliyor) return;
             foreach (Form f in Application.OpenForms) if (f != this && f.Visible) return;
-            oturumAcik = false;
+            oturumAcik = false; kilitli = true;
             if (Visible) Hide();
             try { PanelKaydi("oturum kilitlendi (" + neden + ")"); } catch { }
         }
@@ -996,7 +997,7 @@ namespace Sem.Yonetici
             {
                 string bas = aktifSayfa != null && sayfaBilgi.TryGetValue(aktifSayfa, out var sb0) ? sb0.baslik
                     : sayfaPc != null && sayfaBilgi.TryGetValue(sayfaPc, out var sb1) ? sb1.baslik : "Bilgisayarlar";
-                baslikSonu = Tema.S(24) + (int)Tema.Olc(g, bas, Tema.YaziKalin(Tema.Pt.Baslik)) + Tema.S(16);
+                baslikSonu = Tema.S(16) + (int)Tema.Olc(g, bas, Tema.YaziKalin(Tema.Pt.Baslik)) + Tema.S(16);
             }
             if (toplantiBtn != null)
             {
@@ -1011,7 +1012,7 @@ namespace Sem.Yonetici
             {
                 koy(yenileBtn, Tema.S(2)); koy(tumunuSec, Tema.S(8)); koy(gorunumSec, Tema.S(10));
                 int bos = x - Math.Max(baslikSonu, Math.Min(aracYaziSonu, x - Tema.S(200)));
-                araKutu.Width = Math.Max(Tema.S(110), Math.Min(Tema.S(200), bos));
+                araKutu.Width = Math.Max(Tema.S(110), Math.Min(Tema.S(164), bos));
                 koy(araKutu, 0);
                 arac.Invalidate();
             }
@@ -1030,11 +1031,21 @@ namespace Sem.Yonetici
             var (baslik, alt, _) = aktifSayfa != null && sayfaBilgi.TryGetValue(aktifSayfa, out var b) ? b : sayfaBilgi[sayfaPc];
             if (PcSayfasi) alt = pcAlt;
             var fb = Tema.YaziKalin(Tema.Pt.Baslik);
-            float x = Tema.S(24), bw = Tema.Olc(g, baslik, fb);
+            float x = Tema.S(16), bw = Tema.Olc(g, baslik, fb);
             Tema.YaziCiz(g, baslik, fb, Renk.Yazi, new RectangleF(x, 0, bw + Tema.S(4), arac.Height));
             var fa = Tema.Yazi(Tema.Pt.Ikincil + 0.4f);
             int sinir = arac.Controls.Cast<Control>().Where(c => Tema.KendiGorunur(c)).Select(c => c.Left).DefaultIfEmpty(arac.Width).Min();
-            float aw = Math.Min(Tema.Olc(g, alt, fa), sinir - x - bw - Tema.S(28));
+            float bos = sinir - x - bw - Tema.S(28);
+            if (PcSayfasi && Tema.Olc(g, alt, fa) > bos)
+            {
+                int son = alt.LastIndexOf(" · ", StringComparison.Ordinal);
+                while (son > 0 && Tema.Olc(g, alt, fa) > bos)
+                {
+                    alt = alt.Substring(0, son);
+                    son = alt.LastIndexOf(" · ", StringComparison.Ordinal);
+                }
+            }
+            float aw = Math.Min(Tema.Olc(g, alt, fa), bos);
             if (aw > Tema.S(90)) Tema.YaziCiz(g, alt, fa, Renk.Yazi2, new RectangleF(x + bw + Tema.S(12), 0, aw, arac.Height));
             aracYaziSonu = (int)(x + bw + Tema.S(12) + Math.Min(Tema.S(160), Math.Max(0, aw)));
             Tema.Ayrac(g, 0, arac.Width, arac.Height - 1);
@@ -1220,18 +1231,29 @@ namespace Sem.Yonetici
                 return false;
             }
             // Saklı anahtar yoksa şifre bu bilgisayardaki hizmete sorularak doğrulanır
+            byte[] dogrulanan = null;
             Func<string, bool> dogrula = s =>
             {
                 var k = Sifreleme.AnahtarUret(s);
-                if (bilinen != null) return Sifreleme.Esit(k, bilinen);
-                try { return Ag.Gonder("127.0.0.1", k, new Mesaj("DURUM"), 5000).Tamam; } catch { return false; }
+                if (bilinen != null)
+                {
+                    if (!Sifreleme.Esit(k, bilinen)) return false;
+                }
+                else
+                {
+                    try { if (!Ag.Gonder("127.0.0.1", k, new Mesaj("DURUM"), 5000).Tamam) return false; }
+                    catch { return false; }
+                }
+                dogrulanan = k;
+                return true;
             };
-            using (var f = new GirisFormu(dogrula))
+            bool anaPc = AjanAyar.YonetimBilgisayari();
+            using (var f = new GirisFormu(dogrula, anaPc, anaPc && AjanAyar.SifreKayitli, kilitli))
             {
-                if (f.ShowDialog() != DialogResult.OK) return false;
-                Baglanti.Anahtar = Sifreleme.AnahtarUret(f.Sifre);
+                if (f.ShowDialog() != DialogResult.OK || dogrulanan == null) return false;
+                Baglanti.Anahtar = dogrulanan;
                 AjanAyar.PanelAnahtariSakla(Baglanti.Anahtar);
-                oturumAcik = true;
+                kilitli = false; oturumAcik = true;
                 return true;
             }
         }
@@ -2464,7 +2486,11 @@ namespace Sem.Yonetici
                     });
                     Depo.EskiAnahtarEkle(eskiAnahtar);
                     Baglanti.Anahtar = yeni;
-                    if (buPc) AjanAyar.PanelAnahtariSakla(yeni);
+                    if (buPc)
+                    {
+                        AjanAyar.PanelAnahtariSakla(yeni);
+                        if (!AjanAyar.SifreyiUnut()) Kaydet("Eski şifre kaydı silinemedi.", 2);
+                    }
                     Tost(buPc ? "Yeni şifre geçerli. Kapalı bilgisayarlar açılınca otomatik güncellenir."
                               : "Dikkat: bu bilgisayarın şifresi değiştirilemedi. Ayrıntı Etkinlik sayfasında.");
                 });

@@ -17,7 +17,18 @@ namespace Sem.Arayuz
         static partial void EkranSahneleri(List<(string, Func<Bitmap>)> l)
         {
             l.Add(("80-tepsi-menusu", TepsiMenusuResmi));
-            l.Add(("81-sem-paylas-bos", () => Pencere(new PaylasForm(new string[0]))));
+            l.Add(("81-sem-paylas-bos", () => Pencere(new PaylasForm(new string[0], onizleme: true))));
+            l.Add(("81b-sem-paylas-secim", () =>
+            {
+                var f = new PaylasForm(Array.Empty<string>(), onizleme: true);
+                foreach (var ad in new[] { "Müdür", "İdare", "Öğretmen", "Mücahit", "Kurucu", "Ofis", "Toplantı" })
+                    f.OnizlemeKanal("CIHAZ", ad, ad, "", "", "pc", "Bilgisayar");
+                f.OnizlemeKanal("SON");
+                f.OnizlemeTikla("İdare");
+                f.OnizlemeTikla("Müdür");
+                f.OnizlemeTikla("Müdür");
+                return Pencere(f);
+            }));
             l.Add(("82-sem-paylas-gonderiyor", SemPaylasGonderiyor));
             l.Add(("83-kose-karti-gelen-dosya", () => Pencere(new SoruKarti("dosya", "Galaxy A54 dosya gönderiyor", "- veli-izin.pdf  (240 KB)\n- foto-1.jpg  (2,1 MB)\nToplam 2,3 MB", 24, c => { }))));
             l.Add(("84-kose-karti-mudur-yazdir", () => Pencere(new SoruKarti("mudur", "Ayşe'nin iPhone'u dosya gönderiyor", "- ders-plani-hafta-12.pdf  (1,4 MB)\n- etkinlik-fotografi-uzun-adli-dosya.jpg  (3,2 MB)\n- liste.xlsx  (48 KB)\n- not.txt  (2 KB)\n… ve 2 dosya daha\nToplam 4,9 MB", 120, c => { }))));
@@ -118,7 +129,7 @@ namespace Sem.Arayuz
                 if (!File.Exists(y) || new FileInfo(y).Length != x.Item2) File.WriteAllBytes(y, new byte[x.Item2]);
                 return y;
             }).ToList();
-            var f = new PaylasForm(yollar);
+            var f = new PaylasForm(yollar, onizleme: true);
             f.OnizlemeKanal("CIHAZ", "1", "Müdür", "", "", "yonetici", "");
             f.OnizlemeKanal("CIHAZ", "2", "Mücahit", "", "", "pc", "İdare");
             f.OnizlemeKanal("CIHAZ", "3", "Ayşe'nin iPhone'u", "", "", "telefon", "");
@@ -126,7 +137,7 @@ namespace Sem.Arayuz
             f.OnizlemeKanal("SON");
             f.OnizlemeCihaz("2", true, 1, 0.64f, true);
             f.OnizlemeCihaz("3", true, 2);
-            f.OnizlemeDurum("Gönderiliyor… Karşı tarafın onaylaması bekleniyor.");
+            f.OnizlemeDurum("Gönderiliyor… Alıcı onayı bekleniyor.");
             return Pencere(f);
         }
 

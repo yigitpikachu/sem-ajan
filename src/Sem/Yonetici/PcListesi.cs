@@ -30,7 +30,7 @@ namespace Sem.Yonetici
         public string BosBaslik = "Bilgisayarlar aranıyor", BosAlt = "Diğer bilgisayarlarda Sem Ajan kurulu ve açık olmalı. Birkaç saniye içinde burada görünürler.";
 
         int Ust => Tema.S(12) + Tema.S(30);  // sütun başlığı altı
-        int Sol => Tema.S(24);
+        int Sol => Tema.S(16);
         int Sag => Tema.S(16);
         int SatirH => Tema.S(Olcu.ListeSatiri);
 
@@ -162,14 +162,19 @@ namespace Sem.Yonetici
             Invalidate();
         }
 
-        /// <summary>Sütunlar: ikon 28, ardından 1.6 / 1 / .9 / .9 / 1 oranında, aralarda 8 px.</summary>
+        /// <summary>Sütunlar: ikon 28, ardından 1.75 / 1.2 / .8 / .64 / 1.1 oranında, aralarda 8 px.</summary>
         float[] Sutunlar(float w)
         {
             float bosluk = Tema.S(8), ikon = Tema.S(28);
-            float kalan = w - ikon - bosluk * 5;
-            var oran = new[] { 1.6f, 1f, .9f, .9f, 1f }; float t = oran.Sum();
+            // Dar listede süre ve kapanış zaten denetçide var. Ad, IP ve durum okunur kalsın.
+            var oran = new[] { 1.75f, 1.2f, .8f, .64f, 1.1f };
+            if (w < Tema.S(532)) oran[3] = 0;
+            if (w < Tema.S(452)) oran[2] = 0;
+            if (w < Tema.S(340)) oran[1] = 0;
+            float kalan = w - ikon - bosluk * oran.Count(v => v > 0);
+            float t = oran.Sum();
             var x = new float[6]; x[0] = ikon + bosluk;
-            for (int i = 1; i < 6; i++) x[i] = x[i - 1] + kalan * oran[i - 1] / t + bosluk;
+            for (int i = 1; i < 6; i++) x[i] = x[i - 1] + (oran[i - 1] == 0 ? 0 : kalan * oran[i - 1] / t + bosluk);
             return x; // her sütunun sola göre başlangıcı (x[5] = sonu)
         }
 
@@ -215,9 +220,9 @@ namespace Sem.Yonetici
                 Tema.YaziCiz(g, p.Baslik, fAd, ana, new RectangleF(ax + Tema.S(16), r.Y, adW, r.Height));
                 if (PcBilgi.BuBilgisayar(p) && olc + Tema.S(90) < adW)
                     Tema.YaziCiz(g, "bu bilgisayar", Tema.Yazi(Tema.Pt.Etiket), sec ? ikinci : Renk.Yazi3, new RectangleF(ax + Tema.S(24) + olc, r.Y, adW - olc, r.Height));
-                Hucre(g, p.Ip, fM, ikinci, r, sx, 1);
-                Hucre(g, PcBilgi.Kapanis(p), fM, ikinci, r, sx, 2);
-                Hucre(g, PcBilgi.AcikSure(p), fM, ikinci, r, sx, 3);
+                if (sx[2] > sx[1]) Hucre(g, p.Ip, fM, ikinci, r, sx, 1);
+                if (sx[3] > sx[2]) Hucre(g, PcBilgi.Kapanis(p), fM, ikinci, r, sx, 2);
+                if (sx[4] > sx[3]) Hucre(g, PcBilgi.AcikSure(p), fM, ikinci, r, sx, 3);
                 var (dm, dr) = PcBilgi.Durum(p);
                 Hucre(g, dm, fM, sec ? Color.White : dr == Renk.Turuncu ? Renk.Turuncu : Renk.Yazi2, r, sx, 4);
             }
@@ -227,7 +232,7 @@ namespace Sem.Yonetici
             using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, 0, 0, Genislik, Ust);
             var fh = Tema.Yazi(Tema.Pt.Etiket + 0.4f);
             string[] ad = { "Ad", "IP", "Kapanış", "Açık", "Durum" };
-            for (int i = 0; i < 5; i++) Tema.YaziCiz(g, ad[i], fh, Renk.Yazi3, new RectangleF(hb.X + sx[i], hb.Y, sx[i + 1] - sx[i] - Tema.S(8), hb.Height));
+            for (int i = 0; i < 5; i++) if (sx[i + 1] > sx[i]) Tema.YaziCiz(g, ad[i], fh, Renk.Yazi3, new RectangleF(hb.X + sx[i], hb.Y, sx[i + 1] - sx[i] - Tema.S(8), hb.Height));
             Tema.Ayrac(g, hb.X, hb.Right, hb.Bottom - 1);
         }
 
@@ -252,7 +257,7 @@ namespace Sem.Yonetici
 
     /// <summary>
     /// Sağdaki denetçi paneli (B00): önizleme, ad ve durum noktası, anahtar-değer bilgileri, iki düğme,
-    /// "İşlemler" etiketi ve gri kutuda işlem satırları. Genişlik 310, solunda ince çizgi.
+    /// "İşlemler" etiketi ve gri kutuda işlem satırları. Genişlik Olcu.Denetci, solunda ince çizgi.
     /// </summary>
     class Denetci : Panel
     {
@@ -264,7 +269,7 @@ namespace Sem.Yonetici
         public Denetci()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = Renk.Zemin; Width = Tema.S(Olcu.Denetci); Padding = Tema.Pd(18, 18, 18, 18);
+            BackColor = Renk.Zemin; Width = Tema.S(Olcu.Denetci); Padding = Tema.Pd(16, 12, 16, 12);
         }
 
         int Gen => Width - Padding.Horizontal;
@@ -282,7 +287,7 @@ namespace Sem.Yonetici
                 if (ic.Ikincil is var x2 && x2 != null) { b2 = new Buton(x2.Value.metin, x2.Value.ikon, ButonTuru.Ikincil); var t = x2.Value.tik; b2.Click += (s, e) => t(); Controls.Add(b2); }
                 if (ic.Islemler.Count > 0)
                 {
-                    islemler = new KutuListesi();
+                    islemler = new KutuListesi { SatirYuksekligi = 30 };
                     foreach (var o in ic.Islemler) islemler.Ekle(o.metin, o.ikon, o.tik, o.ipucu, o.tehlike, o.tut);
                     if (ic.TutUyarisi != null) islemler.KisaBasildi += ic.TutUyarisi;
                     Controls.Add(islemler);
@@ -293,17 +298,17 @@ namespace Sem.Yonetici
         }
 
         float OnizlemeY => Padding.Top;
-        float OnizlemeH => Tema.S(150);
+        float OnizlemeH => Math.Min(Tema.S(128), Math.Max(Tema.S(56), Height - Tema.S(476)));
 
         void Diz()
         {
             using (var g = CreateGraphics()) bilgiAlt = (int)Math.Ceiling(Yukseklik(g));
-            int y = bilgiAlt + Tema.S(16);
+            int y = bilgiAlt + Tema.S(12);
             int bw = (Gen - Tema.S(8)) / 2;
             if (b1 != null && b2 != null) { b1.SetBounds(Padding.Left, y, bw, Tema.S(Olcu.Buton)); b2.SetBounds(Padding.Left + bw + Tema.S(8), y, Gen - bw - Tema.S(8), Tema.S(Olcu.Buton)); }
             else if (b1 != null) b1.SetBounds(Padding.Left, y, Gen, Tema.S(Olcu.Buton));
             else if (b2 != null) b2.SetBounds(Padding.Left, y, Gen, Tema.S(Olcu.Buton));
-            if (b1 != null || b2 != null) y += Tema.S(Olcu.Buton) + Tema.S(18);
+            if (b1 != null || b2 != null) y += Tema.S(Olcu.Buton) + Tema.S(12);
             if (islemler != null) islemler.SetBounds(Padding.Left, y + Tema.S(22), Gen, islemler.Height);
         }
 
@@ -313,10 +318,10 @@ namespace Sem.Yonetici
         float Yukseklik(Graphics g)
         {
             float y = Padding.Top;
-            if (ic.OnizlemeAlani) y += OnizlemeH + Tema.S(16);
+            if (ic.OnizlemeAlani) y += OnizlemeH + Tema.S(12);
             y += Tema.S(24);                                 // başlık
             if (ic.Aciklama != "") y += Tema.S(4) + Olc(g, ic.Aciklama);
-            if (ic.Bilgiler.Count > 0) y += Tema.S(10) + ic.Bilgiler.Count * Tema.S(24);
+            if (ic.Bilgiler.Count > 0) y += Tema.S(10) + ic.Bilgiler.Count * Tema.S(22);
             if (ic.Liste.Count > 0) y += Tema.S(8) + Math.Min(8, ic.Liste.Count) * Tema.S(24);
             return y;
         }
@@ -352,7 +357,7 @@ namespace Sem.Yonetici
                     }
                     g.Clip = eski;
                 }
-                y += OnizlemeH + Tema.S(16);
+                y += OnizlemeH + Tema.S(12);
             }
             var fb = Tema.YaziKalin(Tema.Pt.Baslik);
             float bw = Math.Min(Tema.Olc(g, ic.Baslik, fb), Gen - Tema.S(20));
@@ -372,9 +377,9 @@ namespace Sem.Yonetici
                 float aw = ic.Bilgiler.Max(b => Tema.Olc(g, b.anahtar, f)) + Tema.S(14);
                 foreach (var b in ic.Bilgiler)
                 {
-                    Tema.YaziCiz(g, b.anahtar, f, Renk.Yazi2, new RectangleF(x, y, aw, Tema.S(24)));
-                    Tema.YaziCiz(g, b.deger, f, b.renk ?? Renk.Yazi, new RectangleF(x + aw, y, Gen - aw, Tema.S(24)));
-                    y += Tema.S(24);
+                    Tema.YaziCiz(g, b.anahtar, f, Renk.Yazi2, new RectangleF(x, y, aw, Tema.S(22)));
+                    Tema.YaziCiz(g, b.deger, f, b.renk ?? Renk.Yazi, new RectangleF(x + aw, y, Gen - aw, Tema.S(22)));
+                    y += Tema.S(22);
                 }
             }
             if (ic.Liste.Count > 0)

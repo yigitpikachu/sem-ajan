@@ -434,6 +434,15 @@ namespace Sem.Arayuz
 
         protected override void OnClick(EventArgs e) { if (Enabled) Acik = !Acik; base.OnClick(e); }
 
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space) { OnClick(EventArgs.Empty); e.Handled = true; }
+            base.OnKeyUp(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
         /// <summary>Açıklama tek satıra sığmıyorsa satır iki satırlık açıklama kadar uzar (yazı anahtarın altına girmez).</summary>
         int AciklamaYuksekligi(Graphics g, int yaziG) =>
             (int)Math.Ceiling(g.MeasureString(Aciklama, Tema.Yazi(Tema.Pt.Ikincil), Math.Max(10, yaziG)).Height);
@@ -459,6 +468,7 @@ namespace Sem.Arayuz
             var top = new RectangleF(acik ? r.Right - d - Tema.S(2) : r.X + Tema.S(2), r.Y + Tema.S(2), d, d);
             using (var b = new SolidBrush(Color.FromArgb(18, 0, 0, 0))) g.FillEllipse(b, top.X, top.Y + 0.6f, top.Width, top.Height);
             using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, top);
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, ClientRectangle);
             int yaziG = Width - w - Tema.S(12);
             if (Aciklama == "")
                 Tema.YaziCiz(g, Text, Tema.Yazi(Tema.Pt.Govde), Enabled ? Renk.Yazi : Renk.Yazi3, new RectangleF(0, 0, yaziG, Height));
@@ -616,12 +626,11 @@ namespace Sem.Arayuz
         protected readonly Buton KapatDugmesi;
         readonly string baslik;
         readonly bool baslikVar;
-        bool dwmYuvarlak;
         string altBaslik = "";
         /// <summary>Başlığın yanındaki gri kısa bilgi (ör. "2 bilgisayar").</summary>
-        public string AltBaslik { get => altBaslik; set { altBaslik = value ?? ""; Invalidate(new Rectangle(0, 0, Width, Tema.S(52))); } }
+        public string AltBaslik { get => altBaslik; set { altBaslik = value ?? ""; Invalidate(new Rectangle(0, 0, Width, BaslikYuksekligi)); } }
         /// <summary>Başlık şeridinin yüksekliği.</summary>
-        public static int BaslikYuksekligi => Tema.S(52);
+        public static int BaslikYuksekligi => Tema.S(44);
 
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
@@ -648,19 +657,20 @@ namespace Sem.Arayuz
             FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterParent;
             BackColor = Renk.Zemin; ShowInTaskbar = false; KeyPreview = true;
             Font = Tema.Yazi(Tema.Pt.Govde);
-            ClientSize = Tema.S(genislik, yukseklik);
+            // Başlıklı pencerelerde içerik ölçüsünü koruyup yalnız dış payları azalt.
+            ClientSize = baslikVar ? Tema.S(genislik - 16, yukseklik - 18) : Tema.S(genislik, yukseklik);
             DoubleBuffered = true;
             if (UygulamaIkonu != null) Icon = UygulamaIkonu;
             Text = baslik ?? "Sem Ajan";
 
-            Icerik = new Panel { BackColor = Renk.Zemin, Location = new Point(Tema.S(24), Tema.S(baslikVar ? 70 : 24)) };
-            Icerik.Size = new Size(ClientSize.Width - Tema.S(48), ClientSize.Height - Icerik.Top - Tema.S(20));
+            Icerik = new Panel { BackColor = Renk.Zemin, Location = Tema.P(16, baslikVar ? 56 : 16) };
+            Icerik.Size = new Size(ClientSize.Width - 2 * Icerik.Left, ClientSize.Height - Icerik.Top - Tema.S(16));
             Icerik.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             Controls.Add(Icerik);
 
             if (kapatilabilir)
             {
-                KapatDugmesi = new Buton("", Ik.Kapat, ButonTuru.Sade) { Size = Tema.S(28, 28), Location = new Point(ClientSize.Width - Tema.S(16 + 28), (BaslikYuksekligi - Tema.S(28)) / 2), Anchor = AnchorStyles.Top | AnchorStyles.Right, TabStop = false };
+                KapatDugmesi = new Buton("", Ik.Kapat, ButonTuru.Sade) { Size = Tema.S(28, 28), Location = new Point(ClientSize.Width - Tema.S(8 + 28), (BaslikYuksekligi - Tema.S(28)) / 2), Anchor = AnchorStyles.Top | AnchorStyles.Right, TabStop = false };
                 KapatDugmesi.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
                 Controls.Add(KapatDugmesi);
                 KapatDugmesi.BringToFront();
@@ -711,7 +721,7 @@ namespace Sem.Arayuz
                         using (var g = l.CreateGraphics()) alt = l.Top + Math.Min(l.Height, (int)Math.Ceiling(g.MeasureString(l.Text, l.Font, l.Width).Height) + Tema.S(4));
                     icerikAlt = Math.Max(icerikAlt, alt);
                 }
-                int fazla = dugmeUst == int.MaxValue ? 0 : dugmeUst - icerikAlt - Tema.S(24);
+                int fazla = dugmeUst == int.MaxValue ? 0 : dugmeUst - icerikAlt - Tema.S(16);
                 if (fazla > 0) Height -= fazla;
             }
             base.OnLoad(e);
@@ -731,8 +741,8 @@ namespace Sem.Arayuz
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            dwmYuvarlak = Tema.KoseleriYuvarla(Handle);
-            if (TopLevel) Tema.YumusakGolge(Handle);
+            // CS_DROPSHADOW yeterli. DWM çerçevesini istemci alanına taşımayın.
+            if (TopLevel) Tema.KoseleriYuvarla(Handle);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
@@ -773,12 +783,11 @@ namespace Sem.Arayuz
                 int h = BaslikYuksekligi;
                 var fb = Tema.YaziKalin(Tema.Pt.Baslik);
                 float bw = Math.Min(Tema.Olc(g, baslik, fb), Width - Tema.S(110));
-                Tema.YaziCiz(g, baslik, fb, Renk.Yazi, new RectangleF(Tema.S(24), 0, bw + Tema.S(4), h));
+                Tema.YaziCiz(g, baslik, fb, Renk.Yazi, new RectangleF(Icerik.Left, 0, bw + Tema.S(4), h));
                 if (altBaslik != "")
-                    Tema.YaziCiz(g, altBaslik, Tema.Yazi(Tema.Pt.Ikincil + 0.4f), Renk.Yazi2, new RectangleF(Tema.S(24) + bw + Tema.S(12), 0, Width - bw - Tema.S(100), h));
-                Tema.Ayrac(g, 0, Width, h);
+                    Tema.YaziCiz(g, altBaslik, Tema.Yazi(Tema.Pt.Ikincil + 0.4f), Renk.Yazi2, new RectangleF(Icerik.Left + bw + Tema.S(12), 0, Width - bw - Tema.S(80), h));
+                Tema.Ayrac(g, Icerik.Left, Width - Icerik.Left, h);
             }
-            Tema.PencereKenari(g, Width, Height, dwmYuvarlak, Tema.S(Olcu.KartYaricap));
         }
 
         /// <summary>Alta sağa yaslı "Vazgeç / Tamam" düğmeleri ekler.</summary>

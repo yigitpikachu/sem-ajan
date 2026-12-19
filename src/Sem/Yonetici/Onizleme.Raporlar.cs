@@ -112,8 +112,8 @@ namespace Sem.Arayuz
 
         static void RaporSahneleri(List<(string, Func<Bitmap>)> l)
         {
-            l.Add(("29-raporlar-kurulmamis", () => { RaporGorunumu.OnizlemeDurum = null; return AnaPencere(true, new string[0], null, 1240, 780, 8, null); }));
-            l.Add(("30-raporlar-sayfa", () => { RaporGorunumu.OnizlemeDurum = SahteRaporDurumu(); return AnaPencere(true, new string[0], null, 1240, 780, 8, f => f.OnizlemeRaporSec("r2")); }));
+            l.Add(("29-raporlar-kurulmamis", () => { RaporGorunumu.OnizlemeDurum = null; return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 8, null); }));
+            l.Add(("30-raporlar-sayfa", () => { RaporGorunumu.OnizlemeDurum = SahteRaporDurumu(); return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 8, f => f.OnizlemeRaporSec("r2")); }));
             l.Add(("31-raporlar-penceresi", () =>
             {
                 RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();

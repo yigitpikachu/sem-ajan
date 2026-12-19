@@ -59,28 +59,28 @@ namespace Sem.Arayuz
 
         public static ModernForm SecimFormu(string baslik, string metin, Action<int> secildi, params (string metin, string aciklama, string ikon)[] secenekler)
         {
-            var f = new ModernForm(baslik, 440, 200);
+            var f = new ModernForm(baslik, 416, 200);
             var m = Yazi.Etiket(metin, Tema.Pt.Govde, false, Renk.Yazi2, false);
             // Açıklama ölçülür: uzun metin kesilmez, seçenekler altından başlar
             int mh; using (var g = f.CreateGraphics()) mh = string.IsNullOrEmpty(metin) ? 0 : Tema.OlcYukseklik(g, metin, m.Font, f.Icerik.Width) + Tema.S(4);
             m.SetBounds(0, 0, f.Icerik.Width, mh);
             f.Icerik.Controls.Add(m);
             int y = mh > 0 ? mh + Tema.S(10) : 0;
-            f.ClientSize = new Size(f.ClientSize.Width, f.Icerik.Top + y + secenekler.Length * Tema.S(62) + Tema.S(14));
+            f.ClientSize = new Size(f.ClientSize.Width, f.Icerik.Top + y + secenekler.Length * Tema.S(56) + Tema.S(14));
             for (int i = 0; i < secenekler.Length; i++)
             {
                 int n = i;
                 var k = new SecenekKarti(secenekler[i].metin, secenekler[i].aciklama, secenekler[i].ikon) { Location = new Point(0, y), Width = f.Icerik.Width };
                 k.Click += (s, e) => { secildi(n); f.Close(); };
                 f.Icerik.Controls.Add(k);
-                y += Tema.S(62);
+                y += Tema.S(56);
             }
             return f;
         }
 
         static ModernForm Olustur(string baslik, string metin, string ikon, Color renk)
         {
-            var f = new ModernForm(null, 420, 170);
+            var f = new ModernForm(null, 388, 148);
             f.StartPosition = FormStartPosition.CenterParent;
             // Metin gerçek etiket genişliğiyle ölçülür; pencere metne göre uzar (düğmeler metnin altında kalır, kesilmez)
             int x = Tema.S(48), mw = f.Icerik.Width - x, satir;
@@ -93,7 +93,7 @@ namespace Sem.Arayuz
             var ik = new Panel { Size = Tema.S(34, 34), Location = new Point(0, 0), BackColor = Renk.Zemin };
             ik.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.IkonKare(e.Graphics, new RectangleF(0, 0, ik.Width, ik.Height), ikon, renk); };
             var b1 = new Label { Text = baslik, Font = Tema.YaziKalin(Tema.Pt.Baslik), ForeColor = Renk.Yazi, BackColor = Renk.Zemin, UseMnemonic = false, AutoEllipsis = true };
-            b1.SetBounds(x - Tema.S(3), Tema.S(4), mw, Tema.S(26)); b1.TextAlign = ContentAlignment.MiddleLeft;
+            b1.SetBounds(x - Tema.S(3), Tema.S(4), mw - Tema.S(24), Tema.S(26)); b1.TextAlign = ContentAlignment.MiddleLeft;
             var m = Yazi.Etiket(metin, Tema.Pt.Govde, false, Renk.Yazi2, false);
             m.SetBounds(x - Tema.S(3), Tema.S(32), mw, satir);
             f.Icerik.Controls.AddRange(new Control[] { ik, b1, m });
@@ -117,7 +117,7 @@ namespace Sem.Arayuz
         {
             Text = metin; this.aciklama = aciklama ?? ""; this.ikon = ikon;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent; Cursor = Cursors.Hand; Height = Tema.S(54);
+            BackColor = Color.Transparent; Cursor = Cursors.Hand; Height = Tema.S(48);
         }
 
         protected override void OnMouseEnter(EventArgs e) { uzerinde = true; Invalidate(); base.OnMouseEnter(e); }

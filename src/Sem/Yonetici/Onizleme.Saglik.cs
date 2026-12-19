@@ -30,10 +30,10 @@ namespace Sem.Arayuz
 
         static void SaglikSahneleri(List<(string, Func<Bitmap>)> l)
         {
-            l.Add(("50-saglik-sayfa", () => { SahteSaglik(); return AnaPencere(true, new string[0], null, 1240, 780, 7); }));
-            l.Add(("51-saglik-surup-giden-islem", () => { SahteSaglik(); return AnaPencere(true, new string[0], null, 1240, 780, 7, f => f.OnizlemeSaglikSec("IDARE-ELA")); }));
-            l.Add(("52-saglik-coklu-secim", () => { SahteSaglik(); return AnaPencere(true, new string[0], null, 1240, 780, 7, f => f.OnizlemeSaglikSec("IDARE-ELA", "OGRETMEN", "MUDUR")); }));
-            l.Add(("53-saglik-kapali-bilgisayar", () => { SahteSaglik(); return AnaPencere(true, new string[0], null, 1240, 780, 7, f => f.OnizlemeSaglikSec("KURUCU")); }));
+            l.Add(("50-saglik-sayfa", () => { SahteSaglik(); return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 7); }));
+            l.Add(("51-saglik-surup-giden-islem", () => { SahteSaglik(); return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 7, f => f.OnizlemeSaglikSec("IDARE-ELA")); }));
+            l.Add(("52-saglik-coklu-secim", () => { SahteSaglik(); return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 7, f => f.OnizlemeSaglikSec("IDARE-ELA", "OGRETMEN", "MUDUR")); }));
+            l.Add(("53-saglik-kapali-bilgisayar", () => { SahteSaglik(); return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 7, f => f.OnizlemeSaglikSec("KURUCU")); }));
         }
     }
 }

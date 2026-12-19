@@ -76,8 +76,8 @@ namespace Sem.Arayuz
             if (!c.IsHandleCreated) { var h = c.Handle; }
             c.PerformLayout();
             Application.DoEvents();
-            var ic = new Bitmap(c.Width, c.Height);
-            using (var g = Graphics.FromImage(ic)) Ciz(c, g, true);
+            var ic = new Bitmap(c.Width, c.Height, PixelFormat.Format32bppRgb);
+            using (var g = Graphics.FromImage(ic)) Ciz(c, ic, g, true);
             var dis = new Bitmap(c.Width + pay * 2, c.Height + pay * 2);
             using (var g = Graphics.FromImage(dis)) { g.Clear(Arka); g.DrawImage(ic, pay, pay); }
             ic.Dispose();
@@ -91,18 +91,45 @@ namespace Sem.Arayuz
 
         static bool Gorunur(Control c) => Tema.KendiGorunur(c);
 
-        /// <summary>Denetimi ve çocuklarını (alttan üste) aynı Graphics'e çizer. Saydam zeminli denetimde zemin çizilmez (alttaki görünür).</summary>
-        public static void Ciz(Control c, Graphics g, bool kok = false)
+        /// <summary>Windows GDI metinleri için her denetimi kendi yerel koordinatlarında çizer.</summary>
+        static void Ciz(Control c, Bitmap zemin, Graphics g, bool kok = false)
         {
             if (!Gorunur(c) && !kok) return;
-            var durum = g.Save();
+            // GDI (TextRenderer) bir Bitmap'e doğrudan yazınca ClearType kenarlarını siyahla karıştırır.
+            using (var tampon = BufferedGraphicsManager.Current.Allocate(g, new Rectangle(0, 0, c.Width, c.Height)))
+            {
+                var yerel = tampon.Graphics;
+                yerel.DrawImageUnscaled(zemin, 0, 0);
+                Boya(c, yerel, kok);
+                tampon.Render(g);
+            }
+            for (int i = c.Controls.Count - 1; i >= 0; i--)
+            {
+                var k = c.Controls[i];
+                if (!Gorunur(k) || k.Width <= 0 || k.Height <= 0 || !c.ClientRectangle.IntersectsWith(k.Bounds)) continue;
+                using (var katman = new Bitmap(k.Width, k.Height, PixelFormat.Format32bppRgb))
+                {
+                    using (var kg = Graphics.FromImage(katman))
+                    {
+                        if (k.BackColor.A < 255) kg.DrawImageUnscaled(zemin, -k.Left, -k.Top);
+                        else kg.Clear(k.BackColor);
+                        Ciz(k, katman, kg);
+                    }
+                    g.DrawImageUnscaled(katman, k.Left, k.Top);
+                }
+            }
+        }
+
+        static void Boya(Control c, Graphics g, bool kok)
+        {
             g.IntersectClip(new Rectangle(0, 0, c.Width, c.Height));
             var pe = new PaintEventArgs(g, new Rectangle(0, 0, c.Width, c.Height));
             if (c is TextBoxBase tb)
             {
                 using (var b = new SolidBrush(tb.BackColor)) g.FillRectangle(b, 0, 0, c.Width, c.Height);
                 var t = tb is TextBox tx && tx.UseSystemPasswordChar ? new string('•', tb.Text.Length) : tb.Text;
-                Tema.YaziCiz(g, t, tb.Font, tb.ForeColor, new RectangleF(1, 0, c.Width - 2, tb.Multiline ? c.Height : c.Height), StringAlignment.Near, tb.Multiline ? StringAlignment.Near : StringAlignment.Center, !tb.Multiline);
+                bool bos = t.Length == 0 && tb.Parent is Giris && !tb.Multiline;
+                Tema.YaziCiz(g, bos ? ((Giris)tb.Parent).Ipucu : t, tb.Font, bos ? Renk.Yazi3 : tb.ForeColor, new RectangleF(1, 0, c.Width - 2, tb.Multiline ? c.Height : c.Height), StringAlignment.Near, tb.Multiline ? StringAlignment.Near : StringAlignment.Center, !tb.Multiline);
             }
             else if (c is Label lbl && (lbl.Parent is Giris || lbl.Height < lbl.Font.Height + 2))
             {
@@ -127,24 +154,17 @@ namespace Sem.Arayuz
                     }
                 }
             }
-            g.Restore(durum);
-            for (int i = c.Controls.Count - 1; i >= 0; i--)
-            {
-                var k = c.Controls[i];
-                if (!Gorunur(k)) continue;
-                var d2 = g.Save();
-                g.IntersectClip(new Rectangle(0, 0, c.Width, c.Height));
-                g.TranslateTransform(k.Left, k.Top);
-                Ciz(k, g);
-                g.Restore(d2);
-            }
         }
 
         /// <summary>Doğrudan çizim (Graphics alan) ile bitmap.</summary>
         public static Bitmap Cizim(int w, int h, Action<Graphics> ciz, int pay = 24)
         {
             var b = new Bitmap(w + pay * 2, h + pay * 2);
-            using (var g = Graphics.FromImage(b)) { g.Clear(Arka); g.TranslateTransform(pay, pay); ciz(g); }
+            using (var ic = new Bitmap(w, h))
+            {
+                using (var g = Graphics.FromImage(ic)) { g.Clear(Arka); ciz(g); }
+                using (var g = Graphics.FromImage(b)) { g.Clear(Arka); g.DrawImageUnscaled(ic, pay, pay); }
+            }
             return b;
         }
 

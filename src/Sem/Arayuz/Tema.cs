@@ -10,8 +10,8 @@
 //                 Ölçek (Tema.Basamak, punto → piksel): 8.25=11px bölüm etiketi · 9=12px ikincil · 9.75=13px gövde ·
 //                 11.25=15px pencere/bölüm başlığı · 14+ büyük sayı. Hazır adlar: Tema.Pt.Etiket/Ikincil/Govde/Baslik.
 //                 11px altı yok. Tek satır yazı Tema.YaziCiz ile çizilir: büyük harf yüksekliğine göre optik ortalanır.
-// ÖLÇÜ (Olcu.*)   Düğme 32 (kompakt 28) · satır/menü öğesi 30 · liste satırı 40 · araç çubuğu 56 · yan menü 216 ·
-//                 denetçi paneli 310 · köşe 7 (düğme, alan, satır, menü öğesi) · 10 (kart, menü, pencere) · ikon 16 (küçük 13).
+// ÖLÇÜ (Olcu.*)   Düğme 32 (kompakt 28) · satır/menü öğesi 30 · liste satırı 36 · araç çubuğu 48 · yan menü 192 ·
+//                 denetçi paneli 288 · köşe 8 (düğme, alan, satır, menü öğesi) · 12 (kart, menü), 16 (büyük yüzey) · ikon 16 (küçük 13).
 //                 Hepsi Tema.S(...) ile ölçeklenir (DPI).
 // İKON            Vektör çizgi ikonlar (Ikonlar.cs): Tema.IkonCiz(g, Ik.X, punto, renk, alan) eski çağrılar için;
 //                 yeni kodda Tema.Ikon(g, Ik.X, alan, px, renk). Yazı içinde ⚠ ● ✓ → gibi karakterler kullanılmaz:
@@ -19,7 +19,7 @@
 // DENETİMLER      Kontroller.cs: Buton (Birincil/Ikincil/Sade/Tehlike…, Secili; BasiliTut), Giris (Ara=true: arama alanı),
 //                 Anahtar (aç/kapa), Adim, Segmentli (sekme/görünüm seçici), KutuListesi (gri kutuda işlem satırları,
 //                 sağda ipucu), AyarGrubu (çerçeveli grup, satırlar ince çizgiyle ayrılır), KartPanel, BosPanel,
-//                 Yazi.Etiket / Yazi.Bolum (11px küçük bölüm etiketi), ModernForm (başlık + AltBaslik, 52px başlık şeridi,
+//                 Yazi.Etiket / Yazi.Bolum (11px küçük bölüm etiketi), ModernForm (başlık + AltBaslik, 44px başlık şeridi,
 //                 AltDugmeler), AcilirMenu (Bolum("Başlık"), Ekle(…, ipucu), AltMenu(…), Ayrac), InceKaydirma.Sar.
 //                 Çizim yardımcıları: Tema.Hap (renkli hap), Tema.AnahtarDeger (anahtar-değer satırları), Tema.Ilerleme,
 //                 Tema.IkonKare, Tema.Nokta, Tema.Ayrac, Tema.BosCiz.
@@ -86,8 +86,8 @@ namespace Sem.Arayuz
     /// <summary>Ortak ölçüler (96 DPI piksel; kullanırken Tema.S ile ölçekleyin).</summary>
     public static class Olcu
     {
-        public const int Buton = 32, ButonKucuk = 28, Satir = 30, ListeSatiri = 40, AracCubugu = 56, YanMenu = 216, Denetci = 310,
-            Yaricap = 7, KartYaricap = 10, Ikon = 16, IkonKucuk = 13;
+        public const int Buton = 32, ButonKucuk = 28, Satir = 30, ListeSatiri = 36, AracCubugu = 48, YanMenu = 192, Denetci = 288,
+            AnaGenislik = 1100, AnaYukseklik = 680, Yaricap = 8, KartYaricap = 12, BuyukYaricap = 16, Ikon = 16, IkonKucuk = 13;
     }
 
     public static class Tema
@@ -107,8 +107,8 @@ namespace Sem.Arayuz
             if (Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1" && float.TryParse(Environment.GetEnvironmentVariable("SEM_ONIZLEME_OLCEK"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ok) && ok >= 1)
             { yaziKat = ok / Olcek; Olcek = ok; }
             var mevcut = new HashSet<string>(FontFamily.Families.Select(f => f.Name));
-            if (mevcut.Contains("Segoe UI Variable Text") && mevcut.Contains("Segoe UI Variable Text Semibold"))
-            { yaziAilesi = "Segoe UI Variable Text"; kalinAilesi = "Segoe UI Variable Text Semibold"; }
+            if (mevcut.Contains("Segoe UI Variable Text"))
+            { yaziAilesi = "Segoe UI Variable Text"; kalinAilesi = mevcut.Contains("Segoe UI Variable Text Semibold") ? "Segoe UI Variable Text Semibold" : null; }
             else if (mevcut.Contains("Segoe UI"))
             { yaziAilesi = "Segoe UI"; kalinAilesi = mevcut.Contains("Segoe UI Semibold") ? "Segoe UI Semibold" : null; }
             else

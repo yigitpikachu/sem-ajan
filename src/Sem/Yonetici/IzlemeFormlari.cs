@@ -249,7 +249,8 @@ namespace Sem.Yonetici
         {
             var b = Yazi.Etiket(sag, 9f, false, Renk.Yazi3, false);
             // Sağ sütun yazının kendi genişliğinde: kesilmez, sol taraf pencereyle uzayıp kısalır
-            int sw = Math.Min(Genislik / 2, TextRenderer.MeasureText(sag, b.Font).Width + Tema.S(6));
+            int solPay = Math.Min(Genislik / 2, TextRenderer.MeasureText(sol, Tema.Yazi(Tema.Pt.Govde)).Width + Tema.S(20));
+            int sw = Math.Min(Genislik - solPay, TextRenderer.MeasureText(sag, b.Font).Width + Tema.S(6));
             var a = Yazi.Etiket(sol, 9.75f, kalin, solRenk ?? Renk.Yazi, false); a.SetBounds(0, y, Genislik - sw - Tema.S(8), Tema.S(22)); a.AutoEllipsis = true; a.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             b.SetBounds(Genislik - sw, y + Tema.S(1), sw, Tema.S(22)); b.TextAlign = ContentAlignment.TopRight; b.AutoEllipsis = true; b.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             if (tik != null) foreach (var c in new[] { a, b }) { c.Cursor = Cursors.Hand; c.Click += (s, e) => tik(); c.MouseEnter += (s, e) => a.ForeColor = Renk.Mavi; c.MouseLeave += (s, e) => a.ForeColor = solRenk ?? Renk.Yazi; }

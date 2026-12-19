@@ -146,7 +146,7 @@ namespace Sem.Arayuz
                 var pl = SahtePcler();
                 var mudur = pl.First(p => p.Ad == "MUDUR");
                 mudur.SonDurum["yonetici"] = "1"; mudur.SonDurum["internet_olcum"] = Z(DateTime.Now.AddMinutes(-2));
-                var f = AnaForm.OnizlemeKur(pl, true, new string[0], 1240, 780, null);
+                var f = AnaForm.OnizlemeKur(pl, true, new string[0], Olcu.AnaGenislik, Olcu.AnaYukseklik, null);
                 f.CreateControl(); { var h = f.Handle; }
                 f.OnizlemeSayfa(sayfa);
                 void Kollar(Control c) { foreach (Control k in c.Controls) { if (!k.IsHandleCreated) { var h2 = k.Handle; } Kollar(k); } }

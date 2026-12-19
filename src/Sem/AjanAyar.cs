@@ -264,6 +264,53 @@ namespace Sem.Ajan
             catch { }
         }
 
+        // panel.anahtar tepsi durum sorgularında da kullanılır. İsteğe bağlı giriş kaydı ayrıdır.
+        static string SifreDosya => Path.ChangeExtension(PanelAnahtarDosya, "sifre");
+        static readonly byte[] SifreEk = Encoding.UTF8.GetBytes("Sem-Panel-Sifre-v1");
+
+        internal static bool YonetimBilgisayari()
+        {
+            try
+            {
+                var a = Oku();
+                if (a.Anahtar != null) return a.Yonetici;
+            }
+            catch (UnauthorizedAccessException) { }
+            catch (IOException) { }
+            catch (FormatException) { return false; }
+            // ajan.ini normal kullanıcıya kapalıdır. Kurulum bu kısayolu yalnız yöneticiye ekler.
+            return File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "Sem Ajan.lnk"));
+        }
+
+        internal static bool SifreKayitli => File.Exists(SifreDosya);
+
+        internal static string HatirlananSifre()
+        {
+            var acik = Dpapi(File.ReadAllBytes(SifreDosya), false, SifreEk);
+            try { return Encoding.UTF8.GetString(acik); }
+            finally { Array.Clear(acik, 0, acik.Length); }
+        }
+
+        internal static void SifreHatirla(string sifre)
+        {
+            var acik = Encoding.UTF8.GetBytes(sifre);
+            try
+            {
+                var kapali = Dpapi(acik, true, SifreEk);
+                Directory.CreateDirectory(Path.GetDirectoryName(SifreDosya));
+                File.WriteAllBytes(SifreDosya, kapali);
+            }
+            finally { Array.Clear(acik, 0, acik.Length); }
+        }
+
+        internal static bool SifreyiUnut()
+        {
+            try { File.Delete(SifreDosya); return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct VeriBlogu { public int Boy; public IntPtr Veri; }
         [System.Runtime.InteropServices.DllImport("crypt32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
@@ -273,14 +320,15 @@ namespace Sem.Ajan
         [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
 
         /// <summary>Windows veri koruması (DPAPI, geçerli kullanıcı): yalnız bu kullanıcı hesabı açabilir.</summary>
-        internal static byte[] Dpapi(byte[] veri, bool kilitle)
+        internal static byte[] Dpapi(byte[] veri, bool kilitle, byte[] ek = null)
         {
+            ek = ek ?? PanelEk;
             var h1 = System.Runtime.InteropServices.GCHandle.Alloc(veri, System.Runtime.InteropServices.GCHandleType.Pinned);
-            var h2 = System.Runtime.InteropServices.GCHandle.Alloc(PanelEk, System.Runtime.InteropServices.GCHandleType.Pinned);
+            var h2 = System.Runtime.InteropServices.GCHandle.Alloc(ek, System.Runtime.InteropServices.GCHandleType.Pinned);
             try
             {
                 var g = new VeriBlogu { Boy = veri.Length, Veri = h1.AddrOfPinnedObject() };
-                var e = new VeriBlogu { Boy = PanelEk.Length, Veri = h2.AddrOfPinnedObject() };
+                var e = new VeriBlogu { Boy = ek.Length, Veri = h2.AddrOfPinnedObject() };
                 var c = new VeriBlogu();
                 const int UI_YOK = 1;
                 bool ok = kilitle ? CryptProtectData(ref g, "Sem", ref e, IntPtr.Zero, IntPtr.Zero, UI_YOK, ref c)

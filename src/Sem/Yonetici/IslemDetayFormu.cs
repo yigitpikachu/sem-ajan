@@ -23,7 +23,7 @@ namespace Sem.Yonetici
         readonly string pcAd, baslik, tarih;
         string metin = "";
 
-        public IslemDetayForm(Pc pc, IslemKaydi x, string baslik) : base("Ayrıntılar", 680, 560)
+        public IslemDetayForm(Pc pc, IslemKaydi x, string baslik) : base("Ayrıntılar", 596, 456)
         {
             SabitBoyut = true; this.baslik = baslik; pcAd = pc.Baslik;
             tarih = x.Bas.ToString("d MMMM yyyy HH:mm", new System.Globalization.CultureInfo("tr-TR"));

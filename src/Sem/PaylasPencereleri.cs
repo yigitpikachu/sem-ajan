@@ -510,32 +510,32 @@ namespace Sem.Ajan
         bool aramaBitti;
         bool tekrar; // son gönderimde başarısız olan var: "Tekrar gönder" yalnız onlara gider
 
-        public PaylasForm(IEnumerable<string> ilk) : base("Sem Paylaş", 540, 520)
+        public PaylasForm(IEnumerable<string> ilk, bool onizleme = false) : base("Sem Paylaş", 516, 444)
         {
             SabitBoyut = true; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen; AllowDrop = true;
             int g = Icerik.Width;
 
-            alan = new BirakmaAlani { Location = new Point(0, 0), Size = new Size(g, Tema.S(68)) };
+            alan = new BirakmaAlani { Location = new Point(0, 0), Size = new Size(g, Tema.S(60)) };
             alan.Click += (s, e) => DosyaSec();
             alan.Temizle += () => { dosyalar.Clear(); alan.Dosyalar = dosyalar; YeniGonderim(); Guncelle(); };
             Icerik.Controls.Add(alan);
 
-            mesaj = new Giris(false) { Location = new Point(0, Tema.S(80)), Width = g, Ipucu = "Mesaj ekle (isteğe bağlı)" };
+            mesaj = new Giris(false) { Location = new Point(0, Tema.S(68)), Width = g, Ipucu = "Mesaj ekle (isteğe bağlı)" };
             mesaj.TextChanged += (s, e) => { YeniGonderim(); Guncelle(); };
             Icerik.Controls.Add(mesaj);
 
-            var bas = Yazi.Bolum("Kime"); bas.Location = new Point(0, Tema.S(128));
+            var bas = Yazi.Bolum("Kime"); bas.Location = new Point(0, Tema.S(110));
             Icerik.Controls.Add(bas);
 
             // Cihazlar gri, yuvarlak bir kutuda alt alta (B10); kutu kendi içinde ince çubukla kayar
-            int ly = Tema.S(150), lh = Icerik.Height - ly - Tema.S(Olcu.Buton + 20);
+            int ly = Tema.S(132), lh = Icerik.Height - ly - Tema.S(Olcu.Buton + 12);
             var kutuZemin = new Panel { Location = new Point(0, ly), Size = new Size(g, lh), BackColor = Renk.Zemin, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
-            kutuZemin.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.Doldur(e.Graphics, new RectangleF(0, 0, kutuZemin.Width - 1, kutuZemin.Height - 1), Tema.S(Olcu.KartYaricap), Renk.Alan); };
+            kutuZemin.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.Doldur(e.Graphics, new RectangleF(0, 0, kutuZemin.Width - 1, kutuZemin.Height - 1), Tema.S(Olcu.BuyukYaricap), Renk.Alan); };
             // Cihazlar küçük kartlar halinde, satır başına 3 (Osman 1.9.8): adlar sığar, çok cihaz tek bakışta görünür
             liste = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoScroll = true, BackColor = Renk.Alan, Padding = new Padding(0) };
             liste.ControlAdded += (s, e) =>
             {
-                int ara = Tema.S(6), w = (liste.ClientSize.Width - liste.Padding.Horizontal - 2 * ara - SystemInformation.VerticalScrollBarWidth - Tema.S(2)) / 3;
+                int ara = Tema.S(6), w = (liste.Parent.ClientSize.Width - 2 * ara - Math.Max(Tema.S(12), SystemInformation.VerticalScrollBarWidth)) / 3;
                 e.Control.Width = w; e.Control.Margin = new Padding(0, 0, (liste.Controls.Count - 1) % 3 == 2 ? 0 : ara, ara);
             };
             liste.Paint += (s, e) =>
@@ -574,6 +574,7 @@ namespace Sem.Ajan
             Ekle(ilk);
             Shown += (s, e) =>
             {
+                if (onizleme) return;
                 if (!kanal.Baglan()) { durum.Text = "Sem Ajan hizmetine ulaşılamadı."; durum.ForeColor = Renk.Hata; return; }
                 Ara();
             };
@@ -590,6 +591,7 @@ namespace Sem.Ajan
             if (durum == 1) bekleyen++;
             Guncelle();
         }
+        internal void OnizlemeTikla(string id) => kartlar[id].OnizlemeTikla();
         internal void OnizlemeDurum(string m) => durum.Text = m;
 
         void DosyaSec()
@@ -692,15 +694,21 @@ namespace Sem.Ajan
                 {
                     if (kartlar.ContainsKey(a[1])) break;
                     var k = new CihazKarti(a[1], a[2], a[3], a[4], a[5], a.Length > 6 ? a[6] : "");
-                    k.Click += (s, e) => { if (bekleyen == 0) { k.Secili = !k.Secili; YeniGonderim(); Guncelle(); } };
+                    k.Click += (s, e) =>
+                    {
+                        if (bekleyen != 0) return;
+                        k.Secili = !k.Secili;
+                        YeniGonderim();
+                        SecimBilgisi();
+                        Guncelle();
+                    };
                     kartlar[a[1]] = k; liste.Controls.Add(k);
                     break;
                 }
                 case "SON":
                     yenile.Enabled = true;
                     aramaBitti = true; liste.Invalidate();
-                    if (kartlar.Count == 0) durum.Text = "Cihaz bulunamadı";
-                    else durum.Text = kartlar.Count + " cihaz bulundu" + (kartlar.Values.Any(k => k.Tur == "telefon") ? "" : " · telefonda LocalSend'i açın");
+                    if (bekleyen == 0) SecimBilgisi();
                     Guncelle();
                     break;
                 case "ILERLEME":
@@ -734,6 +742,15 @@ namespace Sem.Ajan
             }
         }
 
+        void SecimBilgisi()
+        {
+            int secili = kartlar.Values.Count(k => k.Secili);
+            durum.ForeColor = Renk.Yazi2;
+            durum.Cursor = Cursors.Default;
+            durum.Text = secili > 0 ? secili + " cihaz seçili" : kartlar.Count == 0 ? "Cihaz bulunamadı" :
+                kartlar.Count + " cihaz bulundu" + (kartlar.Values.Any(k => k.Tur == "telefon") ? "" : " · telefonda LocalSend'i açın");
+        }
+
         void Guncelle()
         {
             bool icerik = dosyalar.Count > 0 || mesaj.Text.Trim() != "";
@@ -748,7 +765,7 @@ namespace Sem.Ajan
             // Tekrar gönderirken başarılı olanların durumu kalır, yalnız başarısızlar yeniden denenir
             foreach (var k in kartlar.Values) if (!tekrar || k.Durum == 3 || !k.Secili) { k.Durum = 0; k.Not = ""; k.Ilerleme = 0; k.Invalidate(); }
             tekrar = false;
-            durum.Text = "Gönderiliyor… Karşı tarafın onaylaması bekleniyor."; durum.ForeColor = Renk.Yazi2;
+            durum.Text = "Gönderiliyor… Alıcı onayı bekleniyor."; durum.ForeColor = Renk.Yazi2;
             foreach (var k in hedefler) { k.Durum = 1; k.Invalidate(); kanal.Gonder("GONDER", k.Id, string.Join("\n", dosyalar), mesaj.Text.Trim()); }
             Guncelle();
         }
@@ -760,7 +777,17 @@ namespace Sem.Ajan
             List<string> d = new List<string>();
             bool uzerinde;
             Rectangle temizleAlan;
-            public List<string> Dosyalar { set { d = value.ToList(); Invalidate(); } }
+            long toplam;
+            public List<string> Dosyalar
+            {
+                set
+                {
+                    // Her boyamada (özellikle ağ sürücülerinde) dosyalara yeniden erişme.
+                    d = value.ToList(); toplam = 0;
+                    foreach (var f in d) try { toplam += new FileInfo(f).Length; } catch { }
+                    Invalidate();
+                }
+            }
 
             public BirakmaAlani()
             {
@@ -799,8 +826,7 @@ namespace Sem.Ajan
                 if (d.Count == 0) { baslik = "Dosyaları buraya sürükleyin"; alt = "ya da seçmek için tıklayın"; }
                 else
                 {
-                    long top = 0; foreach (var f in d) try { top += new FileInfo(f).Length; } catch { }
-                    baslik = (d.Count == 1 ? Path.GetFileName(d[0]) : d.Count + " dosya") + "  ·  " + Boyut(top);
+                    baslik = (d.Count == 1 ? Path.GetFileName(d[0]) : d.Count + " dosya") + "  ·  " + Boyut(toplam);
                     alt = d.Count == 1 ? Path.GetDirectoryName(d[0]) : string.Join(", ", d.Take(3).Select(Path.GetFileName)) + (d.Count > 3 ? "…" : "");
                 }
                 Tema.YaziCiz(g, baslik, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, Height / 2f - Tema.S(19), sag - x - Tema.S(12), Tema.S(18)));
@@ -821,7 +847,12 @@ namespace Sem.Ajan
         class CihazKarti : Control
         {
             public readonly string Id, Ad, Alt, Simge, Tur;
-            public bool Secili;
+            bool secili;
+            public bool Secili
+            {
+                get => secili;
+                set { if (secili != value) { secili = value; Invalidate(); } }
+            }
             public int Durum; // 0 boş, 1 gönderiliyor, 2 tamam, 3 hata
             public float Ilerleme;
             public string Not = "";
@@ -833,7 +864,7 @@ namespace Sem.Ajan
                 Id = id; Ad = ad; Tur = tur;
                 SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
                 BackColor = Renk.Alan; Cursor = Cursors.Hand;
-                Size = Tema.S(160, 86); Margin = Padding.Empty;
+                Size = Tema.S(144, 78); Margin = Padding.Empty;
                 if (tur == "telefon" || tur == "diger") { Simge = Ik.Telefon; Alt = (grupYaModel != "" ? grupYaModel + "  ·  " : "") + "Telefon"; renk = Renk.Turuncu; }
                 else
                 {
@@ -846,6 +877,7 @@ namespace Sem.Ajan
             protected override void OnMouseEnter(EventArgs e) { uzerinde = true; Invalidate(); base.OnMouseEnter(e); }
             protected override void OnMouseLeave(EventArgs e) { uzerinde = false; Invalidate(); base.OnMouseLeave(e); }
 
+            public void OnizlemeTikla() => OnClick(EventArgs.Empty);
             /// <summary>Önizleme: üzerine gelinmiş gibi.</summary>
             public bool OnizlemeUzerinde { set { uzerinde = value; } }
 
@@ -854,9 +886,9 @@ namespace Sem.Ajan
                 var g = e.Graphics; Tema.Kaliteli(g); g.Clear(BackColor);
                 var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
                 var zemin = Secili ? Renk.VurguZemin : uzerinde ? Color.FromArgb(0xFB, 0xFB, 0xFC) : Renk.Yuzey;
-                Tema.Doldur(g, r, Tema.S(Olcu.Yaricap + 2), zemin, Secili ? Renk.Mavi : Renk.Cizgi);
-                float p = Tema.S(10);
-                var ik = new RectangleF(p, p, Tema.S(28), Tema.S(28));
+                Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), zemin, Secili ? Renk.Mavi : Renk.Cizgi);
+                float p = Tema.S(8);
+                var ik = new RectangleF(p, p, Tema.S(24), Tema.S(24));
                 Tema.IkonKare(g, ik, Simge, renk);
                 // Sağ üstte seçim dairesi: seçili mavi dolu + tik, değilse ince halka; hata kırmızı
                 float c = Tema.S(16);
@@ -867,7 +899,7 @@ namespace Sem.Ajan
                 else using (var pen = new Pen(Renk.Yazi3, Tema.S(1.2f))) g.DrawEllipse(pen, d);
                 string alt = Durum == 2 ? "Gönderildi" : Durum == 3 ? (Not != "" ? Not : "Gönderilemedi") : Durum == 1 ? (Ilerleme > 0 ? "Gönderiliyor %" + (int)(Ilerleme * 100) : "Onay bekleniyor…") : Alt;
                 var altRenk = Durum == 2 ? Renk.YesilKoyu : Durum == 3 ? Renk.HataKoyu : Durum == 1 ? Renk.MaviKoyu : Renk.Yazi2;
-                float w = Width - 2 * p, y = ik.Bottom + Tema.S(8);
+                float w = Width - 2 * p, y = ik.Bottom + Tema.S(4);
                 Tema.YaziCiz(g, Ad, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(p, y, w, Tema.S(18)));
                 Tema.YaziCiz(g, alt, Tema.Yazi(Tema.Pt.Ikincil), altRenk, new RectangleF(p, y + Tema.S(18), w, Tema.S(16)));
                 if (Durum == 1 && Ilerleme > 0) Tema.Ilerleme(g, new RectangleF(p, Height - Tema.S(7), w, Tema.S(3)), Ilerleme);

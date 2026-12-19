@@ -21,6 +21,7 @@ namespace Sem.Arayuz
             l.Add(("05-bilgisayar-sag-tik-menusu", SagTikMenusu));
             l.Add(("06-tepsi-paneli", () => Pencere(new TepsiPanel(6, 7, "17:00", 1, () => { }, () => { }, () => { }, () => { }, () => { }))));
             l.Add(("07-ana-pencere-dar-izgara", () => AnaPencere(false, new[] { "IDARE-ELA", "MUCAHIT", "MUDUR" }, null, 900, 640)));
+            l.Add(("08-ana-pencere-dar-liste", () => AnaPencere(true, new[] { "IDARE-ELA" }, null, 860, 600)));
             RaporSahneleri(l);
             SaglikSahneleri(l);
             DiyalogSahneleri(l);
@@ -73,7 +74,7 @@ namespace Sem.Arayuz
             return b;
         }
 
-        static Bitmap AnaPencere(bool liste, string[] secili, string tost = null, int w = 1240, int h = 780, int sayfa = -1, Action<AnaForm> hazirla = null)
+        static Bitmap AnaPencere(bool liste, string[] secili, string tost = null, int w = Olcu.AnaGenislik, int h = Olcu.AnaYukseklik, int sayfa = -1, Action<AnaForm> hazirla = null)
         {
             var f = AnaForm.OnizlemeKur(SahtePcler(), liste, secili, w, h, tost);
             if (sayfa >= 0) { f.OnizlemeSayfa(sayfa); hazirla?.Invoke(f); }
@@ -82,7 +83,7 @@ namespace Sem.Arayuz
 
         static Bitmap SagTikMenusu()
         {
-            var f = AnaForm.OnizlemeKur(SahtePcler(), true, new[] { "IDARE-ELA" }, 1240, 780, null);
+            var f = AnaForm.OnizlemeKur(SahtePcler(), true, new[] { "IDARE-ELA" }, Olcu.AnaGenislik, Olcu.AnaYukseklik, null);
             var m = f.OnizlemeMenu();
             m.Yerlestir();
             var alt = new AcilirMenu().Ekle("Yazıcı kur", Ik.YaziciIk, null).Ekle("Yazıcıyı onar", Ik.Anahtar_, null).Ekle("Yazıcıyı sabitle", Ik.Kalkan, null);

@@ -268,7 +268,7 @@ namespace Sem.Yonetici
         readonly Label durum;
         Mesaj veri;
 
-        public BilgiForm(Pc pc) : base("Bilgiler  ·  " + pc.Baslik, 560, 640)
+        public BilgiForm(Pc pc) : base("Bilgiler  ·  " + pc.Baslik, 544, 592)
         {
             this.pc = pc;
             int g = Icerik.Width;
@@ -398,7 +398,7 @@ namespace Sem.Yonetici
         readonly Buton kur, guncelle;
         bool yuklendi;
 
-        public ProgramForm(List<Pc> hedefler) : base("Program ekle/kaldır", 600, 640)
+        public ProgramForm(List<Pc> hedefler) : base("Program ekle/kaldır", 560, 576)
         {
             this.hedefler = hedefler;
             int g = Icerik.Width;
@@ -593,7 +593,7 @@ namespace Sem.Yonetici
         readonly Buton uygula, tara;
         bool calisiyor;
 
-        public MasaustuForm(List<Pc> pcler) : base("Masaüstü düzeni", 760, 720)
+        public MasaustuForm(List<Pc> pcler) : base("Masaüstü düzeni", 704, 564)
         {
             this.pcler = pcler;
             SabitBoyut = true;
