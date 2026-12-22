@@ -37,6 +37,16 @@ namespace Sem
             }
             if (mod == "/onizleme" && Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1") return Arayuz.Onizleme.Calistir(args.Skip(1).ToArray());
 
+            // Polis Vakfı ekranını tek başına açar: kurulum, hizmet, ağ ve şifre kullanmaz, yalnız klasörleri okur.
+            // (Kurulu Sem Ajan'ı ve diğer bilgisayarları etkilemez; "PolisVakfi.bat" bu komutu çalıştırır.)
+            if (mod == "/polisvakfi")
+            {
+                var pv = new Yonetici.PolisVakfiForm((m, t) => { });
+                pv.StartPosition = FormStartPosition.CenterScreen; pv.ShowInTaskbar = true;
+                Application.Run(pv);
+                return 0;
+            }
+
             if (mod == "/ekran")
             {
                 bool yeni;

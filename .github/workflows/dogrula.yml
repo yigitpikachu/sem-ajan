@@ -1,0 +1,34 @@
+# Çekme isteği ve claude/** dallarında: birim testlerini çalıştırır ve Sem.exe'nin derlendiğini doğrular.
+# Yayın yapmaz (yayın yalnız surum.yml ile main dalından).
+name: Doğrula
+
+on:
+  pull_request:
+  push:
+    branches: ['claude/**']
+
+permissions:
+  contents: read
+
+jobs:
+  dogrula:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Birim testleri
+        run: dotnet test tests/Sem.Tests/Sem.Tests.csproj
+      - name: Sem.exe derle
+        run: dotnet build src/Sem/Sem.csproj -c Release
+      - name: Deneme paketi hazırla (yayın değildir)
+        run: |
+          mkdir -p paket
+          cp src/Sem/bin/Release/net48/Sem.exe paket/Sem.exe
+          printf '@echo off\r\nrem Polis Vakfi ekranini tek basina acar. Kurulu Sem Ajan\x27a ve diger bilgisayarlara dokunmaz.\r\nstart "" "%%~dp0Sem.exe" /polisvakfi\r\n' > paket/PolisVakfi.bat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PolisVakfi-deneme
+          path: paket/
+          retention-days: 14
