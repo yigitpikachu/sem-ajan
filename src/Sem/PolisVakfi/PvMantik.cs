@@ -1,4 +1,4 @@
-// Polis Vakfı evrak takibi: klasörleri tarar, her öğrenci ve ay için hangi belgenin eksik olduğunu bulur.
+﻿// Polis Vakfı evrak takibi: klasörleri tarar, her öğrenci ve ay için hangi belgenin eksik olduğunu bulur.
 // Bu dosya yalnız .NET temel sınıflarını kullanır (arayüz yok), böylece birim testleriyle denenebilir.
 // Gerçek klasör yapısı: <kök>\<ÖĞRENCİ>\<YIL>\<YIL-AA>\ dosyalar. Eski aylarda dosya adları serbest
 // ("ADI 05 BEP MEB.pdf", "ADI Mayıs Bep Sem.pdf", yazım hatalarıyla), 2026-06'dan sonra "1 BORDRO.pdf" ... "6 FATURA VAKIF.pdf".
@@ -51,7 +51,9 @@ namespace Sem.PolisVakfi
         /// <summary>Hangi tür belirlenemeyen dosyalar (adı okunamadı): kullanıcıya gösterilir, tahmin edilmez.</summary>
         public List<string> Taninmayan = new List<string>();
 
-        public bool Var(PvTur t) => Dosyalar.ContainsKey(t) && Dosyalar[t].Count > 0;
+        /// <summary>Raporlar arşivinde bu aya uyan RAM raporları (kopyalanmaz, yalnız eşleştirilir).</summary>
+        public List<PvRapor> ArsivRam = new List<PvRapor>();
+        public bool Var(PvTur t) => (Dosyalar.ContainsKey(t) && Dosyalar[t].Count > 0) || (t == PvTur.Ram && ArsivRam.Count > 0);
         public IEnumerable<PvDosya> Hepsi => Dosyalar.Values.SelectMany(x => x);
 
         /// <summary>O ayda hangi belgeler gerekli (RAM yalnız 2026-06 ve sonrası için ayrı belge sayılır).</summary>
@@ -69,10 +71,11 @@ namespace Sem.PolisVakfi
         }
 
         public List<PvTur> Eksikler => Gerekli.Where(t => !Var(t)).ToList();
-        /// <summary>Aynı belgeden birden fazla dosya olan türler: hangisinin yükleneceği belli olmadığı için uyarılır.</summary>
-        public List<PvTur> Cift => Dosyalar.Where(k => k.Value.Count > 1).Select(k => k.Key).OrderBy(t => (int)t).ToList();
+        /// <summary>Aynı belgeden birden fazla dosya olan türler: hangisinin yükleneceği belli olmadığı için uyarılır.
+        /// Yanındaki .xls ya da fotoğraf asıl sayılır, PDF'iyle çift sayılmaz.</summary>
+        public List<PvTur> Cift => Dosyalar.Where(k => k.Value.Count(d => d.Pdf) > 1 || (k.Value.Count > 1 && !k.Value.Any(d => d.Pdf))).Select(k => k.Key).OrderBy(t => (int)t).ToList();
         /// <summary>Var ama siteye olduğu gibi yüklenemeyecek dosyalar (PDF değil ya da 2 MB üstü).</summary>
-        public IEnumerable<PvDosya> Sorunlu => Hepsi.Where(d => !d.Pdf || d.Buyuk);
+        public IEnumerable<PvDosya> Sorunlu => Hepsi.Where(d => d.Pdf ? d.Buyuk : !Dosyalar[d.Tur].Any(x => x.Pdf));
     }
 
     public class PvOgrenci

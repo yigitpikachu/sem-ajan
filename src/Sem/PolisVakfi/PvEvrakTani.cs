@@ -18,7 +18,9 @@ namespace Sem.PolisVakfi
 
             var no = Regex.Match(tek, @"(PVA|SEA) ?20\d{11}");
             if (no.Success && tek.Contains("FATURA")) return Fatura(duz, tek, no.Groups[1].Value == "PVA", kisiler);
-            if (tek.Contains("BORDRO") && (tek.Contains("KURUM SICIL") || tek.Contains("AIT OLDUGU AY") || tek.Contains("BUTCE YILI")))
+            // Excel bordrosunda "bordro" sözcüğü hiç yazmayabiliyor: üç alan birlikteyse de bordrodur
+            if ((tek.Contains("BORDRO") && (tek.Contains("KURUM SICIL") || tek.Contains("AIT OLDUGU AY") || tek.Contains("BUTCE YILI")))
+                || (tek.Contains("KURUM SICIL") && tek.Contains("AIT OLDUGU AY") && tek.Contains("BUTCE YILI")))
                 return Bordro(duz, tek, kisiler);
             if (tek.Contains("DEGERLENDIRME KURUL")) return new PvSayfaTani { Tur = PvTur.Ram, Sorun = "RAM raporu: bu düğme RAM yerleştirmiyor" };
             return PvBepTani.Tani(metin, kisiler);

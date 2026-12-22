@@ -38,6 +38,8 @@ namespace Sem.Yonetici
         public byte[] Resim;
         /// <summary>true ise kaynak dosyadaki hali dik değil, resimden yeniden yapılmalı.</summary>
         public bool Donduruldu;
+        /// <summary>.xls bordronun Excel ile çevrilmiş PDF'i; klasöre bu yazılır.</summary>
+        public byte[] Cevrilmis;
         public string Hata = "";
         public bool Onayli;           // zayıf eşleşme kullanıcı onayıyla yazılabilir
         public bool Yazilabilir => Hata == "" && Tani.Tam && (!Tani.Zayif || Onayli);
@@ -48,7 +50,7 @@ namespace Sem.Yonetici
     static class PvEvrakAyirici
     {
         public const int EnCokDosya = 200;
-        static readonly string[] uzantilar = { ".pdf", ".jpg", ".jpeg", ".png" };
+        static readonly string[] uzantilar = { ".pdf", ".jpg", ".jpeg", ".png", ".xls" };
 
         /// <summary>
         /// Klasördeki (alt klasörler dahil) evrak adayları. Zaten yerleşmiş olanlar (öğrenci yıl klasörleri), İŞLENENLER ve
@@ -128,6 +130,13 @@ namespace Sem.Yonetici
                     var veri = File.ReadAllBytes(yol);
                     string ozet; using (var md5 = MD5.Create()) ozet = Convert.ToBase64String(md5.ComputeHash(veri));
                     if (!gorulen.Add(ozet)) continue; // aynı dosyanın ikinci kopyası
+                    if (Path.GetExtension(yol).Equals(".xls", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var s = new PvSayfaSonuc { Kaynak = yol }; liste.Add(s);
+                        var excel = PvExcel.Cevir(yol);
+                        s.Cevrilmis = excel.pdf; s.Tani = PvEvrakTani.Tani(excel.metin, kisiler);
+                        continue;
+                    }
                     if (!Path.GetExtension(yol).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
                     {
                         var s = new PvSayfaSonuc { Kaynak = yol }; liste.Add(s);
@@ -175,6 +184,7 @@ namespace Sem.Yonetici
         static byte[] PdfYap(List<PvSayfaSonuc> g)
         {
             var ilk = g[0];
+            if (ilk.Cevrilmis != null) return ilk.Cevrilmis;
             bool tekKaynak = g.All(x => x.Kaynak == ilk.Kaynak);
             // Dosyanın tamamı tek belgeyse ve dik duruyorsa olduğu gibi kopyalanır (kalite ve metin korunur)
             if (tekKaynak && g.Count == ilk.Toplam && !g.Any(x => x.Donduruldu))
@@ -207,7 +217,9 @@ namespace Sem.Yonetici
                 string ayKlasoru = Path.Combine(o.Klasor, g.Key.ay.Substring(0, 4), g.Key.ay);
                 string dosya = Path.Combine(ayKlasoru, (int)tur + " " + PvMantik.TurAdi(tur) + ".pdf");
                 var ay = o.Ay(g.Key.ay);
-                if (File.Exists(dosya) || (ay != null && ay.Var(tur))) { r.Atlanan.Add(etiket + ": bu ay için zaten var"); continue; }
+                // Elle konmuş .xls ya da fotoğraf varken PDF'i yine yazılır (siteye PDF gerekir)
+                List<PvDosya> onceki;
+                if (File.Exists(dosya) || (ay != null && ay.Dosyalar.TryGetValue(tur, out onceki) && onceki.Any(x => x.Pdf))) { r.Atlanan.Add(etiket + ": bu ay için zaten var"); continue; }
                 bool bep = tur == PvTur.BepVakif || tur == PvTur.BepMeb;
                 if (!bep && g.Select(x => x.Kaynak).Distinct().Count() > 1)
                 { r.Atlanan.Add(etiket + ": birden fazla farklı dosya var (" + string.Join(", ", g.Select(x => x.Yer)) + "), doğru olanı seçip tek ekleyin"); continue; }

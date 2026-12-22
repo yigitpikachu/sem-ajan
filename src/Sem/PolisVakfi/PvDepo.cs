@@ -29,7 +29,7 @@ namespace Sem.PolisVakfi
                 {
                     Ad = PvMantik.AdBicimi((string)e.Attribute("ad")), Tc = (string)e.Attribute("tc") ?? "", Veli = PvMantik.AdBicimi((string)e.Attribute("veli")),
                     VeliTc = (string)e.Attribute("veliTc") ?? "", Sicil = (string)e.Attribute("sicil") ?? "", Telefon = (string)e.Attribute("telefon") ?? "",
-                    Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1", Eklenme = (string)e.Attribute("eklenme") ?? ""
+                    Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1", Eklenme = (string)e.Attribute("eklenme") ?? "", Adres = (string)e.Attribute("adres") ?? ""
                 });
             return l;
         }
@@ -38,7 +38,7 @@ namespace Sem.PolisVakfi
         {
             var doc = new XDocument(new XElement("polisvakfi", liste.Select(k => new XElement("ogrenci",
                 new XAttribute("ad", k.Ad), new XAttribute("tc", k.Tc), new XAttribute("veli", k.Veli), new XAttribute("veliTc", k.VeliTc),
-                new XAttribute("sicil", k.Sicil), new XAttribute("telefon", k.Telefon), new XAttribute("not", k.Not), new XAttribute("pasif", k.Pasif ? "1" : "0"), new XAttribute("eklenme", k.Eklenme)))));
+                new XAttribute("sicil", k.Sicil), new XAttribute("telefon", k.Telefon), new XAttribute("not", k.Not), new XAttribute("pasif", k.Pasif ? "1" : "0"), new XAttribute("eklenme", k.Eklenme), new XAttribute("adres", k.Adres)))));
             Directory.CreateDirectory(kok);
             var yol = Yol(kok); var gecici = yol + ".tmp";
             using (var w = new StreamWriter(gecici, false, new UTF8Encoding(false))) doc.Save(w);
@@ -131,6 +131,23 @@ namespace Sem.PolisVakfi
             catch (Exception e) { return "İşlem yapılamadı: " + e.Message; }
         }
 
+        /// <summary>
+        /// RAM raporundan gelen veli adı, telefon ve adresi yalnız BOŞ alanlara yazar (elle yazılanın üzerine yazılmaz).
+        /// Bir şey değiştiyse true.
+        /// </summary>
+        public static bool Doldur(string kok, string tc, string veli, string telefon, string adres)
+        {
+            var liste = Yukle(kok);
+            var k = liste.FirstOrDefault(x => x.Tc == tc);
+            if (k == null) return false;
+            bool degisti = false;
+            if (k.Veli == "" && !string.IsNullOrWhiteSpace(veli)) { k.Veli = PvMantik.AdBicimi(veli); degisti = true; }
+            if (k.Telefon == "" && !string.IsNullOrWhiteSpace(telefon)) { k.Telefon = telefon.Trim(); degisti = true; }
+            if (k.Adres == "" && !string.IsNullOrWhiteSpace(adres)) { k.Adres = adres.Trim(); degisti = true; }
+            if (degisti) Kaydet(kok, liste);
+            return degisti;
+        }
+
         /// <summary>Profil bilgilerini değiştirir (ad değişirse klasör adı da değişir). Hata metni ya da null.</summary>
         public static string Guncelle(string kok, string eskiTc, PvKisi yeni)
         {
@@ -150,7 +167,7 @@ namespace Sem.PolisVakfi
                         Directory.Move(klasor, hedef);
                     }
                 }
-                k.Ad = PvMantik.AdBicimi(yeni.Ad); k.Tc = yeni.Tc; k.Veli = PvMantik.AdBicimi(yeni.Veli); k.VeliTc = yeni.VeliTc; k.Sicil = yeni.Sicil; k.Telefon = yeni.Telefon.Trim(); k.Not = yeni.Not;
+                k.Ad = PvMantik.AdBicimi(yeni.Ad); k.Tc = yeni.Tc; k.Veli = PvMantik.AdBicimi(yeni.Veli); k.VeliTc = yeni.VeliTc; k.Sicil = yeni.Sicil; k.Telefon = yeni.Telefon.Trim(); k.Not = yeni.Not; k.Adres = (yeni.Adres ?? "").Trim();
                 Kaydet(kok, liste);
                 return null;
             }
