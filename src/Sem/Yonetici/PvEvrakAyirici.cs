@@ -70,7 +70,7 @@ namespace Sem.Yonetici
                     {
                         var ad = PvMantik.Sadelestir(Path.GetFileName(alt));
                         bool kokIcinde = alt.StartsWith(kok, StringComparison.OrdinalIgnoreCase);
-                        if (ad == "ISLENENLER" || (kokIcinde && (ad == "EVRAKLAR" || Regex.IsMatch(ad, @"^20\d\d$")))) continue;
+                        if (ad == "ISLENENLER" || ad == "KONTROL" || (kokIcinde && (ad == "EVRAKLAR" || Regex.IsMatch(ad, @"^20\d\d$")))) continue;
                         yigin.Push(alt);
                     }
                 }
@@ -171,6 +171,70 @@ namespace Sem.Yonetici
         static void OcrGerekli()
         {
             if (!RaporMetin.OcrVar) throw new Exception("Bu bilgisayarda Windows metin tanıma (OCR) yok. Ayarlar > Zaman ve dil > Dil bölümünden Türkçe'yi ekleyin.");
+        }
+
+        public class AdlandirmaSonucu
+        {
+            public int Adlanan, Ayrilan;
+            public List<string> Sorun = new List<string>(), Klasorler = new List<string>();
+        }
+
+        /// <summary>
+        /// Okunan dosyalara kime ait ve ne olduğuna göre ad verir; kullanıcı gözle kontrol edebilsin diye.
+        /// İçinde tek belge olan dosyanın adı değişir (eski ad ADLANDIRMA.txt'ye yazılır). Birden fazla belge olan PDF'e
+        /// dokunulmaz: her belge yanındaki KONTROL klasörüne ayrı adlı kopya olarak çıkar. Öğrenci klasörlerine dokunulmaz.
+        /// </summary>
+        public static AdlandirmaSonucu Adlandir(string kok, List<PvSayfaSonuc> sayfalar)
+        {
+            var r = new AdlandirmaSonucu();
+            foreach (var g in sayfalar.GroupBy(s => s.Kaynak).ToList())
+            {
+                var yol = g.Key;
+                if (PvEk.Yerlesmis(kok, yol)) continue;
+                try
+                {
+                    var klasor = Path.GetDirectoryName(yol); var eski = Path.GetFileName(yol);
+                    var adlar = g.Select(s => s.Hata == "" ? PvEk.DosyaAdi(s.Tani) : "").ToList();
+                    if (adlar.Distinct().Count() == 1)
+                    {
+                        var govde = adlar[0];
+                        var simdiki = Path.GetFileNameWithoutExtension(yol);
+                        if (govde == "") govde = simdiki.StartsWith("TANINAMADI - ") ? simdiki : "TANINAMADI - " + simdiki;
+                        if (simdiki == govde || Regex.IsMatch(simdiki, "^" + Regex.Escape(govde) + @" \(\d+\)$")) continue;
+                        var hedef = BosAd(klasor, govde, Path.GetExtension(yol).ToLowerInvariant());
+                        File.Move(yol, hedef);
+                        foreach (var s in g) s.Kaynak = hedef;
+                        r.Adlanan++;
+                        try { File.AppendAllText(Path.Combine(klasor, "ADLANDIRMA.txt"), eski + "  ->  " + Path.GetFileName(hedef) + Environment.NewLine); } catch { }
+                    }
+                    else
+                    {
+                        var kontrol = Path.Combine(klasor, "KONTROL"); Directory.CreateDirectory(kontrol);
+                        var parcalar = g.GroupBy(s => { var a = s.Hata == "" ? PvEk.DosyaAdi(s.Tani) : ""; return a != "" ? a : "TANINAMADI - " + Path.GetFileNameWithoutExtension(yol) + " s." + s.No; });
+                        foreach (var p in parcalar)
+                        {
+                            try
+                            {
+                                var pdf = PdfYap(p.OrderBy(x => x.No).ToList());
+                                // Aynı kopya varsa (ikinci kez çalıştırma) yeniden yazılmaz
+                                if (Directory.GetFiles(kontrol, p.Key + "*.pdf").Any(f => new FileInfo(f).Length == pdf.Length)) continue;
+                                File.WriteAllBytes(BosAd(kontrol, p.Key, ".pdf"), pdf); r.Ayrilan++;
+                            }
+                            catch (Exception e) { r.Sorun.Add(eski + " s." + p.First().No + ": kopya çıkarılamadı (" + e.Message + ")"); }
+                        }
+                    }
+                    if (!r.Klasorler.Contains(klasor)) r.Klasorler.Add(klasor);
+                }
+                catch (Exception e) { r.Sorun.Add(Path.GetFileName(yol) + ": adlandırılamadı (" + e.Message + ")"); }
+            }
+            return r;
+        }
+
+        static string BosAd(string klasor, string govde, string uzanti)
+        {
+            var hedef = Path.Combine(klasor, govde + uzanti);
+            for (int i = 2; File.Exists(hedef); i++) hedef = Path.Combine(klasor, govde + " (" + i + ")" + uzanti);
+            return hedef;
         }
 
         public class YazimSonucu

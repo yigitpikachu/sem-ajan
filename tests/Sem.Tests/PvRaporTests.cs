@@ -161,3 +161,27 @@ namespace Sem.Tests
         }
     }
 }
+
+namespace Sem.Tests
+{
+    public class PvDosyaAdiTests
+    {
+        [Fact]
+        public void KontrolAdiKimAyVeTuruYazar()
+        {
+            var t = new PvSayfaTani { Tur = PvTur.Bordro, Ay = "2026-06", Ogrenci = new PvKisi { Ad = "Ada Sınama" } };
+            Assert.Equal("ADA SINAMA - HAZİRAN 2026 - BORDRO", PvEk.DosyaAdi(t));
+            t.Ogrenci = null; t.Ay = "";
+            Assert.Equal("ÖĞRENCİ BELİRSİZ - AY BELİRSİZ - BORDRO", PvEk.DosyaAdi(t));
+            t.Tur = null;
+            Assert.Equal("", PvEk.DosyaAdi(t));
+        }
+
+        [Theory]
+        [InlineData("/v/ADA/2026/2026-06/1 BORDRO.pdf", true)]
+        [InlineData("/v/CLAUDE/tarama.pdf", false)]
+        [InlineData("/v/CLAUDE/2026.pdf", false)]
+        [InlineData("/baska/2026/x.pdf", false)]
+        public void YerlesmisDosyaAdlandirilmaz(string yol, bool beklenen) => Assert.Equal(beklenen, PvEk.Yerlesmis("/v", yol));
+    }
+}

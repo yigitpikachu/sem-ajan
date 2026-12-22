@@ -106,6 +106,29 @@ namespace Sem.PolisVakfi
         public static string BordroMesaji(string ogrenci, IEnumerable<string> aylar) =>
             "Merhaba, " + ogrenci + " için " + string.Join(", ", aylar.Select(PvMantik.AyAdi)) + " maaş bordrosunu gönderebilir misiniz? Teşekkürler. Sem Özel Eğitim";
 
+        /// <summary>
+        /// Kontrol için dosya adı (uzantısız): "AD SOYAD - HAZİRAN 2026 - BORDRO". Bilinmeyen parça "BELİRSİZ" yazılır;
+        /// ne öğrencisi ne türü biliniyorsa "".
+        /// </summary>
+        public static string DosyaAdi(PvSayfaTani t)
+        {
+            if (t.Ogrenci == null && t.Tur == null) return "";
+            var tr = CultureInfo.GetCultureInfo("tr-TR");
+            return (t.Ogrenci != null ? PvDepo.KlasorAdi(t.Ogrenci.Ad) : "ÖĞRENCİ BELİRSİZ") + " - "
+                 + (t.Ay != "" ? PvMantik.AyAdi(t.Ay).ToUpper(tr) : "AY BELİRSİZ") + " - "
+                 + (t.Tur != null ? PvMantik.TurAdi(t.Tur.Value) : "TÜR BELİRSİZ")
+                 + (t.Ogrenci != null && t.Zayif ? " (ADDAN EŞLEŞTİ)" : "");
+        }
+
+        /// <summary>Dosya zaten bir öğrencinin yıl klasöründe mi (oradaki adlar değiştirilmez).</summary>
+        public static bool Yerlesmis(string kok, string yol)
+        {
+            var on = (kok ?? "").TrimEnd('\\', '/');
+            if (on == "" || !yol.StartsWith(on, StringComparison.OrdinalIgnoreCase)) return false;
+            var parca = yol.Substring(on.Length).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+            return parca.Take(parca.Length - 1).Any(x => Regex.IsMatch(x, @"^20\d\d$"));
+        }
+
         /// <summary>Faturadaki "Ödenecek Tutar 8.522,80TL"; bulunamazsa null.</summary>
         public static decimal? TutarOku(string metin)
         {

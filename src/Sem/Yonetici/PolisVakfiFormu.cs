@@ -170,7 +170,7 @@ namespace Sem.Yonetici
                 if (kisiler.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Öğrenci listesi boş", "Önce Öğrenciler ekranından öğrencileri ekleyin.", true); return; }
                 var gelen = Path.Combine(kok, "CLAUDE");
                 var baslangic = Directory.Exists(gelen) ? gelen : kok;
-                int nasil = MesajKutusu.Secim(UstPencere(this), "Evrak ekle", "BEP, bordro ve faturaları tanıyıp öğrenci ve ay klasörüne yerleştirir. Yazmadan önce sonucu gösterir.",
+                int nasil = MesajKutusu.Secim(UstPencere(this), "Evrak ekle", "BEP, bordro ve faturaları tanır, adlandırır ve istenirse öğrenci ve ay klasörüne yerleştirir.",
                     ("Klasör seç", "Klasördeki bütün PDF, fotoğraf ve .xls bordrolar tek tek okunur", Ik.Klasor),
                     ("Dosya seç", "Yalnız seçtiğiniz dosyalar", Ik.Belge));
                 if (nasil < 0) return;
@@ -198,6 +198,24 @@ namespace Sem.Yonetici
                 if (IsDisposed) return;
                 if (!EksikleriSor(sayfalar)) return;
 
+                // Önce dosyalar adlandırılır: kime ait ve ne olduğu adından kontrol edilebilsin
+                int adim = MesajKutusu.Secim(UstPencere(this), "Evrak ekle", dosyalar.Count + " dosya okundu. Her dosyaya kime ait ve ne olduğuna göre ad verilecek.",
+                    ("Adlandır, ben kontrol edeyim", "Klasörlere henüz yerleştirmez. Kontrolden sonra Evrak ekle'yi yeniden çalıştırın", Ik.Ara),
+                    ("Adlandır ve yerleştir", "Yerleştirmeden önce sonucu ayrıca gösterir", Ik.Ekle));
+                if (adim < 0) { durum.Text = "İptal edildi, hiçbir dosya değişmedi."; return; }
+                var adlandirma = await Task.Run(() => PvEvrakAyirici.Adlandir(kok, sayfalar));
+                if (IsDisposed) return;
+                var adOzeti = adlandirma.Adlanan + " dosyanın adı değişti."
+                    + (adlandirma.Ayrilan > 0 ? " İçinde birden fazla belge olan dosyalardan " + adlandirma.Ayrilan + " ayrı kopya KONTROL klasörüne çıkarıldı." : "")
+                    + (adlandirma.Sorun.Count > 0 ? "\n\n" + Satirlar(adlandirma.Sorun, 8) : "");
+                if (adim == 0)
+                {
+                    MesajKutusu.Bilgi(UstPencere(this), "Dosyalar adlandırıldı", adOzeti + "\n\nHiçbir şey yerleştirilmedi. Eski adlar ADLANDIRMA.txt dosyasında.", adlandirma.Sorun.Count > 0);
+                    kaydet("Polis Vakfı: " + adlandirma.Adlanan + " evrak dosyası kontrol için adlandırıldı", 1);
+                    foreach (var k in adlandirma.Klasorler.Take(3)) KlasorAc(k);
+                    return;
+                }
+
                 var net = sayfalar.Where(s => s.Hata == "" && s.Tani.Otomatik).ToList();
                 var zayif = sayfalar.Where(s => s.Hata == "" && s.Tani.Tam && s.Tani.Zayif).ToList();
                 var sorunlu = sayfalar.Where(s => !s.Tani.Tam || s.Hata != "").ToList();
@@ -207,11 +225,11 @@ namespace Sem.Yonetici
                     return;
                 }
                 var sb = new StringBuilder();
-                sb.AppendLine(dosyalar.Count + " dosya okundu. Yerleşecek:");
+                sb.AppendLine(adOzeti + "\n\nYerleşecek:");
                 sb.AppendLine(Satirlar(net.GroupBy(s => s.Etiket).Select(g => g.Key + (g.First().Tani.Bilgi != "" ? " (" + g.First().Tani.Bilgi + ")" : "")).OrderBy(x => x), 20));
                 if (sorunlu.Count > 0) { sb.AppendLine("\nTanınamadı, dokunulmayacak:"); sb.AppendLine(Satirlar(sorunlu.Select(s => s.Yer + ": " + (s.Hata != "" ? s.Hata : s.Tani.Sorun)), 8)); }
                 sb.AppendLine("\nVar olan dosyaların üzerine yazılmaz.");
-                if (MesajKutusu.Sor(UstPencere(this), "Evrak ekle", sb.ToString(), "Yerleştir") != true) { durum.Text = "İptal edildi, hiçbir dosya yazılmadı."; return; }
+                if (MesajKutusu.Sor(UstPencere(this), "Evrak ekle", sb.ToString(), "Yerleştir") != true) { durum.Text = "İptal edildi, klasörlere hiçbir şey yazılmadı."; return; }
                 if (zayif.Count > 0)
                 {
                     var onay = MesajKutusu.Sor(UstPencere(this), "Ad ile bulunan sayfalar", "Bu sayfalar yalnız ad soyada bakılarak eşleşti (TC okunamadı). Doğruysa bunlar da yazılsın mı?\n\n" + Satirlar(zayif.Select(s => s.Etiket + "  (" + s.Yer + ")"), 15), "Bunları da yaz");
