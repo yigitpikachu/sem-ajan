@@ -2461,6 +2461,10 @@ namespace Sem.Yonetici
     {
         readonly List<Image> sayfalar = new List<Image>();
         string durum = "", ozet = ""; int yukleme;
+        /// <summary>Dosya alınırken gösterilen ikinci satır.</summary>
+        public string Bekleme = "Rapor bilgisayarından alınıyor";
+        /// <summary>Gösterilecek dosya yok: boş zemin ve nedeni.</summary>
+        public void Bos(string neden) { ++yukleme; Temizle(); ozet = ""; durum = neden; Invalidate(); }
         public event EventHandler Ac;
         public RaporOnizleme()
         {
@@ -2562,7 +2566,7 @@ namespace Sem.Yonetici
                     Tema.YaziCiz(g, "Dosyanın ilk satırları", Tema.YaziKalin(Tema.Pt.Etiket), Renk.Yazi3, new RectangleF(r.X, r.Y, r.Width, Tema.S(18)));
                     Tema.YaziCiz(g, ozet, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi2, new RectangleF(r.X, r.Y + Tema.S(26), r.Width, r.Height - Tema.S(26)), StringAlignment.Near, StringAlignment.Near, false);
                 }
-                else Tema.BosCiz(g, ClientRectangle, Ik.Belge, durum == "" ? "Önizleme yok" : durum.StartsWith("Önizleme hazırlanıyor") ? "Hazırlanıyor…" : "Önizleme yok", durum.StartsWith("Önizleme hazırlanıyor") ? "Rapor bilgisayarından alınıyor" : durum);
+                else Tema.BosCiz(g, ClientRectangle, Ik.Belge, durum == "" ? "Önizleme yok" : durum.StartsWith("Önizleme hazırlanıyor") ? "Hazırlanıyor…" : "Önizleme yok", durum.StartsWith("Önizleme hazırlanıyor") ? Bekleme : durum);
                 return;
             }
             float y = Tema.S(12), w = Width - Tema.S(24);

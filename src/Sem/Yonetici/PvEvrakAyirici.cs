@@ -70,7 +70,7 @@ namespace Sem.Yonetici
                     {
                         var ad = PvMantik.Sadelestir(Path.GetFileName(alt));
                         bool kokIcinde = alt.StartsWith(kok, StringComparison.OrdinalIgnoreCase);
-                        if (ad == "ISLENENLER" || ad == "KONTROL" || (kokIcinde && (ad == "EVRAKLAR" || Regex.IsMatch(ad, @"^20\d\d$")))) continue;
+                        if (ad == "ISLENENLER" || ad == "KONTROL" || ad == "KALDIRILANLAR" || (kokIcinde && (ad == "EVRAKLAR" || Regex.IsMatch(ad, @"^20\d\d$")))) continue;
                         yigin.Push(alt);
                     }
                 }

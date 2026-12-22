@@ -35,6 +35,13 @@ namespace Sem.PolisVakfi
         }
     }
 
+    public class PvFaturaBilgi
+    {
+        public decimal? Tutar, SeansBedeli;
+        public int? Seans, SeansHesap;
+        public bool Dogrulandi => Seans != null && SeansHesap == Seans;
+    }
+
     public static class PvEk
     {
         /// <summary>Öğrencinin raporları: TC eşleşmesi; raporda TC yoksa ad soyad. Yeniden eskiye.</summary>
@@ -66,10 +73,21 @@ namespace Sem.PolisVakfi
             }
         }
 
-        public class AyToplami { public decimal Tutar; public int Adet, Okunamayan; }
+        public class AyToplami
+        {
+            public decimal Tutar;
+            public int Adet, Okunamayan;
+            /// <summary>Faturalardaki ders satırlarının toplamı.</summary>
+            public int Seans;
+            /// <summary>Tutar ÷ KDV'li seans bedeli ile bulunan toplam.</summary>
+            public int SeansHesap;
+            /// <summary>İki yöntemle doğrulanamayan fatura sayısı.</summary>
+            public int Supheli;
+            public decimal SeansBedeli;
+        }
 
         /// <summary>Ay ay Vakıf faturalarının toplamı. Öğrenci ve ay başına tek fatura sayılır (çift dosya iki kez toplanmaz).</summary>
-        public static Dictionary<string, AyToplami> FaturaToplamlari(PvSonuc s, Func<string, decimal?> oku)
+        public static Dictionary<string, AyToplami> FaturaToplamlari(PvSonuc s, Func<string, PvFaturaBilgi> oku)
         {
             var r = new Dictionary<string, AyToplami>();
             foreach (var o in s.Ogrenciler)
@@ -79,11 +97,46 @@ namespace Sem.PolisVakfi
                     if (!a.Dosyalar.TryGetValue(PvTur.FaturaVakif, out d) || d.Count == 0) continue;
                     AyToplami t;
                     if (!r.TryGetValue(a.Kod, out t)) r[a.Kod] = t = new AyToplami();
-                    var tutar = d.Select(x => oku(x.Yol)).FirstOrDefault(x => x != null);
-                    if (tutar == null) t.Okunamayan++; else { t.Tutar += tutar.Value; t.Adet++; }
+                    var f = d.Select(x => oku(x.Yol)).FirstOrDefault(x => x != null && x.Tutar != null);
+                    if (f == null) { t.Okunamayan++; continue; }
+                    t.Tutar += f.Tutar.Value; t.Adet++;
+                    t.Seans += f.Seans ?? f.SeansHesap ?? 0;
+                    t.SeansHesap += f.SeansHesap ?? f.Seans ?? 0;
+                    if (!f.Dogrulandi) t.Supheli++;
+                    if (f.SeansBedeli != null) t.SeansBedeli = f.SeansBedeli.Value;
                 }
             return r;
         }
+
+        /// <summary>
+        /// Faturadaki ödenecek tutar ve seans sayısı. Seans iki yoldan bulunur: ders satırlarındaki miktarların toplamı ve
+        /// tutarın, satırdaki birim fiyata KDV eklenmiş seans bedeline bölümü.
+        /// </summary>
+        public static PvFaturaBilgi FaturaOku(string metin)
+        {
+            var duz = PvMantik.Sadelestir(metin ?? "");
+            var f = new PvFaturaBilgi { Tutar = TutarOku(metin) };
+            var satirlar = Regex.Matches(duz, @"BIREYSEL EGITIM\w*(?:\s*\([^)]*\))?\s+(\d{1,3})\s*(?:ADET|SAAT)").Cast<Match>().ToList();
+            if (satirlar.Count > 0) f.Seans = satirlar.Sum(m => int.Parse(m.Groups[1].Value));
+            var fiyat = Regex.Match(duz, @"(?:ADET|SAAT)\s+(\d{1,3}(?:\.\d{3})*(?:,\d+)?)\s*TL\s*%\s*(\d{1,2}(?:,\d+)?)");
+            if (fiyat.Success)
+            {
+                var bedel = Math.Round(Sayi(fiyat.Groups[1].Value) * (1 + Sayi(fiyat.Groups[2].Value) / 100m), 2, MidpointRounding.AwayFromZero);
+                if (bedel > 0)
+                {
+                    f.SeansBedeli = bedel;
+                    if (f.Tutar != null)
+                    {
+                        var n = (int)Math.Round(f.Tutar.Value / bedel);
+                        // Kuruş yuvarlaması dışında tam bölünmüyorsa hesap tutmuyor demektir
+                        if (n > 0 && Math.Abs(f.Tutar.Value - n * bedel) <= 0.05m * n) f.SeansHesap = n;
+                    }
+                }
+            }
+            return f;
+        }
+
+        static decimal Sayi(string s) => decimal.Parse(s.Replace(".", "").Replace(",", "."), CultureInfo.InvariantCulture);
 
         /// <summary>Evde destek bölümü: sicil numarası yok ve son 6 ayda Vakıf evrağı yok.</summary>
         public static bool EvdeMi(PvKisi k, PvOgrenci klasor, DateTime bugun)
