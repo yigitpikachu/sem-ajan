@@ -1,7 +1,7 @@
 // Polis Vakfı "Evrak ekle": seçilen klasördeki (ya da dosyalardaki) BEP, bordro ve faturaları tanıyıp
 // ÖĞRENCİ\YIL\YIL-AA klasörüne yerleştirir. Metni olmayan sayfalar Windows yerel OCR ile okunur.
 // Okuma ve yazma ayrıdır: önce Oku (hiçbir şey yazmaz), kullanıcı sonucu görüp onaylar, sonra Yaz.
-// Var olan dosyanın üzerine yazılmaz; asıl dosya yalnız CLAUDE klasöründeyse ve bütün sayfaları yerleştiyse İŞLENENLER'e taşınır.
+// Var olan dosyanın üzerine yazılmaz; asıl dosyalar yeni adlarıyla bulundukları klasörde kalır.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -240,7 +240,6 @@ namespace Sem.Yonetici
         public class YazimSonucu
         {
             public List<string> Yazilan = new List<string>(), Atlanan = new List<string>();
-            public int Tasinan;
         }
 
         static string Ad(string s) => string.Join(" ", PvMantik.Sadelestir(s ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
@@ -270,7 +269,6 @@ namespace Sem.Yonetici
         {
             var r = new YazimSonucu();
             var tarama = PvMantik.Tara(kok);
-            var yerlesen = new HashSet<PvSayfaSonuc>();
             var gruplar = sayfalar.Where(s => s.Yazilabilir).GroupBy(s => new { tc = s.Tani.Ogrenci.Tc, ay = s.Tani.Ay, tur = s.Tani.Tur.Value });
             foreach (var g in gruplar)
             {
@@ -293,22 +291,8 @@ namespace Sem.Yonetici
                     Directory.CreateDirectory(ayKlasoru);
                     var gecici = dosya + ".tmp"; File.WriteAllBytes(gecici, pdf); File.Move(gecici, dosya);
                     r.Yazilan.Add(etiket + (pdf.Length > PvMantik.EnCokBayt ? " (2 MB ÜSTÜ)" : ""));
-                    foreach (var s in g) yerlesen.Add(s);
                 }
                 catch (Exception e) { r.Atlanan.Add(etiket + ": yazılamadı (" + e.Message + ")"); }
-            }
-            var gelen = Path.Combine(kok, "CLAUDE") + Path.DirectorySeparatorChar;
-            foreach (var k in sayfalar.GroupBy(s => s.Kaynak))
-            {
-                if (!k.Key.StartsWith(gelen, StringComparison.OrdinalIgnoreCase) || !k.All(yerlesen.Contains)) continue;
-                try
-                {
-                    var hedefKlasor = Path.Combine(gelen, "İŞLENENLER"); Directory.CreateDirectory(hedefKlasor);
-                    var hedef = Path.Combine(hedefKlasor, Path.GetFileName(k.Key));
-                    if (File.Exists(hedef)) hedef = Path.Combine(hedefKlasor, Path.GetFileNameWithoutExtension(k.Key) + " " + DateTime.Now.ToString("yyyyMMdd-HHmmss") + Path.GetExtension(k.Key));
-                    File.Move(k.Key, hedef); r.Tasinan++;
-                }
-                catch (Exception e) { r.Atlanan.Add(Path.GetFileName(k.Key) + ": İŞLENENLER'e taşınamadı (" + e.Message + ")"); }
             }
             return r;
         }
