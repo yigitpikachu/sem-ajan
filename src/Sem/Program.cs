@@ -91,6 +91,7 @@ namespace Sem
                     catch (AbandonedMutexException) { ilk = true; }
                     // Zaten açıksa (ör. saatin yanında bekliyorsa) o pencereyi öne getir.
                     if (!ilk) { if (!tepsi) goster.Set(); return 0; }
+                    GorevCubugu.PaneliHazirla();
                     // Panel sessizce çökmesin: hata panel.log'a yazılır; arka plan iş parçacığında çökerse kendini yeniden açar
                     Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                     Application.ThreadException += (s, e) => PanelHatasi("hata (ekran): " + e.Exception);

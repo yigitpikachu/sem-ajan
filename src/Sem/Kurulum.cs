@@ -173,11 +173,20 @@ namespace Sem
                 else try { File.Delete(lnk); } catch { }
             }
 
+            PanelKisayolKimlikleri();
+
             // Her bilgisayarda: üstüne dosya bırakınca gönderme penceresini açan "Sem Paylaş" kısayolu.
             KisayolOlustur(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "Sem Paylaş.lnk"), exe, "/paylas", "Dosyaları bilgisayarlara ve telefonlara gönder");
             if (yoneticiBilgisayari) try { Paylasim.OrtakKaynakHazirla(); } catch { }
 
             HizmetiBaslat();
+        }
+
+        /// <summary>Başlat menüsü ve masaüstündeki "Sem Ajan" kısayolları panelle aynı kimliği taşır: buradan sabitlenen simge pencereyle birleşir.</summary>
+        static void PanelKisayolKimlikleri()
+        {
+            foreach (var yer in new[] { Environment.SpecialFolder.CommonPrograms, Environment.SpecialFolder.CommonDesktopDirectory })
+                GorevCubugu.KimlikYaz(Path.Combine(Environment.GetFolderPath(yer), "Sem Ajan.lnk"));
         }
 
         /// <summary>Program ve veri klasörlerini Windows Defender taramasının dışında tutar (yanlış alarmla silinmesin).</summary>
@@ -287,6 +296,7 @@ namespace Sem
                     if (AjanAyar.Oku().Yonetici) Paylasim.OrtakKaynakHazirla();
                 }
                 catch { }
+                PanelKisayolKimlikleri();
                 Gunluk.Yaz("Güncellendi: " + Sabitler.Surum);
                 HizmetiBaslat();
                 return 0;

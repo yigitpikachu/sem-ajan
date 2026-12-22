@@ -516,7 +516,8 @@ namespace Sem.Yonetici
             if (Region != null) { var eski = Region; Region = null; eski.Dispose(); }
         }
 
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; KoseleriAyarla(); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); if (!Tema.Mono) GorevCubugu.PencereyiTanit(Handle); MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; KoseleriAyarla(); }
+        protected override void OnHandleDestroyed(EventArgs e) { if (!Tema.Mono) GorevCubugu.PencereyiBirak(Handle); base.OnHandleDestroyed(e); }
         bool boyutlaniyor;
         IEnumerable<Control> BoyutPanelleri() => new Control[] { yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis, izgara }.Where(c => c != null);
         bool Gorunur => Visible && WindowState != FormWindowState.Minimized;
