@@ -207,7 +207,7 @@ namespace Sem.PolisVakfi
                 {
                     var yillar = Directory.GetDirectories(ok).Where(y => yilDeseni.IsMatch(Path.GetFileName(y))).ToList();
                     if (yillar.Count == 0) continue;
-                    var o = new PvOgrenci { Ad = Path.GetFileName(ok), Klasor = ok };
+                    var o = new PvOgrenci { Ad = AdBicimi(Path.GetFileName(ok)), Klasor = ok };
                     foreach (var y in yillar)
                         foreach (var ak in Directory.GetDirectories(y))
                         {
@@ -270,6 +270,17 @@ namespace Sem.PolisVakfi
             int y, m; if (!Coz(kod, out y, out m)) return kod;
             var ay = new[] { "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara" };
             return ay[m - 1] + " " + (y % 100).ToString("00");
+        }
+
+        // ------------------------------------------------------------------ ad biçimi
+
+        /// <summary>Her yerde aynı yazım: her sözcüğün yalnız baş harfi büyük ("Deniz Örnek Yıldız"), Türkçe İ/I kuralıyla.</summary>
+        public static string AdBicimi(string ad)
+        {
+            var tr = new System.Globalization.CultureInfo("tr-TR");
+            var p = (ad ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < p.Length; i++) p[i] = p[i].Substring(0, 1).ToUpper(tr) + p[i].Substring(1).ToLower(tr);
+            return string.Join(" ", p);
         }
 
         // ------------------------------------------------------------------ öğrenci grubu

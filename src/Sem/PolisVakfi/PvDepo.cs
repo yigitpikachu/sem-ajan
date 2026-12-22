@@ -27,7 +27,7 @@ namespace Sem.PolisVakfi
             foreach (var e in doc.Root.Elements("ogrenci"))
                 l.Add(new PvKisi
                 {
-                    Ad = (string)e.Attribute("ad") ?? "", Tc = (string)e.Attribute("tc") ?? "", Veli = (string)e.Attribute("veli") ?? "",
+                    Ad = PvMantik.AdBicimi((string)e.Attribute("ad")), Tc = (string)e.Attribute("tc") ?? "", Veli = PvMantik.AdBicimi((string)e.Attribute("veli")),
                     VeliTc = (string)e.Attribute("veliTc") ?? "", Sicil = (string)e.Attribute("sicil") ?? "", Telefon = (string)e.Attribute("telefon") ?? "",
                     Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1", Eklenme = (string)e.Attribute("eklenme") ?? ""
                 });
@@ -94,6 +94,7 @@ namespace Sem.PolisVakfi
         public static string Ekle(string kok, PvKisi k, DateTime bugun)
         {
             var liste = Yukle(kok);
+            k.Ad = PvMantik.AdBicimi(k.Ad); k.Veli = PvMantik.AdBicimi(k.Veli);
             var hata = Dogrula(k, liste); if (hata != null) return hata;
             try
             {
@@ -149,7 +150,7 @@ namespace Sem.PolisVakfi
                         Directory.Move(klasor, hedef);
                     }
                 }
-                k.Ad = yeni.Ad.Trim(); k.Tc = yeni.Tc; k.Veli = yeni.Veli.Trim(); k.VeliTc = yeni.VeliTc; k.Sicil = yeni.Sicil; k.Telefon = yeni.Telefon.Trim(); k.Not = yeni.Not;
+                k.Ad = PvMantik.AdBicimi(yeni.Ad); k.Tc = yeni.Tc; k.Veli = PvMantik.AdBicimi(yeni.Veli); k.VeliTc = yeni.VeliTc; k.Sicil = yeni.Sicil; k.Telefon = yeni.Telefon.Trim(); k.Not = yeni.Not;
                 Kaydet(kok, liste);
                 return null;
             }

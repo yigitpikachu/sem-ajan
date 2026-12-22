@@ -256,3 +256,13 @@ public class PvGrupTests
     [Fact]
     public void Yeni_eklenen_evraksiz_ogrenci_aktiftir() => Assert.Equal(PvGrup.Aktif, PvMantik.Grup(new PvKisi { Sicil = "111222", Eklenme = "2026-12-01" }, null, Bugun));
 }
+
+public class PvAdBicimiTests
+{
+    [Theory]
+    [InlineData("DENİZ ÖRNEK YILDIZ", "Deniz Örnek Yıldız")]
+    [InlineData("ilke  deneme ışık", "İlke Deneme Işık")]
+    [InlineData("Ege DEMO", "Ege Demo")]
+    [InlineData("", "")]
+    public void Ad_soyad_bicimi(string giris, string beklenen) => Assert.Equal(beklenen, PvMantik.AdBicimi(giris));
+}

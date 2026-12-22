@@ -52,6 +52,7 @@ namespace Sem.Arayuz
         {
             var l = new List<(string, Func<Bitmap>)>();
             YonetimSahneleri(l);
+            PolisVakfiSahneleri(l);
             EkranSahneleri(l);
             l.Add(("20-mesaj-kutusu-sor", () => Pencere(MesajKutusu.SorFormu("Hemen kapatılsın mı?", "İdare (Ela) ve İdare (Sümeyye) şimdi kapatılacak. Kaydedilmemiş işler kaybolabilir.", "Kapat", true, v => { }))));
             l.Add(("21-mesaj-kutusu-bilgi", () => Pencere(MesajKutusu.BilgiFormu("Duyuru gönderildi", "6 bilgisayara ulaştı. Okuyanlar Duyurular sayfasında görünür."))));

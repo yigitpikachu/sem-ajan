@@ -21,7 +21,8 @@ namespace Sem.Yonetici
         readonly Func<List<Pc>> pcListesi;
         readonly System.Windows.Forms.Timer durumZamani = new System.Windows.Forms.Timer { Interval = 15000 };
         readonly Label ozet, durum;
-        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, sekmeOgr, kopyala, evrakEkle, yedekDugme;
+        readonly Buton yenile, klasorSec, onceki, sonraki, kopyala, evrakEkle, yedekDugme;
+        readonly Hap sekmeEvrak, sekmeBordro, sekmeOgr;
         readonly PvOgrenciPaneli ogrPanel;
         readonly Panel kaydirma;
         readonly PvCizim cizim;
@@ -44,9 +45,10 @@ namespace Sem.Yonetici
             SabitBoyut = true; this.kaydet = kaydet; this.pcListesi = pcListesi;
             ozet = Yazi.Etiket("", Tema.Pt.Govde, true); ozet.AutoSize = false; ozet.TextAlign = ContentAlignment.MiddleLeft;
             durum = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); durum.AutoEllipsis = true; durum.TextAlign = ContentAlignment.MiddleLeft;
-            sekmeEvrak = new Buton("Evrak durumu", Ik.Liste, ButonTuru.Ikincil);
-            sekmeBordro = new Buton("Eksik bordrolar", Ik.Belge, ButonTuru.Ikincil);
-            sekmeOgr = new Buton("Öğrenciler", Ik.Kisiler, ButonTuru.Ikincil);
+            sekmeEvrak = new Hap("Evrak durumu") { Ikon = Ik.Liste };
+            sekmeBordro = new Hap("Eksik bordrolar") { Ikon = Ik.Belge };
+            sekmeOgr = new Hap("Öğrenciler") { Ikon = Ik.Kisiler };
+            sekmeEvrak.Boyutla(); sekmeBordro.Boyutla(); sekmeOgr.Boyutla();
             onceki = new Buton("", Ik.Sol, ButonTuru.Ikincil); sonraki = new Buton("", Ik.Sag, ButonTuru.Ikincil);
             yenile = new Buton("Yenile", Ik.Yenile, ButonTuru.Ikincil);
             evrakEkle = new Buton("Evrak ekle", Ik.Ekle, ButonTuru.Birincil);
@@ -91,9 +93,9 @@ namespace Sem.Yonetici
             int w = Icerik.ClientSize.Width, h = Icerik.ClientSize.Height, p = Tema.S(8), bh = Tema.S(Olcu.ButonKucuk);
             // 1. satır: sekmeler solda, genel düğmeler sağda. 2. satır: yalnız açık sekmenin düğmeleri (çakışmasın diye ayrı satır)
             int x = p;
-            sekmeOgr.SetBounds(x, p, Tema.S(112), bh); x += Tema.S(118);
-            sekmeEvrak.SetBounds(x, p, Tema.S(132), bh); x += Tema.S(138);
-            sekmeBordro.SetBounds(x, p, Tema.S(140), bh);
+            sekmeOgr.SetBounds(x, p, sekmeOgr.Width, bh); x = sekmeOgr.Right + Tema.S(4);
+            sekmeEvrak.SetBounds(x, p, sekmeEvrak.Width, bh); x = sekmeEvrak.Right + Tema.S(4);
+            sekmeBordro.SetBounds(x, p, sekmeBordro.Width, bh);
             klasorSec.SetBounds(w - p - Tema.S(90), p, Tema.S(90), bh);
             yenile.SetBounds(w - p - Tema.S(186), p, Tema.S(90), bh);
             yedekDugme.SetBounds(w - p - Tema.S(282), p, Tema.S(90), bh);
@@ -215,6 +217,7 @@ namespace Sem.Yonetici
         void SekmeSec(bool bordro)
         {
             bordroSekmesi = bordro; sekmeEvrak.Secili = !bordro; sekmeBordro.Secili = bordro; sekmeOgr.Secili = false;
+            sekmeEvrak.Invalidate(); sekmeBordro.Invalidate(); sekmeOgr.Invalidate();
             ogrPanel.Visible = false; ozet.Visible = kaydirma.Visible = true;
             kopyala.Visible = bordro; onceki.Visible = sonraki.Visible = !bordro;
             Cizdir();
@@ -223,6 +226,7 @@ namespace Sem.Yonetici
         void OgrSekmesi()
         {
             sekmeEvrak.Secili = sekmeBordro.Secili = false; sekmeOgr.Secili = true;
+            sekmeEvrak.Invalidate(); sekmeBordro.Invalidate(); sekmeOgr.Invalidate();
             kopyala.Visible = onceki.Visible = sonraki.Visible = false;
             ozet.Visible = kaydirma.Visible = false; ogrPanel.Visible = true; ogrPanel.BringToFront();
             ogrPanel.Yukle();
