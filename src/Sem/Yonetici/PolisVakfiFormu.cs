@@ -19,7 +19,8 @@ namespace Sem.Yonetici
     {
         readonly Action<string, int> kaydet;
         readonly Label ozet, durum;
-        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, kopyala, bepAyir;
+        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, sekmeOgr, kopyala, bepAyir;
+        readonly PvOgrenciPaneli ogrPanel;
         readonly Panel kaydirma;
         readonly PvCizim cizim;
         readonly ToolTip ipucu = new ToolTip { InitialDelay = 250, ReshowDelay = 100, AutoPopDelay = 20000 };
@@ -43,6 +44,7 @@ namespace Sem.Yonetici
             durum = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); durum.AutoEllipsis = true; durum.TextAlign = ContentAlignment.MiddleLeft;
             sekmeEvrak = new Buton("Evrak durumu", Ik.Liste, ButonTuru.Ikincil) { Secili = true };
             sekmeBordro = new Buton("Eksik bordrolar", Ik.Belge, ButonTuru.Ikincil);
+            sekmeOgr = new Buton("Öğrenciler", Ik.Kisiler, ButonTuru.Ikincil);
             onceki = new Buton("", Ik.Sol, ButonTuru.Ikincil); sonraki = new Buton("", Ik.Sag, ButonTuru.Ikincil);
             yenile = new Buton("Yenile", Ik.Yenile, ButonTuru.Ikincil);
             bepAyir = new Buton("BEP ayır", Ik.Belge, ButonTuru.Birincil);
@@ -50,11 +52,13 @@ namespace Sem.Yonetici
             kopyala = new Buton("Hatırlatma metnini kopyala", Ik.Kopyala, ButonTuru.Birincil) { Visible = false };
             kaydirma = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
             cizim = new PvCizim(this);
+            ogrPanel = new PvOgrenciPaneli(() => KokKlasor(), () => Tara(), (m, t) => kaydet(m, t)) { Visible = false };
             kaydirma.Controls.Add(cizim);
-            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, onceki, sonraki, yenile, klasorSec, kopyala, bepAyir, kaydirma });
+            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, bepAyir, kaydirma, ogrPanel });
 
             sekmeEvrak.Click += (s, e) => SekmeSec(false);
             sekmeBordro.Click += (s, e) => SekmeSec(true);
+            sekmeOgr.Click += (s, e) => OgrSekmesi();
             yenile.Click += (s, e) => Tara();
             bepAyir.Click += (s, e) => BepAyir();
             onceki.Click += (s, e) => { baslangicAy = AyKaydir(baslangicAy, -6); Cizdir(); };
@@ -82,6 +86,7 @@ namespace Sem.Yonetici
             int x = p;
             sekmeEvrak.SetBounds(x, p, Tema.S(130), bh); x += Tema.S(136);
             sekmeBordro.SetBounds(x, p, Tema.S(140), bh); x += Tema.S(146);
+            sekmeOgr.SetBounds(x, p, Tema.S(110), bh); x += Tema.S(116);
             bepAyir.SetBounds(x, p, Tema.S(110), bh);
             klasorSec.SetBounds(w - p - Tema.S(90), p, Tema.S(90), bh);
             yenile.SetBounds(w - p - Tema.S(90) - Tema.S(98), p, Tema.S(90), bh);
@@ -90,6 +95,7 @@ namespace Sem.Yonetici
             kopyala.SetBounds(w - p - Tema.S(90) - Tema.S(98) - Tema.S(80) - Tema.S(8) - Tema.S(220), p, Tema.S(220), bh);
             ozet.SetBounds(p, p + bh + Tema.S(6), w - 2 * p, Tema.S(26));
             kaydirma.SetBounds(p, p + bh + Tema.S(36), w - 2 * p, Math.Max(40, h - (p + bh + Tema.S(36)) - Tema.S(28)));
+            ogrPanel.SetBounds(p, p + bh + Tema.S(6), w - 2 * p, Math.Max(40, h - (p + bh + Tema.S(6)) - Tema.S(28)));
             durum.SetBounds(p, h - Tema.S(24), w - 2 * p, Tema.S(20));
             cizim.AyarlaBoyut();
         }
@@ -103,10 +109,10 @@ namespace Sem.Yonetici
             var kok = KokKlasor();
             try
             {
-                var liste = PvBepAyirici.ListeDosyasi(kok);
-                if (liste == null) { MesajKutusu.Bilgi(UstPencere(this), "Öğrenci listesi yok", "POLİS VAKFI klasöründe \"EVDE DESTEK ... BİLGİ.xlsx\" bulunamadı. Öğrenciler TC kimlik numarasından tanınır.", true); return; }
-                var kisiler = PvBilgi.Oku(liste);
-                if (kisiler.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Öğrenci listesi boş", "Excel dosyasında geçerli TC'li öğrenci satırı bulunamadı.", true); return; }
+                // Öğrenciler TC kimlik numarasından tanınır: önce Öğrenciler sekmesindeki profiller, yoksa Excel listesi (pasif öğrenci de tanınır)
+                var kisiler = PvDepo.Yukle(kok);
+                if (kisiler.Count == 0) { var liste = PvBepAyirici.ListeDosyasi(kok); if (liste != null) kisiler = PvBilgi.Oku(liste); }
+                if (kisiler.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Öğrenci listesi boş", "Öğrenciler sekmesinde kayıtlı öğrenci ya da Excel listesinde geçerli TC'li satır bulunamadı.", true); return; }
                 string pdf;
                 using (var d = new OpenFileDialog { Title = "Birleşik BEP PDF'ini seçin", Filter = "PDF|*.pdf", InitialDirectory = Directory.Exists(Path.Combine(kok, "CLAUDE")) ? Path.Combine(kok, "CLAUDE") : kok })
                 {
@@ -145,9 +151,18 @@ namespace Sem.Yonetici
 
         void SekmeSec(bool bordro)
         {
-            bordroSekmesi = bordro; sekmeEvrak.Secili = !bordro; sekmeBordro.Secili = bordro;
+            bordroSekmesi = bordro; sekmeEvrak.Secili = !bordro; sekmeBordro.Secili = bordro; sekmeOgr.Secili = false;
+            ogrPanel.Visible = false; ozet.Visible = kaydirma.Visible = true;
             kopyala.Visible = bordro; onceki.Visible = sonraki.Visible = !bordro;
             Cizdir();
+        }
+
+        void OgrSekmesi()
+        {
+            sekmeEvrak.Secili = sekmeBordro.Secili = false; sekmeOgr.Secili = true;
+            kopyala.Visible = onceki.Visible = sonraki.Visible = false;
+            ozet.Visible = kaydirma.Visible = false; ogrPanel.Visible = true; ogrPanel.BringToFront();
+            ogrPanel.Yukle();
         }
 
         void KlasorSec()
