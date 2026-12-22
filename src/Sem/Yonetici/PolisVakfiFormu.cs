@@ -353,7 +353,7 @@ namespace Sem.Yonetici
                     foreach (var k in PvDepo.Yukle(kok).Where(x => x.Tc != "" && (x.Veli == "" || x.Telefon == "" || x.Adres == "")))
                     {
                         if (PvEk.Raporlari(bulunan, k).Count == 0) continue;
-                        var c = kanal.Gonder(new Mesaj("RAPOR_VELI") { ["tc"] = k.Tc, ["ad"] = k.Ad }, 15000);
+                        var c = kanal.Gonder(new Sem.Ortak.Mesaj("RAPOR_VELI") { ["tc"] = k.Tc, ["ad"] = k.Ad }, 15000);
                         if (c.Tamam) veliler.Add((k.Tc, c["ad"], c["tel"], c["adres"]));
                     }
                 }
