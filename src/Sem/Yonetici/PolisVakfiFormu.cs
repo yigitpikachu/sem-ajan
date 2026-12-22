@@ -19,7 +19,7 @@ namespace Sem.Yonetici
     {
         readonly Action<string, int> kaydet;
         readonly Label ozet, durum;
-        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, kopyala;
+        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, kopyala, bepAyir;
         readonly Panel kaydirma;
         readonly PvCizim cizim;
         readonly ToolTip ipucu = new ToolTip { InitialDelay = 250, ReshowDelay = 100, AutoPopDelay = 20000 };
@@ -45,16 +45,18 @@ namespace Sem.Yonetici
             sekmeBordro = new Buton("Eksik bordrolar", Ik.Belge, ButonTuru.Ikincil);
             onceki = new Buton("", Ik.Sol, ButonTuru.Ikincil); sonraki = new Buton("", Ik.Sag, ButonTuru.Ikincil);
             yenile = new Buton("Yenile", Ik.Yenile, ButonTuru.Ikincil);
+            bepAyir = new Buton("BEP ayır", Ik.Belge, ButonTuru.Birincil);
             klasorSec = new Buton("Klasör", Ik.Klasor, ButonTuru.Ikincil);
             kopyala = new Buton("Hatırlatma metnini kopyala", Ik.Kopyala, ButonTuru.Birincil) { Visible = false };
             kaydirma = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
             cizim = new PvCizim(this);
             kaydirma.Controls.Add(cizim);
-            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, onceki, sonraki, yenile, klasorSec, kopyala, kaydirma });
+            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, onceki, sonraki, yenile, klasorSec, kopyala, bepAyir, kaydirma });
 
             sekmeEvrak.Click += (s, e) => SekmeSec(false);
             sekmeBordro.Click += (s, e) => SekmeSec(true);
             yenile.Click += (s, e) => Tara();
+            bepAyir.Click += (s, e) => BepAyir();
             onceki.Click += (s, e) => { baslangicAy = AyKaydir(baslangicAy, -6); Cizdir(); };
             sonraki.Click += (s, e) => { baslangicAy = AyKaydir(baslangicAy, 6); Cizdir(); };
             klasorSec.Click += (s, e) => KlasorSec();
@@ -79,7 +81,8 @@ namespace Sem.Yonetici
             int w = Icerik.ClientSize.Width, h = Icerik.ClientSize.Height, p = Tema.S(8), bh = Tema.S(Olcu.ButonKucuk);
             int x = p;
             sekmeEvrak.SetBounds(x, p, Tema.S(130), bh); x += Tema.S(136);
-            sekmeBordro.SetBounds(x, p, Tema.S(140), bh);
+            sekmeBordro.SetBounds(x, p, Tema.S(140), bh); x += Tema.S(146);
+            bepAyir.SetBounds(x, p, Tema.S(110), bh);
             klasorSec.SetBounds(w - p - Tema.S(90), p, Tema.S(90), bh);
             yenile.SetBounds(w - p - Tema.S(90) - Tema.S(98), p, Tema.S(90), bh);
             sonraki.SetBounds(w - p - Tema.S(90) - Tema.S(98) - Tema.S(40), p, Tema.S(34), bh);
@@ -89,6 +92,55 @@ namespace Sem.Yonetici
             kaydirma.SetBounds(p, p + bh + Tema.S(36), w - 2 * p, Math.Max(40, h - (p + bh + Tema.S(36)) - Tema.S(28)));
             durum.SetBounds(p, h - Tema.S(24), w - 2 * p, Tema.S(20));
             cizim.AyarlaBoyut();
+        }
+
+        bool bepCalisiyor;
+
+        /// <summary>CLAUDE klasöründeki tek BEP PDF'ini öğrenci ve türe göre ayırır. Önce okur ve sonucu gösterir; yazmadan önce sorar.</summary>
+        async void BepAyir()
+        {
+            if (bepCalisiyor) return;
+            var kok = KokKlasor();
+            try
+            {
+                var liste = PvBepAyirici.ListeDosyasi(kok);
+                if (liste == null) { MesajKutusu.Bilgi(UstPencere(this), "Öğrenci listesi yok", "POLİS VAKFI klasöründe \"EVDE DESTEK ... BİLGİ.xlsx\" bulunamadı. Öğrenciler TC kimlik numarasından tanınır.", true); return; }
+                var kisiler = PvBilgi.Oku(liste);
+                if (kisiler.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Öğrenci listesi boş", "Excel dosyasında geçerli TC'li öğrenci satırı bulunamadı.", true); return; }
+                string pdf;
+                using (var d = new OpenFileDialog { Title = "Birleşik BEP PDF'ini seçin", Filter = "PDF|*.pdf", InitialDirectory = Directory.Exists(Path.Combine(kok, "CLAUDE")) ? Path.Combine(kok, "CLAUDE") : kok })
+                {
+                    if (d.ShowDialog(UstPencere(this)) != DialogResult.OK) return;
+                    pdf = d.FileName;
+                }
+                bepCalisiyor = true; bepAyir.Enabled = false;
+                var sayfalar = await Task.Run(() => PvBepAyirici.Oku(pdf, kisiler, (i, n) => { try { BeginInvoke(new Action(() => durum.Text = "BEP okunuyor: sayfa " + i + " / " + n + "…")); } catch { } }));
+                var otomatik = sayfalar.Where(s => s.Tani.Otomatik && s.Hata == "").ToList();
+                var zayif = sayfalar.Where(s => s.Tani.Tam && s.Tani.Zayif && s.Hata == "").ToList();
+                var sorunlu = sayfalar.Where(s => !s.Tani.Tam || s.Hata != "").ToList();
+                var sb = new StringBuilder();
+                sb.AppendLine(sayfalar.Count + " sayfa okundu: " + otomatik.Count + " net, " + zayif.Count + " onay bekliyor (ad ile bulundu), " + sorunlu.Count + " okunamadı.");
+                foreach (var g in otomatik.GroupBy(s => s.Etiket)) sb.AppendLine("• " + g.Key + " (" + g.Count() + " sayfa)");
+                if (zayif.Count > 0) { sb.AppendLine("\nOnay bekleyen (TC okunamadı, ada bakıldı):"); foreach (var g in zayif.GroupBy(s => s.Etiket)) sb.AppendLine("• " + g.Key); }
+                if (sorunlu.Count > 0) { sb.AppendLine("\nOkunamayan, yazılmayacak:"); foreach (var s in sorunlu) sb.AppendLine("• sayfa " + s.No + ": " + (s.Hata != "" ? s.Hata : s.Tani.Sorun)); }
+                sb.AppendLine("\nNet olanlar ÖĞRENCİ\\YIL\\YIL-AA klasörüne yazılsın mı? Var olan dosyalara dokunulmaz.");
+                var evet = MesajKutusu.Sor(UstPencere(this), "BEP ayırma sonucu", sb.ToString(), "Yaz");
+                if (evet != true) { durum.Text = "BEP ayırma iptal edildi, hiçbir dosya yazılmadı."; return; }
+                if (zayif.Count > 0)
+                {
+                    var onay = MesajKutusu.Sor(UstPencere(this), "Ad ile bulunan sayfalar", zayif.Count + " sayfa yalnız ad soyada bakılarak eşleşti (TC okunamadı). Eşleşmeleri kontrol ettiniz mi, bunlar da yazılsın mı?\n\n" + string.Join("\n", zayif.Select(s => s.Etiket).Distinct()), "Bunları da yaz");
+                    if (onay == true) foreach (var s in zayif) s.Onayli = true;
+                }
+                var r = PvBepAyirici.Yaz(kok, pdf, sayfalar);
+                var ozet = new StringBuilder();
+                ozet.AppendLine(r.Yazilan.Count + " dosya yazıldı."); foreach (var y in r.Yazilan) ozet.AppendLine("• " + y);
+                if (r.Atlanan.Count > 0) { ozet.AppendLine("\nYazılmayanlar:"); foreach (var a in r.Atlanan) ozet.AppendLine("• " + a); }
+                ozet.AppendLine(r.Hepsi ? "\nBütün sayfalar yerleşti, asıl PDF İŞLENENLER klasörüne taşındı." : "\nAsıl PDF yerinde bırakıldı (bazı sayfalar yazılmadı).");
+                MesajKutusu.Bilgi(UstPencere(this), "BEP ayırma bitti", ozet.ToString(), !r.Hepsi);
+                kaydet("Polis Vakfı: BEP ayırma: " + r.Yazilan.Count + " dosya yazıldı", r.Hepsi ? 1 : 2);
+            }
+            catch (Exception e) { MesajKutusu.Bilgi(UstPencere(this), "BEP ayrılamadı", e.Message, true); }
+            finally { bepCalisiyor = false; if (!IsDisposed) { bepAyir.Enabled = true; Tara(); } }
         }
 
         void SekmeSec(bool bordro)
