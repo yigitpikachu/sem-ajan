@@ -60,8 +60,8 @@ public class PvMantikTests
     [Fact]
     public void Ogrenci_yalniz_yil_klasoru_olan_klasordur()
     {
-        var kok = Kur("OGRENCI A/2026/2026-06/2 BEP VAKIF.pdf", "CLAUDE/ISLENENLER/x.pdf", "EVRAKLAR/ESKILER/y.pdf", "liste.xlsx");
-        try { var s = PvMantik.Tara(kok); Assert.Equal(new[] { "OGRENCI A" }, s.Ogrenciler.Select(o => o.Ad).ToArray()); }
+        var kok = Kur("ÖĞRENCİ A/2026/2026-06/2 BEP VAKIF.pdf", "CLAUDE/ISLENENLER/x.pdf", "EVRAKLAR/ESKILER/y.pdf", "liste.xlsx");
+        try { var s = PvMantik.Tara(kok); Assert.Equal(new[] { "Öğrenci A" }, s.Ogrenciler.Select(o => o.Ad).ToArray()); }
         finally { Directory.Delete(kok, true); }
     }
 

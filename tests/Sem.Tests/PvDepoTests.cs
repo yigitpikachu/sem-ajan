@@ -87,7 +87,7 @@ public class PvDepoTests
             Assert.Null(PvDepo.Guncelle(kok, k.Tc, y));
             Assert.True(Directory.Exists(Path.Combine(kok, "ALİ VELİ DEMİRCİ")));
             Assert.False(Directory.Exists(Path.Combine(kok, "ALİ VELİ DEMİR")));
-            Assert.Equal("ALİ VELİ DEMİRCİ", PvDepo.Yukle(kok)[0].Ad);
+            Assert.Equal("Ali Veli Demirci", PvDepo.Yukle(kok)[0].Ad);
         }
         finally { Directory.Delete(kok, true); }
     }
