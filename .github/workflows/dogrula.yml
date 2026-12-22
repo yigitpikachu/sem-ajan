@@ -1,0 +1,24 @@
+# Çekme isteği ve claude/** dallarında: birim testlerini çalıştırır ve Sem.exe'nin derlendiğini doğrular.
+# Yayın yapmaz (yayın yalnız surum.yml ile main dalından).
+name: Doğrula
+
+on:
+  pull_request:
+  push:
+    branches: ['claude/**']
+
+permissions:
+  contents: read
+
+jobs:
+  dogrula:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Birim testleri
+        run: dotnet test tests/Sem.Tests/Sem.Tests.csproj
+      - name: Sem.exe derle
+        run: dotnet build src/Sem/Sem.csproj -c Release
