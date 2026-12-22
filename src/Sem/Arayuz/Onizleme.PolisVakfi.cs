@@ -41,7 +41,7 @@ namespace Sem.Arayuz
             var f = new Yonetici.PolisVakfiForm((m, t) => { });
             f.OnizlemeHazirla();
             f.StartPosition = FormStartPosition.Manual; f.Location = Point.Empty; f.Show();
-            for (int i = 0; i < 40; i++) { Application.DoEvents(); Thread.Sleep(50); } // klasör taraması bitsin
+            for (int i = 0; i < 40; i++) { Application.DoEvents(); Thread.Sleep(50); } // klasör taraması bitsin (giriş: iki bölüm kartı)
             return Pencere(f);
         }
     }

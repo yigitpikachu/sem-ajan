@@ -1,5 +1,5 @@
-﻿// Merkez > Polis Vakfı: öğrenci x ay ızgarasında hangi evrakın eksik olduğu ve toplu eksik bordro listesi.
-// Klasörler yalnız okunur (hiçbir dosya değiştirilmez, silinmez, taşınmaz). Mantık: PolisVakfi/PvMantik.cs (testli).
+﻿// Merkez > Polis Vakfı: girişte iki bölüm (Polis Vakfı, Evde Destek). Polis Vakfı'nda öğrenci x ay ızgarasında hangi evrakın eksik olduğu ve toplu eksik bordro listesi.
+// Klasörler yalnız okunur (yazan tek yer "Evrak ekle"). RAM'ler Raporlar arşivinden eşleşir, kopyalanmaz. Mantık: PolisVakfi/ (testli).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,6 +19,15 @@ namespace Sem.Yonetici
     {
         readonly Action<string, int> kaydet;
         readonly Func<List<Pc>> pcListesi;
+        readonly Func<string> raporPc;
+        readonly Buton geri;
+        readonly PvSecimKarti kartVakif, kartEvde;
+        List<PvKisi> kisiler = new List<PvKisi>();
+        List<PvRapor> raporlar = new List<PvRapor>();
+        Dictionary<string, PvEk.AyToplami> toplamlar = new Dictionary<string, PvEk.AyToplami>();
+        string arsivDurumu = "";
+        bool arsivOkunuyor, tarandi;
+        int bolum;   // 0: giriş, 1: Polis Vakfı, 2: Evde destek
         readonly System.Windows.Forms.Timer durumZamani = new System.Windows.Forms.Timer { Interval = 15000 };
         readonly Label ozet, durum;
         readonly Buton yenile, klasorSec, onceki, sonraki, kopyala, evrakEkle, yedekDugme;
@@ -40,9 +49,12 @@ namespace Sem.Yonetici
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "POLİS VAKFI");
         }
 
-        public PolisVakfiForm(Action<string, int> kaydet, Func<List<Pc>> pcListesi = null) : base("Polis Vakfı", 1000, 600)
+        public PolisVakfiForm(Action<string, int> kaydet, Func<List<Pc>> pcListesi = null, Func<string> raporPc = null) : base("Polis Vakfı", 1000, 600)
         {
-            SabitBoyut = true; this.kaydet = kaydet; this.pcListesi = pcListesi;
+            SabitBoyut = true; this.kaydet = kaydet; this.pcListesi = pcListesi; this.raporPc = raporPc;
+            geri = new Buton("", Ik.Sol, ButonTuru.Sade);
+            kartVakif = new PvSecimKarti(Ik.Belge, "Polis Vakfı", "Evraklar, bordrolar, faturalar");
+            kartEvde = new PvSecimKarti(Ik.Ev, "Evde Destek", "Öğrenci, veli ve adres bilgileri");
             ozet = Yazi.Etiket("", Tema.Pt.Govde, true); ozet.AutoSize = false; ozet.TextAlign = ContentAlignment.MiddleLeft;
             durum = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); durum.AutoEllipsis = true; durum.TextAlign = ContentAlignment.MiddleLeft;
             sekmeEvrak = new Hap("Evrak durumu") { Ikon = Ik.Liste };
@@ -58,13 +70,17 @@ namespace Sem.Yonetici
             kaydirma = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
             cizim = new PvCizim(this);
             ogrPanel = new PvOgrenciPaneli(() => KokKlasor(), () => Tara(), (m, t) => kaydet(m, t)) { Visible = false };
+            ogrPanel.RaporAc = RaporAc;
             kaydirma.Controls.Add(cizim);
-            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, evrakEkle, yedekDugme, kaydirma, ogrPanel });
+            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, evrakEkle, yedekDugme, kaydirma, ogrPanel, geri, kartVakif, kartEvde });
+            geri.Click += (s, e) => BolumSec(0);
+            kartVakif.Click += (s, e) => BolumSec(1);
+            kartEvde.Click += (s, e) => BolumSec(2);
 
             sekmeEvrak.Click += (s, e) => SekmeSec(false);
             sekmeBordro.Click += (s, e) => SekmeSec(true);
             sekmeOgr.Click += (s, e) => OgrSekmesi();
-            yenile.Click += (s, e) => Tara();
+            yenile.Click += (s, e) => { Tara(); ArsivOku(); };
             evrakEkle.Click += (s, e) => EvrakEkle();
             yedekDugme.Click += (s, e) => YedekSec();
             durumZamani.Tick += (s, e) => DurumYaz();
@@ -77,7 +93,7 @@ namespace Sem.Yonetici
             cizim.MouseEnter += (s, e) => kaydirma.Focus();
             Icerik.Resize += (s, e) => Diz();
             Diz();
-            Shown += (s, e) => { OgrSekmesi(); Tara(); }; // ana sayfa: öğrenci listesi
+            Shown += (s, e) => { BolumSec(0); Tara(); ArsivOku(); };
             Disposed += (s, e) => { ipucu.Dispose(); durumZamani.Stop(); durumZamani.Dispose(); };
         }
 
@@ -92,7 +108,8 @@ namespace Sem.Yonetici
         {
             int w = Icerik.ClientSize.Width, h = Icerik.ClientSize.Height, p = Tema.S(8), bh = Tema.S(Olcu.ButonKucuk);
             // 1. satır: sekmeler solda, genel düğmeler sağda. 2. satır: yalnız açık sekmenin düğmeleri (çakışmasın diye ayrı satır)
-            int x = p;
+            geri.SetBounds(p, p, Tema.S(34), bh);
+            int x = geri.Right + Tema.S(6);
             sekmeOgr.SetBounds(x, p, sekmeOgr.Width, bh); x = sekmeOgr.Right + Tema.S(4);
             sekmeEvrak.SetBounds(x, p, sekmeEvrak.Width, bh); x = sekmeEvrak.Right + Tema.S(4);
             sekmeBordro.SetBounds(x, p, sekmeBordro.Width, bh);
@@ -110,6 +127,34 @@ namespace Sem.Yonetici
             ogrPanel.SetBounds(p, y2, w - 2 * p, Math.Max(40, h - y2 - Tema.S(28)));
             durum.SetBounds(p, h - Tema.S(24), w - 2 * p, Tema.S(20));
             cizim.AyarlaBoyut();
+            int kw = Tema.S(250), kh = Tema.S(118), ara = Tema.S(16), kx = (w - 2 * kw - ara) / 2, ky = Math.Max(y3, (h - kh) / 2 - Tema.S(30));
+            kartVakif.SetBounds(kx, ky, kw, kh); kartEvde.SetBounds(kx + kw + ara, ky, kw, kh);
+        }
+
+        /// <summary>0: iki seçenekli giriş, 1: Polis Vakfı, 2: Evde destek. İki bölümün öğrencileri ve ayrılanları ayrıdır.</summary>
+        void BolumSec(int b)
+        {
+            bolum = b;
+            AltBaslik = b == 2 ? "Evde Destek" : "";
+            geri.Visible = b != 0;
+            kartVakif.Visible = kartEvde.Visible = b == 0;
+            sekmeOgr.Visible = sekmeEvrak.Visible = sekmeBordro.Visible = b == 1;
+            evrakEkle.Visible = b == 1;
+            if (b == 0)
+            {
+                ogrPanel.Visible = ozet.Visible = kaydirma.Visible = kopyala.Visible = onceki.Visible = sonraki.Visible = false;
+                KartlariYaz();
+                return;
+            }
+            ogrPanel.Bolum(b == 2);
+            OgrSekmesi();
+        }
+
+        void KartlariYaz()
+        {
+            kartVakif.Sayi = tarandi ? ogrPanel.Sayi(false) + " öğrenci" : "";
+            kartEvde.Sayi = tarandi ? ogrPanel.Sayi(true) + " öğrenci" : "";
+            kartVakif.Invalidate(); kartEvde.Invalidate();
         }
 
         bool bepCalisiyor;
@@ -126,7 +171,7 @@ namespace Sem.Yonetici
                 var gelen = Path.Combine(kok, "CLAUDE");
                 var baslangic = Directory.Exists(gelen) ? gelen : kok;
                 int nasil = MesajKutusu.Secim(UstPencere(this), "Evrak ekle", "BEP, bordro ve faturaları tanıyıp öğrenci ve ay klasörüne yerleştirir. Yazmadan önce sonucu gösterir.",
-                    ("Klasör seç", "Klasördeki bütün PDF ve fotoğraflar tek tek okunur", Ik.Klasor),
+                    ("Klasör seç", "Klasördeki bütün PDF, fotoğraf ve .xls bordrolar tek tek okunur", Ik.Klasor),
                     ("Dosya seç", "Yalnız seçtiğiniz dosyalar", Ik.Belge));
                 if (nasil < 0) return;
                 List<string> dosyalar;
@@ -137,12 +182,12 @@ namespace Sem.Yonetici
                         dosyalar = PvEvrakAyirici.Dosyalar(kok, d.SelectedPath);
                     }
                 else
-                    using (var d = new OpenFileDialog { Title = "Evrakları seçin", Filter = "PDF ve fotoğraf|*.pdf;*.jpg;*.jpeg;*.png", Multiselect = true, InitialDirectory = baslangic })
+                    using (var d = new OpenFileDialog { Title = "Evrakları seçin", Filter = "PDF, fotoğraf ve Excel bordrosu|*.pdf;*.jpg;*.jpeg;*.png;*.xls", Multiselect = true, InitialDirectory = baslangic })
                     {
                         if (d.ShowDialog(UstPencere(this)) != DialogResult.OK) return;
                         dosyalar = d.FileNames.ToList();
                     }
-                if (dosyalar.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Evrak bulunamadı", "Klasörde PDF ya da fotoğraf yok.", true); return; }
+                if (dosyalar.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Evrak bulunamadı", "Klasörde PDF, fotoğraf ya da .xls bordro yok.", true); return; }
                 if (dosyalar.Count > PvEvrakAyirici.EnCokDosya) { MesajKutusu.Bilgi(UstPencere(this), "Çok fazla dosya", PvEvrakAyirici.EnCokDosya + " dosyadan fazlası var. Daha dar bir klasör seçin.", true); return; }
 
                 bepCalisiyor = true; evrakEkle.Enabled = false;
@@ -216,6 +261,7 @@ namespace Sem.Yonetici
 
         void SekmeSec(bool bordro)
         {
+            PvEk.RamEsle(sonuc, kisiler, raporlar);
             bordroSekmesi = bordro; sekmeEvrak.Secili = !bordro; sekmeBordro.Secili = bordro; sekmeOgr.Secili = false;
             sekmeEvrak.Invalidate(); sekmeBordro.Invalidate(); sekmeOgr.Invalidate();
             ogrPanel.Visible = false; ozet.Visible = kaydirma.Visible = true;
@@ -242,7 +288,7 @@ namespace Sem.Yonetici
             }
         }
 
-        /// <summary>Klasörler arka planda okunur (ağ ya da yavaş disk olsa da pencere donmaz).</summary>
+        /// <summary>Klasörler ve Vakıf fatura tutarları arka planda okunur (ağ ya da yavaş disk olsa da pencere donmaz).</summary>
         void Tara()
         {
             if (taraniyor) return;
@@ -252,17 +298,120 @@ namespace Sem.Yonetici
             {
                 PvSonuc s;
                 try { s = PvMantik.Tara(kok); } catch (Exception e) { s = new PvSonuc { Kok = kok }; s.Uyarilar.Add("Tarama başarısız: " + e.Message); }
-                // Evde destek öğrencileri (sicilsiz) Vakıf evrak ızgarasında ve bordro listesinde yer almaz
+                var liste = new List<PvKisi>();
+                try { liste = PvDepo.Yukle(kok); } catch (Exception e) { s.Uyarilar.Add("Öğrenci bilgileri okunamadı: " + e.Message); }
+                // Evde destek öğrencileri Vakıf evrak ızgarasında, bordro listesinde ve fatura toplamında yer almaz
                 var takip = new PvSonuc { Kok = s.Kok, Uyarilar = s.Uyarilar };
+                var evde = new HashSet<string>(liste.Where(k => PvEk.EvdeMi(k, s.Ogrenciler.FirstOrDefault(o => PvMantik.AdAnahtari(o.Ad) == PvMantik.AdAnahtari(k.Ad)), DateTime.Today)).Select(k => PvMantik.AdAnahtari(k.Ad)));
+                takip.Ogrenciler = s.Ogrenciler.Where(o => !evde.Contains(PvMantik.AdAnahtari(o.Ad))).ToList();
+                var tutarlar = new Dictionary<string, PvEk.AyToplami>();
+                try { tutarlar = PvEk.FaturaToplamlari(takip, PvFatura.Tutar); } catch (Exception e) { s.Uyarilar.Add("Fatura tutarları okunamadı: " + e.Message); }
                 try
                 {
-                    var disi = PvDepo.Yukle(kok).Where(k => PvMantik.Grup(k, s.Ogrenciler.FirstOrDefault(o => PvMantik.AdAnahtari(o.Ad) == PvMantik.AdAnahtari(k.Ad)), DateTime.Today) == PvGrup.EvdeDestek).Select(k => PvMantik.AdAnahtari(k.Ad)).ToList();
-                    takip.Ogrenciler = s.Ogrenciler.Where(o => !disi.Contains(PvMantik.AdAnahtari(o.Ad))).ToList();
+                    BeginInvoke(new Action(() =>
+                    {
+                        taraniyor = false; tarandi = true; if (IsDisposed) return;
+                        sonuc = takip; kisiler = liste; toplamlar = tutarlar;
+                        ogrPanel.Tarama(s); Guncelle();
+                    }));
                 }
-                catch { takip.Ogrenciler = s.Ogrenciler; }
-                try { BeginInvoke(new Action(() => { taraniyor = false; if (IsDisposed) return; sonuc = takip; Cizdir(); ogrPanel.Tarama(s); })); } catch { taraniyor = false; }
+                catch { taraniyor = false; }
             });
         }
+
+        /// <summary>Arşiv ya da klasör verisi değişince açık görünümü tazeler.</summary>
+        void Guncelle()
+        {
+            PvEk.RamEsle(sonuc, kisiler, raporlar);
+            if (bolum == 0) { KartlariYaz(); DurumYaz(); }
+            else if (ogrPanel.Visible) DurumYaz();
+            else Cizdir();
+        }
+
+        /// <summary>
+        /// RAM raporlarını Raporlar arşivinden alır (dosya kopyalanmaz) ve RAM raporundaki veli, telefon, adres bilgisini
+        /// profillerin boş alanlarına yazar.
+        /// </summary>
+        void ArsivOku()
+        {
+            if (arsivOkunuyor) return;
+            if (pcListesi == null) { arsivDurumu = "Raporlar arşivi yalnız Sem Ajan panelinde okunur"; DurumYaz(); return; }
+            var pc = RaporIstemci.Bul(pcListesi(), raporPc?.Invoke() ?? "");
+            if (pc == null) { arsivDurumu = "Raporlar arşivine ulaşılamadı (rapor bilgisayarı kapalı olabilir); RAM yalnız klasörden sayılıyor"; DurumYaz(); return; }
+            arsivOkunuyor = true;
+            var kok = KokKlasor();
+            Task.Run(() =>
+            {
+                var bulunan = new List<PvRapor>(); string hata = "";
+                var veliler = new List<(string tc, string veli, string tel, string adres)>();
+                try
+                {
+                    var kanal = new PanelKanali(pc);
+                    var d = RaporIstemci.Durum(kanal);
+                    bulunan = d.Kayitlar.Where(k => k.Tur == "RAM" && (k.Durum == "guncel" || k.Durum == "eski") && k.Dosya != "")
+                        .Select(k => new PvRapor { Id = k.Id, Tc = k.Tc ?? "", Ad = k.Ad ?? "", Tarih = k.Tarih ?? "", Bitis = k.Bitis ?? "", Surekli = k.Surekli }).ToList();
+                    foreach (var k in PvDepo.Yukle(kok).Where(x => x.Tc != "" && (x.Veli == "" || x.Telefon == "" || x.Adres == "")))
+                    {
+                        if (PvEk.Raporlari(bulunan, k).Count == 0) continue;
+                        var c = kanal.Gonder(new Mesaj("RAPOR_VELI") { ["tc"] = k.Tc, ["ad"] = k.Ad }, 15000);
+                        if (c.Tamam) veliler.Add((k.Tc, c["ad"], c["tel"], c["adres"]));
+                    }
+                }
+                catch (Exception e) { hata = e.Message; }
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        arsivOkunuyor = false; if (IsDisposed) return;
+                        int dolan = 0;
+                        try { foreach (var v in veliler) if (PvDepo.Doldur(kok, v.tc, v.veli, v.tel, v.adres)) dolan++; }
+                        catch (Exception e) { hata = e.Message; }
+                        if (bulunan.Count > 0 || hata == "") { raporlar = bulunan; ogrPanel.Raporlar(raporlar); }
+                        arsivDurumu = hata != "" ? "Raporlar arşivi okunamadı: " + hata : "Arşivden " + raporlar.Count + " RAM raporu";
+                        if (dolan > 0) { kaydet("Polis Vakfı: " + dolan + " öğrencinin boş bilgisi RAM raporundan dolduruldu", 1); Tara(); }
+                        Guncelle();
+                    }));
+                }
+                catch { arsivOkunuyor = false; }
+            });
+        }
+
+        void RaporAc(PvRapor r)
+        {
+            var pc = pcListesi == null ? null : RaporIstemci.Bul(pcListesi(), raporPc?.Invoke() ?? "");
+            if (pc == null) { MesajKutusu.Bilgi(UstPencere(this), "Rapor açılamadı", "Rapor bilgisayarına ulaşılamadı.", true); return; }
+            durum.Text = "Rapor açılıyor…";
+            Task.Run(() =>
+            {
+                string hata = "";
+                try { RaporIstemci.AcDosya(RaporIstemci.Dosya(new PanelKanali(pc), r.Id, "ac")); } catch (Exception e) { hata = e.Message; }
+                try { BeginInvoke(new Action(() => { if (IsDisposed) return; DurumYaz(); if (hata != "") MesajKutusu.Bilgi(UstPencere(this), "Rapor açılamadı", hata, true); })); } catch { }
+            });
+        }
+
+        /// <summary>Veliye WhatsApp'ta hazır bordro mesajını açar. Mesaj gönderilmez: Gönder'e kullanıcı basar.</summary>
+        internal void BordroHatirlat(PvMantik.BordroSatiri s)
+        {
+            var k = VeliKaydi(s.Ogrenci);
+            var metin = PvEk.BordroMesaji(s.Ogrenci, s.Aylar);
+            var no = PvEk.WaNumarasi(k?.Telefon);
+            try
+            {
+                if (no == "")
+                {
+                    Clipboard.SetText(metin);
+                    MesajKutusu.Bilgi(UstPencere(this), "Cep numarası yok", "Profilde geçerli bir cep numarası yok. Hazır mesaj kopyalandı; numarayı profile eklerseniz WhatsApp doğrudan açılır.", false);
+                    return;
+                }
+                Process.Start(new ProcessStartInfo("https://wa.me/" + no + "?text=" + Uri.EscapeDataString(metin)) { UseShellExecute = true });
+                kaydet("Polis Vakfı: " + s.Ogrenci + " için bordro mesajı WhatsApp'ta açıldı", 0);
+            }
+            catch (Exception e) { kaydet("WhatsApp açılamadı: " + e.Message, 2); }
+        }
+
+        internal PvKisi VeliKaydi(string ogrenci) => kisiler.FirstOrDefault(x => PvMantik.AdAnahtari(x.Ad) == PvMantik.AdAnahtari(ogrenci));
+
+        static string Para(decimal d) => d.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));
 
         List<string> Aylar()
         {
@@ -285,17 +434,23 @@ namespace Sem.Yonetici
             var bordro = PvMantik.EksikBordrolar(sonuc, aylar);
             ozet.Text = sonuc.Ogrenciler.Count + " öğrenci   ·   " + tam + " ay tam   ·   " + eksikAy + " ay eksik (" + eksikBelge + " belge)   ·   " + bordro.Sum(b => b.Aylar.Count) + " bordro bekliyor"
                         + (sorun > 0 ? "   ·   " + sorun + " uyarı (uygun olmayan ya da çift dosya)" : "");
+            if (!bordroSekmesi)
+            {
+                var gorunen = aylar.Where(toplamlar.ContainsKey).ToList();
+                if (gorunen.Count > 0) ozet.Text += "   ·   Vakıf faturası " + Para(gorunen.Sum(a => toplamlar[a].Tutar)) + " TL";
+            }
             DurumYaz();
-            cizim.Guncelle(sonuc, aylar, bordro, bordroSekmesi);
+            cizim.Guncelle(sonuc, aylar, bordro, bordroSekmesi, toplamlar);
             kaydirma.AutoScrollPosition = new Point(0, 0);
         }
 
         void DurumYaz()
         {
             if (taraniyor || bepCalisiyor) return;
+            var arsiv = arsivDurumu == "" ? "" : "   ·   " + arsivDurumu;
             string yad, yip; PvYedek.Oku(out yad, out yip);
             var yedek = pcListesi == null ? "" : yad == "" ? "   ·   yedek bilgisayarı seçilmedi" : "   ·   " + (PvYedek.Durum != "" ? PvYedek.Durum : "Yedek: " + yad + " (ilk kopyalama birkaç dakika içinde)");
-            durum.Text = (sonuc.Uyarilar.Count > 0 ? "Uyarı: " + string.Join("; ", sonuc.Uyarilar.Take(3)) : "Klasör: " + sonuc.Kok) + yedek;
+            durum.Text = (sonuc.Uyarilar.Count > 0 ? "Uyarı: " + string.Join("; ", sonuc.Uyarilar.Take(3)) : "Klasör: " + sonuc.Kok) + arsiv + yedek;
         }
 
         /// <summary>Yedek bilgisayarı seçimi: Polis Vakfı klasörü 10 dakikada bir yalnız yeni ya da değişen dosyalarla oraya kopyalanır.</summary>
@@ -350,6 +505,7 @@ namespace Sem.Yonetici
             readonly PolisVakfiForm ust;
             PvSonuc sonuc = new PvSonuc(); List<string> aylar = new List<string>(); List<PvMantik.BordroSatiri> bordro = new List<PvMantik.BordroSatiri>(); bool bordroModu;
             string sonIpucu = "";
+            Dictionary<string, PvEk.AyToplami> toplamlar = new Dictionary<string, PvEk.AyToplami>();
 
             public PvCizim(PolisVakfiForm ust)
             {
@@ -362,9 +518,9 @@ namespace Sem.Yonetici
             int SatirYuksekligi => Tema.S(46);
             int BaslikYuksekligi => Tema.S(32);
 
-            public void Guncelle(PvSonuc s, List<string> a, List<PvMantik.BordroSatiri> b, bool bordroModu)
+            public void Guncelle(PvSonuc s, List<string> a, List<PvMantik.BordroSatiri> b, bool bordroModu, Dictionary<string, PvEk.AyToplami> t)
             {
-                sonuc = s; aylar = a; bordro = b; this.bordroModu = bordroModu; AyarlaBoyut(); Invalidate();
+                sonuc = s; aylar = a; bordro = b; this.bordroModu = bordroModu; toplamlar = t; AyarlaBoyut(); Invalidate();
             }
 
             public void AyarlaBoyut()
@@ -372,7 +528,7 @@ namespace Sem.Yonetici
                 var kap = Parent as Panel; int w = kap != null ? kap.ClientSize.Width : 800;
                 int satir = bordroModu ? Math.Max(1, bordro.Count) : Math.Max(1, sonuc.Ogrenciler.Count);
                 int gen = bordroModu ? w : Math.Max(w, AdGenisligi + aylar.Count * HucreGenislik + Tema.S(8));
-                Size = new Size(gen, BaslikYuksekligi + satir * SatirYuksekligi + Tema.S(60));
+                Size = new Size(gen, BaslikYuksekligi + satir * SatirYuksekligi + Tema.S(bordroModu ? 60 : 106));
             }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -415,6 +571,18 @@ namespace Sem.Yonetici
                     using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, y + SatirYuksekligi, Width, y + SatirYuksekligi);
                     y += SatirYuksekligi;
                 }
+                // Ayın Vakıf faturası toplamı (klasördeki faturalardan)
+                Metin(g, "Vakıf faturası (TL)", new Rectangle(Tema.S(6), y, AdGenisligi - Tema.S(10), SatirYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
+                for (int i = 0; i < aylar.Count; i++)
+                {
+                    PvEk.AyToplami t; var r = new Rectangle(AdGenisligi + i * HucreGenislik, y + Tema.S(5), HucreGenislik, Tema.S(20));
+                    if (!toplamlar.TryGetValue(aylar[i], out t)) { Metin(g, "—", r, kucuk, Renk.Yazi3, StringAlignment.Center); continue; }
+                    Metin(g, Para(t.Tutar), r, kalin, Renk.Yazi, StringAlignment.Center);
+                    r.Y += Tema.S(18);
+                    Metin(g, t.Okunamayan > 0 ? t.Okunamayan + " okunamadı" : t.Adet + " fatura", r, kucuk, t.Okunamayan > 0 ? Renk.TuruncuKoyu : Renk.Yazi3, StringAlignment.Center);
+                }
+                using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, y + SatirYuksekligi, Width, y + SatirYuksekligi);
+                y += SatirYuksekligi;
                 // Gösterge
                 int ly = y + Tema.S(14), lx = Tema.S(6);
                 lx = Gosterge(g, lx, ly, Renk.Yesil, "var", kucuk); lx = Gosterge(g, lx, ly, Renk.Hata, "eksik", kucuk);
@@ -449,7 +617,7 @@ namespace Sem.Yonetici
                 {
                     int cx = x0 + (i % 3) * (d + bosluk), cy = y0 + (i / 3) * (d + bosluk);
                     Color c = Renk.Hata;
-                    if (a.Var(turler[i])) c = a.Dosyalar[turler[i]].Any(x => !x.Pdf || x.Buyuk) || a.Dosyalar[turler[i]].Count > 1 ? Renk.Turuncu : Renk.Yesil;
+                    if (a.Var(turler[i])) c = a.Sorunlu.Any(x => x.Tur == turler[i]) || a.Cift.Contains(turler[i]) ? Renk.Turuncu : Renk.Yesil;
                     using (var b = new SolidBrush(c)) g.FillEllipse(b, cx, cy, d, d);
                 }
             }
@@ -458,7 +626,8 @@ namespace Sem.Yonetici
             {
                 var kalin = Tema.YaziKalin(Tema.Pt.Govde); var yazi = Tema.Yazi(Tema.Pt.Govde);
                 Metin(g, "Öğrenci", new Rectangle(Tema.S(6), 0, AdGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
-                Metin(g, "Bordrosu eksik aylar (o ay BEP ya da faturası olanlar)", new Rectangle(AdGenisligi, 0, Width - AdGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
+                Metin(g, "Veli", new Rectangle(AdGenisligi, 0, VeliGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
+                Metin(g, "Bordrosu eksik aylar (o ay BEP ya da faturası olanlar)", new Rectangle(AdGenisligi + VeliGenisligi, 0, Width - AdGenisligi - VeliGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
                 using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, BaslikYuksekligi, Width, BaslikYuksekligi);
                 int y = BaslikYuksekligi;
                 if (bordro.Count == 0)
@@ -469,11 +638,15 @@ namespace Sem.Yonetici
                 foreach (var s in bordro)
                 {
                     Metin(g, s.Ogrenci, new Rectangle(Tema.S(6), y, AdGenisligi - Tema.S(10), SatirYuksekligi), kalin, Renk.Yazi, StringAlignment.Near);
-                    int x = AdGenisligi;
+                    var veli = ust.VeliKaydi(s.Ogrenci);
+                    Metin(g, veli == null || veli.Veli == "" ? "—" : veli.Veli, new Rectangle(AdGenisligi, y + Tema.S(4), VeliGenisligi - Tema.S(8), Tema.S(20)), yazi, Renk.Yazi, StringAlignment.Near);
+                    Metin(g, veli == null || veli.Telefon == "" ? "telefon yok" : veli.Telefon, new Rectangle(AdGenisligi, y + Tema.S(23), VeliGenisligi - Tema.S(8), Tema.S(18)), Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi3, StringAlignment.Near);
+                    Metin(g, "WhatsApp'ta hatırlat", new Rectangle(Width - BagGenisligi, y, BagGenisligi - Tema.S(8), SatirYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.YesilKoyu, StringAlignment.Far);
+                    int x = AdGenisligi + VeliGenisligi;
                     foreach (var k in s.Aylar)
                     {
                         var t = PvMantik.KisaAyAdi(k); var olcu = TextRenderer.MeasureText(t, yazi); var r = new Rectangle(x, y + Tema.S(10), olcu.Width + Tema.S(16), SatirYuksekligi - Tema.S(20));
-                        if (r.Right > Width - Tema.S(8)) break;
+                        if (r.Right > Width - BagGenisligi - Tema.S(8)) break;
                         using (var yol = Yuvarlak(r, Tema.S(6))) using (var b = new SolidBrush(Renk.Ton(Renk.Hata, 0.10))) g.FillPath(b, yol);
                         Metin(g, t, r, yazi, Renk.HataKoyu, StringAlignment.Center);
                         x += r.Width + Tema.S(6);
@@ -481,6 +654,25 @@ namespace Sem.Yonetici
                     using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, y + SatirYuksekligi, Width, y + SatirYuksekligi);
                     y += SatirYuksekligi;
                 }
+            }
+
+            int VeliGenisligi => Tema.S(190);
+            int BagGenisligi => Tema.S(150);
+
+            /// <summary>Bordro sekmesinde farenin üstündeki satır: veli adı ya da "WhatsApp'ta hatırlat".</summary>
+            PvMantik.BordroSatiri Hatirlat(Point p)
+            {
+                if (!bordroModu || p.Y < BaslikYuksekligi) return null;
+                int sat = (p.Y - BaslikYuksekligi) / SatirYuksekligi;
+                if (sat >= bordro.Count) return null;
+                return (p.X >= AdGenisligi && p.X < AdGenisligi + VeliGenisligi) || p.X >= Width - BagGenisligi ? bordro[sat] : null;
+            }
+
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                base.OnMouseClick(e);
+                var s = e.Button == MouseButtons.Left ? Hatirlat(e.Location) : null;
+                if (s != null) ust.BordroHatirlat(s);
             }
 
             // ---- fare: ipucu ve çift tıkla klasör aç
@@ -496,6 +688,7 @@ namespace Sem.Yonetici
             protected override void OnMouseMove(MouseEventArgs e)
             {
                 base.OnMouseMove(e);
+                Cursor = Hatirlat(e.Location) != null ? Cursors.Hand : Cursors.Default;
                 string t = "";
                 PvOgrenci o; PvAy a;
                 if (Hucre(e.Location, out o, out a))
@@ -510,6 +703,7 @@ namespace Sem.Yonetici
                         foreach (var d in a.Sorunlu) t += "\n" + Path.GetFileName(d.Yol) + (d.Pdf ? "" : " (PDF değil)") + (d.Buyuk ? " (2 MB üstü)" : "");
                         foreach (var c in a.Cift) t += "\nÇift dosya: " + PvMantik.TurAdi(c) + " için " + a.Dosyalar[c].Count + " dosya var";
                         foreach (var n in a.Taninmayan) t += "\nTanınmayan dosya: " + n;
+                        foreach (var r in a.ArsivRam) t += "\nRAM arşivde: " + (r.Baslangic?.ToString("dd.MM.yyyy") ?? "?") + " – " + (r.Surekli ? "süresiz" : r.SonGun?.ToString("dd.MM.yyyy") ?? "?");
                         t += "\nÇift tıklayınca klasör açılır.";
                     }
                 }
