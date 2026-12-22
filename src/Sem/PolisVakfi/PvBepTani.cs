@@ -65,7 +65,8 @@ namespace Sem.PolisVakfi
             // ---- ay
             var baslikAy = AyBul(tek);
             var tarihAy = AyTarihlerden(tek);
-            if (baslikAy != null && tarihAy != null && baslikAy != tarihAy)
+            // Başlıktaki ay esastır. Ders tablosu yalnız Vakıf BEP'te denetlenir (MEB sayfasındaki imza tarihleri sonraki aya ait olabilir).
+            if (t.Tur == PvTur.BepVakif && baslikAy != null && tarihAy != null && baslikAy != tarihAy)
             { if (t.Sorun == "") t.Sorun = "başlıktaki ay (" + baslikAy + ") ile ders tarihleri (" + tarihAy + ") uyuşmuyor"; }
             else t.Ay = baslikAy ?? tarihAy ?? "";
             if (t.Ay == "" && t.Sorun == "") t.Sorun = "ay okunamadı";
@@ -90,16 +91,17 @@ namespace Sem.PolisVakfi
 
         /// <summary>
         /// Ders tablosundaki tarihlerden (gg.aa.yyyy; noktalar boşluğa çevrilmiş) ay bulur. Başlıktaki "Ağu.26" küçük yazıldığı için
-        /// OCR'da kaybolabiliyor. En az 2 tarih aynı ayda olmalı ve diğer aylardan açıkça fazla olmalı (imza tarihi, doğum tarihi bozmasın).
+        /// OCR'da kaybolabiliyor. Aynı tarih bir kez sayılır (imza tarihi tekrar tekrar yazılır); ayda en az 2 farklı gün olmalı ve diğer aylardan açıkça fazla olmalı.
         /// </summary>
         public static string AyTarihlerden(string tekMetin)
         {
-            var say = new Dictionary<string, int>();
+            var gunler = new HashSet<string>();
             foreach (Match m in Regex.Matches(tekMetin, @"(?<!\d)(0?[1-9]|[12]\d|3[01]) ?(0[1-9]|1[0-2]) ?(20(?:2[4-9]|3[0-5]))(?!\d)"))
             {
                 var kod = m.Groups[3].Value + "-" + m.Groups[2].Value;
-                int n; say.TryGetValue(kod, out n); say[kod] = n + 1;
+                gunler.Add(kod + "-" + int.Parse(m.Groups[1].Value));
             }
+            var say = gunler.GroupBy(g => g.Substring(0, 7)).ToDictionary(g => g.Key, g => g.Count());
             var sirali = say.OrderByDescending(x => x.Value).ToList();
             if (sirali.Count == 0 || sirali[0].Value < 2) return null;
             if (sirali.Count > 1 && sirali[0].Value < 2 * sirali[1].Value) return null;

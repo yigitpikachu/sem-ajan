@@ -160,6 +160,7 @@ public class PvBepTarihTests
     [Theory]
     [InlineData("12 09 2026")]                                   // tek tarih: yetmez
     [InlineData("22 08 2026 29 08 2026 05 09 2026 12 09 2026")]   // iki ay eşit: tahmin edilmez
+    [InlineData("12 09 2026 12 09 2026 12 09 2026")]               // aynı imza tarihi tekrar tekrar: ders günü değil
     [InlineData("hic tarih yok")]
     public void Emin_degilse_ay_uretmez(string m) => Assert.Null(PvBepTani.AyTarihlerden(m));
 }
