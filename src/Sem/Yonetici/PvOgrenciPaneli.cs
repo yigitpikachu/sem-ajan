@@ -1,5 +1,5 @@
-// Polis Vakfı > Öğrenciler (bölümün ana sayfası): öğrenci listesi ve her öğrencinin profil ekranı.
-// Listede satıra tıklayınca profil açılır: bilgiler, Kaydet, Pasife al / Geri al, Klasörü aç. "Öğrenci ekle" boş profil açar.
+﻿// Polis Vakfı > Öğrenciler (bölümün ana sayfası): öğrenci listesi ve her öğrencinin profil ekranı.
+// Liste üç gruptur: Polis Vakfı, Ayrılanlar, Evde destek. Satıra tıklayınca profil açılır: bilgiler, Kaydet, Pasife al / Geri al, Klasörü aç.
 // Veriler POLİS VAKFI klasöründeki OGRENCI-BILGI.xml dosyasında durur; mantık PolisVakfi/PvDepo.cs (testli).
 using System;
 using System.Collections.Generic;
@@ -19,26 +19,30 @@ namespace Sem.Yonetici
         {
             public PvKisi Kisi;          // profili olmayan (yalnız klasörü olan) öğrencide boş TC'li taslak
             public bool Profilsiz;
-            public string Durum = "";
+            public PvGrup Grup;
+            public string Durum = "", SonAy = "";
             public Color DurumRengi = Renk.Yazi3;
+            public int EksikAy, EksikBordro;
         }
 
         readonly Func<string> kokAl; readonly Action degisti; readonly Action<string, int> kaydet;
-        PvSonuc tarama = new PvSonuc();
+        PvSonuc tarama = new PvSonuc(); bool taramaVar;
         List<PvKisi> tum = new List<PvKisi>();
+        List<Satir> hepsi = new List<Satir>();
+        PvGrup grup = PvGrup.Aktif;
 
         // liste görünümü
-        readonly Panel listeSayfasi = new Panel(), basliklar = new Panel();
+        readonly Panel listeSayfasi = new Panel(), basliklar = new Panel(), ozetKutulari = new Panel();
         readonly ListBox liste = new ListBox { BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false, BackColor = Renk.Zemin };
-        readonly Buton ekle, aktar, pasifGoster;
+        readonly Buton ekle, grupAktif, grupAyrilan, grupEvde;
         readonly Label listeBilgi;
 
         // profil görünümü
         readonly Panel profilSayfasi = new Panel { Visible = false }, kaydirma = new Panel { AutoScroll = true }, alanKutusu = new Panel();
-        readonly Buton geri, kaydetDugme, pasifDugme, klasorDugme;
+        readonly Buton geri, kaydetDugme, pasifDugme, klasorDugme, sicilKopyala, telefonKopyala;
         readonly Label baslik, bilgi;
         readonly Giris ad = new Giris { Ipucu = "Ad Soyad" }, tc = new Giris { Ipucu = "11 haneli TC" }, veli = new Giris { Ipucu = "Veli adı soyadı" },
-                       veliTc = new Giris { Ipucu = "Veli TC (isteğe bağlı)" }, sicil = new Giris { Ipucu = "6 haneli sicil (isteğe bağlı)" },
+                       veliTc = new Giris { Ipucu = "Veli TC (isteğe bağlı)" }, sicil = new Giris { Ipucu = "6 haneli sicil (boşsa evde destek sayılır)" },
                        telefon = new Giris { Ipucu = "Telefon (isteğe bağlı)" }, not = new Giris(false, true) { Ipucu = "Not (isteğe bağlı)" };
         readonly Label[] etiketler;
         PvKisi secili; bool yeniMod;
@@ -49,15 +53,18 @@ namespace Sem.Yonetici
             BackColor = Renk.Zemin;
 
             ekle = new Buton("Öğrenci ekle", Ik.Ekle, ButonTuru.Birincil);
-            aktar = new Buton("Excel'den aktar", Ik.Indir, ButonTuru.Ikincil);
-            pasifGoster = new Buton("Pasifleri göster", Ik.Goz, ButonTuru.Ikincil);
+            grupAktif = new Buton("Polis Vakfı", Ik.Kisiler, ButonTuru.Ikincil) { Secili = true };
+            grupAyrilan = new Buton("Ayrılanlar", Ik.Eksi, ButonTuru.Ikincil);
+            grupEvde = new Buton("Evde destek", Ik.Liste, ButonTuru.Ikincil);
             listeBilgi = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); listeBilgi.AutoEllipsis = true; listeBilgi.TextAlign = ContentAlignment.MiddleLeft;
-            liste.ItemHeight = Tema.S(34); liste.Font = Tema.Yazi(Tema.Pt.Govde);
+            liste.ItemHeight = Tema.S(48); liste.Font = Tema.Yazi(Tema.Pt.Govde);
             liste.DrawItem += SatirCiz;
-            liste.MouseClick += (s, e) => { int i = liste.IndexFromPoint(e.Location); if (i >= 0 && liste.GetItemRectangle(i).Contains(e.Location)) ProfilAc((Satir)liste.Items[i]); };
+            liste.MouseClick += ListeTikla;
+            liste.MouseMove += (s, e) => { int i = liste.IndexFromPoint(e.Location); liste.Cursor = i >= 0 && liste.GetItemRectangle(i).Contains(e.Location) ? Cursors.Hand : Cursors.Default; };
             liste.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && liste.SelectedItem is Satir x) ProfilAc(x); };
             basliklar.Paint += BaslikCiz; basliklar.Resize += (s, e) => basliklar.Invalidate();
-            listeSayfasi.Controls.AddRange(new Control[] { ekle, aktar, pasifGoster, listeBilgi, basliklar, liste });
+            ozetKutulari.Paint += OzetCiz; ozetKutulari.Resize += (s, e) => ozetKutulari.Invalidate();
+            listeSayfasi.Controls.AddRange(new Control[] { ekle, grupAktif, grupAyrilan, grupEvde, ozetKutulari, listeBilgi, basliklar, liste });
 
             geri = new Buton("Listeye dön", Ik.Sol, ButonTuru.Ikincil);
             kaydetDugme = new Buton("Kaydet", Ik.Tik, ButonTuru.Birincil);
@@ -68,12 +75,17 @@ namespace Sem.Yonetici
             etiketler = new[] { "Ad Soyad", "TC kimlik no", "Veli", "Veli TC", "Sicil no", "Telefon", "Not" }.Select(t => Yazi.Etiket(t, Tema.Pt.Etiket, true, Renk.Yazi3)).ToArray();
             alanKutusu.Controls.AddRange(new Control[] { ad, tc, veli, veliTc, sicil, telefon, not });
             alanKutusu.Controls.AddRange(etiketler);
+            sicilKopyala = new Buton("", Ik.Kopyala, ButonTuru.Ikincil); telefonKopyala = new Buton("", Ik.Kopyala, ButonTuru.Ikincil);
+            alanKutusu.Controls.Add(sicilKopyala); alanKutusu.Controls.Add(telefonKopyala);
             kaydirma.Controls.Add(alanKutusu);
             profilSayfasi.Controls.AddRange(new Control[] { geri, kaydetDugme, pasifDugme, klasorDugme, baslik, bilgi, kaydirma });
 
             ekle.Click += (s, e) => YeniBaslat("");
-            aktar.Click += (s, e) => ExceldenAktar();
-            pasifGoster.Click += (s, e) => { pasifGoster.Secili = !pasifGoster.Secili; ListeYenile(null); };
+            grupAktif.Click += (s, e) => GrupSec(PvGrup.Aktif);
+            grupAyrilan.Click += (s, e) => GrupSec(PvGrup.Ayrilan);
+            grupEvde.Click += (s, e) => GrupSec(PvGrup.EvdeDestek);
+            sicilKopyala.Click += (s, e) => Kopyala(sicil.Text, "Sicil no", bilgi);
+            telefonKopyala.Click += (s, e) => Kopyala(telefon.Text, "Telefon", bilgi);
             geri.Click += (s, e) => ListeyeDon(null);
             kaydetDugme.Click += (s, e) => KaydetTikla();
             pasifDugme.Click += (s, e) => PasifTikla();
@@ -86,7 +98,7 @@ namespace Sem.Yonetici
         }
 
         /// <summary>Klasör taraması bitince çağrılır: listedeki evrak durumu güncellenir.</summary>
-        public void Tarama(PvSonuc s) { tarama = s; Yukle(); }
+        public void Tarama(PvSonuc s) { tarama = s; taramaVar = true; Yukle(); }
 
         /// <summary>Profilleri dosyadan okuyup listeyi yeniler (profil ekranı açıksa ona dokunmaz).</summary>
         public void Yukle()
@@ -98,31 +110,45 @@ namespace Sem.Yonetici
             if (hata != "") listeBilgi.Text = hata;
         }
 
-        static string Normal(string s) => string.Join(" ", PvMantik.Sadelestir(s ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+        static string Normal(string s) => PvMantik.AdAnahtari(s);
 
         Satir SatirKur(PvKisi k, bool profilsiz)
         {
             var s = new Satir { Kisi = k, Profilsiz = profilsiz };
-            if (k.Pasif) { s.Durum = "pasif"; return s; }
             var o = tarama.Ogrenciler.FirstOrDefault(x => Normal(x.Ad) == Normal(k.Ad));
+            // Klasör taraması bitmeden kimse "ayrılan" gösterilmez
+            s.Grup = profilsiz || !taramaVar ? (k.Pasif ? PvGrup.Ayrilan : PvGrup.Aktif) : PvMantik.Grup(k, o, DateTime.Today);
+            var son = o?.Aylar.Values.Where(a => a.Dosyalar.Count > 0).Select(a => a.Kod).LastOrDefault();
+            s.SonAy = son == null ? "yok" : PvMantik.AyAdi(son);
+            if (s.Grup == PvGrup.Ayrilan) { s.Durum = k.Pasif ? "pasife alındı" : "güncel evrak yok"; return s; }
+            if (s.Grup == PvGrup.EvdeDestek) { s.Durum = "takip edilmiyor"; return s; }
+            if (!taramaVar) { s.Durum = "okunuyor…"; return s; }
             if (o == null) { s.Durum = "klasör yok"; return s; }
-            int eksik = 0, bordro = 0, ay = 0;
+            int ay = 0;
             foreach (var a in o.Aylar.Values.Where(a => string.CompareOrdinal(a.Kod, PvMantik.RamBaslangic) >= 0 && a.Durum != PvAyDurum.Gerekmiyor))
-            { ay++; if (a.Durum == PvAyDurum.Eksik) eksik++; if (!a.Var(PvTur.Bordro)) bordro++; }
-            if (ay == 0) s.Durum = "henüz evrak yok";
-            else if (eksik == 0) { s.Durum = "evraklar tam"; s.DurumRengi = Renk.YesilKoyu; }
-            else { s.Durum = eksik + " ay eksik" + (bordro > 0 ? " · " + bordro + " bordro" : ""); s.DurumRengi = Renk.HataKoyu; }
+            { ay++; if (a.Durum == PvAyDurum.Eksik) s.EksikAy++; if (!a.Var(PvTur.Bordro)) s.EksikBordro++; }
+            if (k.Sicil == "") { s.Durum = "sicil no eksik"; s.DurumRengi = Renk.HataKoyu; }
+            else if (ay == 0) s.Durum = "henüz evrak yok";
+            else if (s.EksikAy == 0) { s.Durum = "evraklar tam"; s.DurumRengi = Renk.YesilKoyu; }
+            else { s.Durum = s.EksikAy + " ay eksik" + (s.EksikBordro > 0 ? " · " + s.EksikBordro + " bordro" : ""); s.DurumRengi = Renk.HataKoyu; }
             return s;
         }
 
+        void GrupSec(PvGrup g) { grup = g; ListeYenile(null); }
+
         void ListeYenile(string seciliAd)
         {
-            var satirlar = tum.Where(k => pasifGoster.Secili || !k.Pasif).Select(k => SatirKur(k, false)).ToList();
+            hepsi = tum.Select(k => SatirKur(k, false)).ToList();
             // Klasörü olup profili henüz olmayanlar da görünür: tıklayınca bilgileri tamamlanır
             foreach (var o in tarama.Ogrenciler)
                 if (!tum.Any(k => Normal(k.Ad) == Normal(o.Ad)))
-                    satirlar.Add(SatirKur(new PvKisi { Ad = o.Ad }, true));
-            satirlar = satirlar.OrderBy(s => s.Kisi.Pasif).ThenBy(s => s.Kisi.Ad, StringComparer.CurrentCultureIgnoreCase).ToList();
+                    hepsi.Add(SatirKur(new PvKisi { Ad = o.Ad }, true));
+            if (seciliAd != null) { var x = hepsi.FirstOrDefault(s => Normal(s.Kisi.Ad) == Normal(seciliAd)); if (x != null) grup = x.Grup; }
+            var satirlar = hepsi.Where(s => s.Grup == grup).OrderBy(s => s.Kisi.Ad, StringComparer.CurrentCultureIgnoreCase).ToList();
+            grupAktif.Text = "Polis Vakfı (" + hepsi.Count(s => s.Grup == PvGrup.Aktif) + ")";
+            grupAyrilan.Text = "Ayrılanlar (" + hepsi.Count(s => s.Grup == PvGrup.Ayrilan) + ")";
+            grupEvde.Text = "Evde destek (" + hepsi.Count(s => s.Grup == PvGrup.EvdeDestek) + ")";
+            grupAktif.Secili = grup == PvGrup.Aktif; grupAyrilan.Secili = grup == PvGrup.Ayrilan; grupEvde.Secili = grup == PvGrup.EvdeDestek;
             int ust = liste.TopIndex;
             liste.BeginUpdate(); liste.Items.Clear(); foreach (var s in satirlar) liste.Items.Add(s); liste.EndUpdate();
             if (seciliAd != null)
@@ -131,22 +157,67 @@ namespace Sem.Yonetici
                 if (i >= 0) liste.SelectedIndex = i;
             }
             else if (ust >= 0 && ust < liste.Items.Count) liste.TopIndex = ust;
-            aktar.Visible = PvBepAyirici.ListeDosyasi(kokAl()) != null;
-            int aktif = tum.Count(k => !k.Pasif), pasif = tum.Count - aktif, profilsiz = satirlar.Count(s => s.Profilsiz);
-            listeBilgi.Text = tum.Count == 0 && satirlar.Count == 0
-                ? (aktar.Visible ? "Kayıt yok. \"Excel'den aktar\" ile mevcut listeyi alın." : "Kayıt yok. \"Öğrenci ekle\" ile başlayın.")
-                : aktif + " aktif öğrenci" + (pasif > 0 ? " · " + pasif + " pasif" : "") + (profilsiz > 0 ? " · " + profilsiz + " öğrencinin bilgisi eksik" : "") + " · profil için satıra tıklayın";
+            listeBilgi.Text = hepsi.Count == 0 ? "Kayıt yok. \"Öğrenci ekle\" ile başlayın."
+                : grup == PvGrup.Aktif ? "Profil için satıra, kopyalamak için \"kopyala\" yazısına tıklayın."
+                : grup == PvGrup.Ayrilan ? "Sicili olup son 6 ayda evrağı olmayanlar ve pasife alınanlar. Evrağı gelirse kendiliğinden geri döner."
+                : "Sicil numarası olmayanlar. Profiline sicil yazarsanız Polis Vakfı listesine geçer.";
+            ozetKutulari.Invalidate(); basliklar.Invalidate();
             Diz();
         }
 
-        int[] Sutunlar(int w) => new[] { Tema.S(8), (int)(w * 0.34), (int)(w * 0.60), (int)(w * 0.74) };
+        void OzetCiz(object s, PaintEventArgs e)
+        {
+            var aktif = hepsi.Where(x => x.Grup == PvGrup.Aktif).ToList();
+            var kutular = new[]
+            {
+                ("Polis Vakfı öğrencisi", aktif.Count.ToString(), Renk.Yazi),
+                ("Evrağı tam öğrenci", taramaVar ? aktif.Count(x => x.Durum == "evraklar tam").ToString() : "…", Renk.YesilKoyu),
+                ("Eksik ay (Haziran 2026'dan)", taramaVar ? aktif.Sum(x => x.EksikAy).ToString() : "…", Renk.HataKoyu),
+                ("Velilerden beklenen bordro", taramaVar ? aktif.Sum(x => x.EksikBordro).ToString() : "…", Renk.HataKoyu)
+            };
+            int bos = Tema.S(8), w = (ozetKutulari.Width - 3 * bos) / 4;
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            for (int i = 0; i < 4; i++)
+            {
+                var r = new Rectangle(i * (w + bos), 0, w, ozetKutulari.Height - 1);
+                using (var b = new SolidBrush(Renk.Alan)) e.Graphics.FillRectangle(b, r);
+                TextRenderer.DrawText(e.Graphics, kutular[i].Item2, Tema.YaziKalin(Tema.Pt.Baslik), new Rectangle(r.X + Tema.S(10), r.Y + Tema.S(4), r.Width - Tema.S(12), Tema.S(28)), kutular[i].Item3, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(e.Graphics, kutular[i].Item1, Tema.Yazi(Tema.Pt.Ikincil), new Rectangle(r.X + Tema.S(10), r.Y + Tema.S(32), r.Width - Tema.S(12), Tema.S(18)), Renk.Yazi2, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        // Sütunlar: Öğrenci, Sicil no, Veli, Telefon, Son evrak, Evrak durumu
+        static int[] Sutunlar(int w) => new[] { Tema.S(8), (int)(w * 0.25), (int)(w * 0.39), (int)(w * 0.55), (int)(w * 0.71), (int)(w * 0.83) };
+
+        Rectangle KopyaKutusu(Rectangle satir, int sutun)
+        {
+            var x = Sutunlar(basliklar.Width);
+            return new Rectangle(satir.X + x[sutun + 1] - Tema.S(62), satir.Y + (satir.Height - Tema.S(24)) / 2, Tema.S(56), Tema.S(24));
+        }
+
+        void ListeTikla(object s, MouseEventArgs e)
+        {
+            int i = liste.IndexFromPoint(e.Location);
+            if (i < 0 || !liste.GetItemRectangle(i).Contains(e.Location)) return;
+            var r = (Satir)liste.Items[i]; var kutu = liste.GetItemRectangle(i);
+            if (r.Kisi.Sicil != "" && KopyaKutusu(kutu, 1).Contains(e.Location)) { Kopyala(r.Kisi.Sicil, r.Kisi.Ad + " sicil no", listeBilgi); return; }
+            if (r.Kisi.Telefon != "" && KopyaKutusu(kutu, 3).Contains(e.Location)) { Kopyala(r.Kisi.Telefon, r.Kisi.Ad + " telefon", listeBilgi); return; }
+            ProfilAc(r);
+        }
+
+        void Kopyala(string deger, string ne, Label nereye)
+        {
+            if (string.IsNullOrWhiteSpace(deger)) { nereye.Text = ne + " boş."; return; }
+            try { Clipboard.SetText(deger.Trim()); nereye.Text = ne + " kopyalandı: " + deger.Trim(); }
+            catch (Exception e) { nereye.Text = "Kopyalanamadı: " + e.Message; }
+        }
 
         void BaslikCiz(object s, PaintEventArgs e)
         {
-            var x = Sutunlar(basliklar.Width); var adlar = new[] { "Öğrenci", "Veli", "Telefon", "Evrak durumu" };
+            var x = Sutunlar(basliklar.Width); var adlar = new[] { "Öğrenci", "Sicil no", "Veli", "Telefon", "Son evrak", "Evrak durumu" };
             var f = Tema.YaziKalin(Tema.Pt.Ikincil);
-            for (int i = 0; i < 4; i++)
-                TextRenderer.DrawText(e.Graphics, adlar[i], f, new Rectangle(x[i], 0, (i < 3 ? x[i + 1] : basliklar.Width) - x[i], basliklar.Height), Renk.Yazi2, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            for (int i = 0; i < adlar.Length; i++)
+                TextRenderer.DrawText(e.Graphics, adlar[i], f, new Rectangle(x[i], 0, (i + 1 < x.Length ? x[i + 1] : basliklar.Width) - x[i], basliklar.Height), Renk.Yazi2, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             using (var p = new Pen(Renk.Cizgi)) e.Graphics.DrawLine(p, 0, basliklar.Height - 1, basliklar.Width, basliklar.Height - 1);
         }
 
@@ -156,14 +227,32 @@ namespace Sem.Yonetici
             var r = (Satir)liste.Items[e.Index]; bool sec = (e.State & DrawItemState.Selected) != 0;
             using (var b = new SolidBrush(sec ? Renk.Secili : Renk.Zemin)) e.Graphics.FillRectangle(b, e.Bounds);
             using (var p = new Pen(Renk.Cizgi)) e.Graphics.DrawLine(p, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
-            var x = Sutunlar(basliklar.Width);
-            var degerler = new[] { r.Kisi.Ad, r.Profilsiz ? "bilgi eksik" : r.Kisi.Veli, r.Kisi.Telefon, r.Durum };
-            for (int i = 0; i < 4; i++)
+            var x = Sutunlar(basliklar.Width); var k = r.Kisi;
+            var kucuk = Tema.Yazi(Tema.Pt.Ikincil);
+            Action<int, string, string, Color, Font, int> yaz = (i, ust, alt, renk, f, pay) =>
             {
-                var renk = i == 3 ? r.DurumRengi : r.Kisi.Pasif || (i == 1 && r.Profilsiz) ? Renk.Yazi3 : Renk.Yazi;
-                var f = i == 0 ? Tema.YaziKalin(Tema.Pt.Govde) : liste.Font;
-                int sag = i < 3 ? x[i + 1] - Tema.S(8) : e.Bounds.Width;
-                TextRenderer.DrawText(e.Graphics, degerler[i], f, new Rectangle(e.Bounds.X + x[i], e.Bounds.Y, sag - x[i], e.Bounds.Height), renk, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                int gen = (i + 1 < x.Length ? x[i + 1] : e.Bounds.Width) - x[i] - Tema.S(8) - pay;
+                var bayrak = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
+                if (alt == "") TextRenderer.DrawText(e.Graphics, ust, f, new Rectangle(e.Bounds.X + x[i], e.Bounds.Y, gen, e.Bounds.Height), renk, bayrak);
+                else
+                {
+                    TextRenderer.DrawText(e.Graphics, ust, f, new Rectangle(e.Bounds.X + x[i], e.Bounds.Y + Tema.S(5), gen, Tema.S(20)), renk, bayrak);
+                    TextRenderer.DrawText(e.Graphics, alt, kucuk, new Rectangle(e.Bounds.X + x[i], e.Bounds.Y + Tema.S(25), gen, Tema.S(18)), Renk.Yazi3, bayrak);
+                }
+            };
+            var soluk = r.Grup == PvGrup.Aktif ? Renk.Yazi : Renk.Yazi2;
+            yaz(0, k.Ad, r.Profilsiz ? "bilgisi girilmemiş" : "TC " + k.Tc, soluk, Tema.YaziKalin(Tema.Pt.Govde), 0);
+            yaz(1, k.Sicil == "" ? "yok" : k.Sicil, "", k.Sicil == "" ? Renk.Yazi3 : soluk, liste.Font, k.Sicil == "" ? 0 : Tema.S(58));
+            yaz(2, k.Veli == "" ? "yok" : k.Veli, k.VeliTc == "" ? "" : "TC " + k.VeliTc, k.Veli == "" ? Renk.Yazi3 : soluk, liste.Font, 0);
+            yaz(3, k.Telefon == "" ? "eklenmedi" : k.Telefon, "", k.Telefon == "" ? Renk.Yazi3 : soluk, liste.Font, k.Telefon == "" ? 0 : Tema.S(58));
+            yaz(4, r.SonAy, "", soluk, liste.Font, 0);
+            yaz(5, r.Durum, "", r.DurumRengi, liste.Font, 0);
+            foreach (var sutun in new[] { 1, 3 })
+            {
+                if ((sutun == 1 ? k.Sicil : k.Telefon) == "") continue;
+                var kutu = KopyaKutusu(e.Bounds, sutun);
+                using (var b = new SolidBrush(Renk.Alan)) e.Graphics.FillRectangle(b, kutu);
+                TextRenderer.DrawText(e.Graphics, "kopyala", kucuk, kutu, Renk.Yazi2, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
 
@@ -172,12 +261,13 @@ namespace Sem.Yonetici
             int w = ClientSize.Width, h = ClientSize.Height, p = Tema.S(4), bh = Tema.S(Olcu.ButonKucuk);
             listeSayfasi.SetBounds(0, 0, w, h); profilSayfasi.SetBounds(0, 0, w, h);
 
-            ekle.SetBounds(p, p, Tema.S(124), bh);
-            int x = p + Tema.S(130);
-            if (aktar.Visible) { aktar.SetBounds(x, p, Tema.S(134), bh); x += Tema.S(140); }
-            pasifGoster.SetBounds(x, p, Tema.S(140), bh);
-            listeBilgi.SetBounds(p, p + bh + Tema.S(6), w - 2 * p, Tema.S(20));
-            basliklar.SetBounds(p, p + bh + Tema.S(30), w - 2 * p, Tema.S(26));
+            grupAktif.SetBounds(p, p, Tema.S(150), bh);
+            grupAyrilan.SetBounds(p + Tema.S(156), p, Tema.S(140), bh);
+            grupEvde.SetBounds(p + Tema.S(302), p, Tema.S(146), bh);
+            ekle.SetBounds(w - p - Tema.S(128), p, Tema.S(128), bh);
+            ozetKutulari.SetBounds(p, p + bh + Tema.S(8), w - 2 * p, Tema.S(56));
+            listeBilgi.SetBounds(p, ozetKutulari.Bottom + Tema.S(4), w - 2 * p, Tema.S(20));
+            basliklar.SetBounds(p, listeBilgi.Bottom + Tema.S(2), w - 2 * p, Tema.S(26));
             liste.SetBounds(p, basliklar.Bottom, w - 2 * p, Math.Max(40, h - basliklar.Bottom - p));
 
             geri.SetBounds(p, p, Tema.S(120), bh);
@@ -198,7 +288,10 @@ namespace Sem.Yonetici
             {
                 int sx = (i % 2) * (yarim + Tema.S(12)), sy = (i / 2) * satirY;
                 etiketler[i].Location = new Point(sx, sy);
-                alanlar[i].SetBounds(sx, sy + Tema.S(16), yarim, Tema.S(Olcu.Buton));
+                var kopya = alanlar[i] == sicil ? sicilKopyala : alanlar[i] == telefon ? telefonKopyala : null;
+                int pay = kopya == null ? 0 : Tema.S(40);
+                alanlar[i].SetBounds(sx, sy + Tema.S(16), yarim - pay, Tema.S(Olcu.Buton));
+                kopya?.SetBounds(sx + yarim - Tema.S(34), sy + Tema.S(16), Tema.S(34), Tema.S(Olcu.Buton));
             }
             etiketler[6].Location = new Point(0, 3 * satirY);
             not.SetBounds(0, 3 * satirY + Tema.S(16), gw, Tema.S(90));
@@ -280,19 +373,6 @@ namespace Sem.Yonetici
             ListeyeDon(adi);
             listeBilgi.Text = adi + (yap ? " pasife alındı. Görmek için \"Pasifleri göster\"." : " yeniden aktif.");
             degisti();
-        }
-
-        void ExceldenAktar()
-        {
-            var kok = kokAl(); var x = PvBepAyirici.ListeDosyasi(kok);
-            if (x == null) { MK.Bilgi(Sahip(), "Excel bulunamadı", "POLİS VAKFI klasöründe \"EVDE DESTEK ... BİLGİ.xlsx\" yok.", true); return; }
-            try
-            {
-                int n = PvDepo.ExceldenAktar(kok, x);
-                kaydet("Polis Vakfı: Excel'den " + n + " öğrenci aktarıldı", 1);
-                Yukle(); listeBilgi.Text = n + " öğrenci aktarıldı (Excel dosyası değiştirilmedi).";
-            }
-            catch (Exception e) { MK.Bilgi(Sahip(), "Aktarılamadı", e.Message, true); }
         }
 
         void KlasorAc()

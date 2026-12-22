@@ -21,7 +21,7 @@ namespace Sem.Yonetici
         readonly Func<List<Pc>> pcListesi;
         readonly System.Windows.Forms.Timer durumZamani = new System.Windows.Forms.Timer { Interval = 15000 };
         readonly Label ozet, durum;
-        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, sekmeOgr, kopyala, bepAyir, yedekDugme;
+        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, sekmeOgr, kopyala, evrakEkle, yedekDugme;
         readonly PvOgrenciPaneli ogrPanel;
         readonly Panel kaydirma;
         readonly PvCizim cizim;
@@ -49,7 +49,7 @@ namespace Sem.Yonetici
             sekmeOgr = new Buton("Öğrenciler", Ik.Kisiler, ButonTuru.Ikincil);
             onceki = new Buton("", Ik.Sol, ButonTuru.Ikincil); sonraki = new Buton("", Ik.Sag, ButonTuru.Ikincil);
             yenile = new Buton("Yenile", Ik.Yenile, ButonTuru.Ikincil);
-            bepAyir = new Buton("BEP ayır", Ik.Belge, ButonTuru.Birincil);
+            evrakEkle = new Buton("Evrak ekle", Ik.Ekle, ButonTuru.Birincil);
             yedekDugme = new Buton("Yedek", Ik.Kalkan, ButonTuru.Ikincil);
             klasorSec = new Buton("Klasör", Ik.Klasor, ButonTuru.Ikincil);
             kopyala = new Buton("Hatırlatma metnini kopyala", Ik.Kopyala, ButonTuru.Birincil) { Visible = false };
@@ -57,13 +57,13 @@ namespace Sem.Yonetici
             cizim = new PvCizim(this);
             ogrPanel = new PvOgrenciPaneli(() => KokKlasor(), () => Tara(), (m, t) => kaydet(m, t)) { Visible = false };
             kaydirma.Controls.Add(cizim);
-            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, bepAyir, yedekDugme, kaydirma, ogrPanel });
+            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, evrakEkle, yedekDugme, kaydirma, ogrPanel });
 
             sekmeEvrak.Click += (s, e) => SekmeSec(false);
             sekmeBordro.Click += (s, e) => SekmeSec(true);
             sekmeOgr.Click += (s, e) => OgrSekmesi();
             yenile.Click += (s, e) => Tara();
-            bepAyir.Click += (s, e) => BepAyir();
+            evrakEkle.Click += (s, e) => EvrakEkle();
             yedekDugme.Click += (s, e) => YedekSec();
             durumZamani.Tick += (s, e) => DurumYaz();
             durumZamani.Start();
@@ -97,10 +97,10 @@ namespace Sem.Yonetici
             klasorSec.SetBounds(w - p - Tema.S(90), p, Tema.S(90), bh);
             yenile.SetBounds(w - p - Tema.S(186), p, Tema.S(90), bh);
             yedekDugme.SetBounds(w - p - Tema.S(282), p, Tema.S(90), bh);
+            evrakEkle.SetBounds(w - p - Tema.S(402), p, Tema.S(112), bh);
             int y2 = p + bh + Tema.S(6);
             onceki.SetBounds(p, y2, Tema.S(34), bh);
             sonraki.SetBounds(p + Tema.S(40), y2, Tema.S(34), bh);
-            bepAyir.SetBounds(p + Tema.S(82), y2, Tema.S(110), bh);
             kopyala.SetBounds(p, y2, Tema.S(220), bh);
             int y3 = y2 + bh + Tema.S(6);
             ozet.SetBounds(p, y3, w - 2 * p, Tema.S(24));
@@ -112,65 +112,118 @@ namespace Sem.Yonetici
 
         bool bepCalisiyor;
 
-        /// <summary>CLAUDE klasöründeki tek BEP PDF'ini öğrenci ve türe göre ayırır. Önce okur ve sonucu gösterir; yazmadan önce sorar.</summary>
-        async void BepAyir()
+        /// <summary>Seçilen klasördeki ya da dosyalardaki evrakı tanıyıp yerleştirir. Önce okur ve sonucu gösterir; yazmadan önce sorar.</summary>
+        async void EvrakEkle()
         {
             if (bepCalisiyor) return;
             var kok = KokKlasor();
             try
             {
-                // Öğrenciler TC kimlik numarasından tanınır: önce Öğrenciler sekmesindeki profiller, yoksa Excel listesi (pasif öğrenci de tanınır)
                 var kisiler = PvDepo.Yukle(kok);
-                if (kisiler.Count == 0) { var liste = PvBepAyirici.ListeDosyasi(kok); if (liste != null) kisiler = PvBilgi.Oku(liste); }
-                if (kisiler.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Öğrenci listesi boş", "Öğrenciler sekmesinde kayıtlı öğrenci ya da Excel listesinde geçerli TC'li satır bulunamadı.", true); return; }
-                string pdf;
-                using (var d = new OpenFileDialog { Title = "Birleşik BEP PDF'ini seçin", Filter = "PDF|*.pdf", InitialDirectory = Directory.Exists(Path.Combine(kok, "CLAUDE")) ? Path.Combine(kok, "CLAUDE") : kok })
+                if (kisiler.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Öğrenci listesi boş", "Önce Öğrenciler ekranından öğrencileri ekleyin.", true); return; }
+                var gelen = Path.Combine(kok, "CLAUDE");
+                var baslangic = Directory.Exists(gelen) ? gelen : kok;
+                int nasil = MesajKutusu.Secim(UstPencere(this), "Evrak ekle", "BEP, bordro ve faturaları tanıyıp öğrenci ve ay klasörüne yerleştirir. Yazmadan önce sonucu gösterir.",
+                    ("Klasör seç", "Klasördeki bütün PDF ve fotoğraflar tek tek okunur", Ik.Klasor),
+                    ("Dosya seç", "Yalnız seçtiğiniz dosyalar", Ik.Belge));
+                if (nasil < 0) return;
+                List<string> dosyalar;
+                if (nasil == 0)
+                    using (var d = new FolderBrowserDialog { Description = "Evrakların bulunduğu klasörü seçin", SelectedPath = baslangic })
+                    {
+                        if (d.ShowDialog(UstPencere(this)) != DialogResult.OK) return;
+                        dosyalar = PvEvrakAyirici.Dosyalar(kok, d.SelectedPath);
+                    }
+                else
+                    using (var d = new OpenFileDialog { Title = "Evrakları seçin", Filter = "PDF ve fotoğraf|*.pdf;*.jpg;*.jpeg;*.png", Multiselect = true, InitialDirectory = baslangic })
+                    {
+                        if (d.ShowDialog(UstPencere(this)) != DialogResult.OK) return;
+                        dosyalar = d.FileNames.ToList();
+                    }
+                if (dosyalar.Count == 0) { MesajKutusu.Bilgi(UstPencere(this), "Evrak bulunamadı", "Klasörde PDF ya da fotoğraf yok.", true); return; }
+                if (dosyalar.Count > PvEvrakAyirici.EnCokDosya) { MesajKutusu.Bilgi(UstPencere(this), "Çok fazla dosya", PvEvrakAyirici.EnCokDosya + " dosyadan fazlası var. Daha dar bir klasör seçin.", true); return; }
+
+                bepCalisiyor = true; evrakEkle.Enabled = false;
+                var sayfalar = await Task.Run(() => PvEvrakAyirici.Oku(dosyalar, kisiler, (i, n, ad) =>
                 {
-                    if (d.ShowDialog(UstPencere(this)) != DialogResult.OK) return;
-                    pdf = d.FileName;
-                }
-                bepCalisiyor = true; bepAyir.Enabled = false;
-                var sayfalar = await Task.Run(() => PvBepAyirici.Oku(pdf, kisiler, (i, n) => { try { BeginInvoke(new Action(() => durum.Text = "BEP okunuyor: sayfa " + i + " / " + n + "…")); } catch { } }));
-                var otomatik = sayfalar.Where(s => s.Tani.Otomatik && s.Hata == "").ToList();
-                var zayif = sayfalar.Where(s => s.Tani.Tam && s.Tani.Zayif && s.Hata == "").ToList();
+                    try { BeginInvoke(new Action(() => { if (!IsDisposed) durum.Text = "Okunuyor " + i + "/" + n + ": " + ad; })); } catch { }
+                }));
+                if (IsDisposed) return;
+                if (!EksikleriSor(sayfalar)) return;
+
+                var net = sayfalar.Where(s => s.Hata == "" && s.Tani.Otomatik).ToList();
+                var zayif = sayfalar.Where(s => s.Hata == "" && s.Tani.Tam && s.Tani.Zayif).ToList();
                 var sorunlu = sayfalar.Where(s => !s.Tani.Tam || s.Hata != "").ToList();
+                if (net.Count + zayif.Count == 0)
+                {
+                    MesajKutusu.Bilgi(UstPencere(this), "Yerleştirilecek evrak yok", Satirlar(sorunlu.Select(s => s.Yer + ": " + (s.Hata != "" ? s.Hata : s.Tani.Sorun)), 20), true);
+                    return;
+                }
                 var sb = new StringBuilder();
-                sb.AppendLine(sayfalar.Count + " sayfa okundu: " + otomatik.Count + " net, " + zayif.Count + " onay bekliyor (ad ile bulundu), " + sorunlu.Count + " okunamadı.");
-                foreach (var g in otomatik.GroupBy(s => s.Etiket)) sb.AppendLine("• " + g.Key + " (" + g.Count() + " sayfa)");
-                if (zayif.Count > 0) { sb.AppendLine("\nOnay bekleyen (TC okunamadı, ada bakıldı):"); foreach (var g in zayif.GroupBy(s => s.Etiket)) sb.AppendLine("• " + g.Key); }
-                if (sorunlu.Count > 0) { sb.AppendLine("\nOkunamayan, yazılmayacak:"); foreach (var s in sorunlu) sb.AppendLine("• sayfa " + s.No + ": " + (s.Hata != "" ? s.Hata : s.Tani.Sorun)); }
-                sb.AppendLine("\nNet olanlar ÖĞRENCİ\\YIL\\YIL-AA klasörüne yazılsın mı? Var olan dosyalara dokunulmaz.");
-                var evet = MesajKutusu.Sor(UstPencere(this), "BEP ayırma sonucu", sb.ToString(), "Yaz");
-                if (evet != true) { durum.Text = "BEP ayırma iptal edildi, hiçbir dosya yazılmadı."; return; }
+                sb.AppendLine(dosyalar.Count + " dosya okundu. Yerleşecek:");
+                sb.AppendLine(Satirlar(net.GroupBy(s => s.Etiket).Select(g => g.Key + (g.First().Tani.Bilgi != "" ? " (" + g.First().Tani.Bilgi + ")" : "")).OrderBy(x => x), 20));
+                if (sorunlu.Count > 0) { sb.AppendLine("\nTanınamadı, dokunulmayacak:"); sb.AppendLine(Satirlar(sorunlu.Select(s => s.Yer + ": " + (s.Hata != "" ? s.Hata : s.Tani.Sorun)), 8)); }
+                sb.AppendLine("\nVar olan dosyaların üzerine yazılmaz.");
+                if (MesajKutusu.Sor(UstPencere(this), "Evrak ekle", sb.ToString(), "Yerleştir") != true) { durum.Text = "İptal edildi, hiçbir dosya yazılmadı."; return; }
                 if (zayif.Count > 0)
                 {
-                    var onay = MesajKutusu.Sor(UstPencere(this), "Ad ile bulunan sayfalar", zayif.Count + " sayfa yalnız ad soyada bakılarak eşleşti (TC okunamadı). Eşleşmeleri kontrol ettiniz mi, bunlar da yazılsın mı?\n\n" + string.Join("\n", zayif.Select(s => s.Etiket).Distinct()), "Bunları da yaz");
+                    var onay = MesajKutusu.Sor(UstPencere(this), "Ad ile bulunan sayfalar", "Bu sayfalar yalnız ad soyada bakılarak eşleşti (TC okunamadı). Doğruysa bunlar da yazılsın mı?\n\n" + Satirlar(zayif.Select(s => s.Etiket + "  (" + s.Yer + ")"), 15), "Bunları da yaz");
                     if (onay == true) foreach (var s in zayif) s.Onayli = true;
                 }
-                var r = PvBepAyirici.Yaz(kok, pdf, sayfalar);
+                durum.Text = "Yerleştiriliyor…";
+                var r = await Task.Run(() => PvEvrakAyirici.Yaz(kok, sayfalar));
+                if (IsDisposed) return;
                 var ozet = new StringBuilder();
-                ozet.AppendLine(r.Yazilan.Count + " dosya yazıldı."); foreach (var y in r.Yazilan) ozet.AppendLine("• " + y);
-                if (r.Atlanan.Count > 0) { ozet.AppendLine("\nYazılmayanlar:"); foreach (var a in r.Atlanan) ozet.AppendLine("• " + a); }
-                ozet.AppendLine(r.Hepsi ? "\nBütün sayfalar yerleşti, asıl PDF İŞLENENLER klasörüne taşındı." : "\nAsıl PDF yerinde bırakıldı (bazı sayfalar yazılmadı).");
-                MesajKutusu.Bilgi(UstPencere(this), "BEP ayırma bitti", ozet.ToString(), !r.Hepsi);
-                kaydet("Polis Vakfı: BEP ayırma: " + r.Yazilan.Count + " dosya yazıldı", r.Hepsi ? 1 : 2);
+                ozet.AppendLine(r.Yazilan.Count + " belge yerleşti." + (r.Tasinan > 0 ? " " + r.Tasinan + " asıl dosya İŞLENENLER'e taşındı." : ""));
+                if (r.Atlanan.Count > 0) { ozet.AppendLine("\nYazılmayanlar:"); ozet.AppendLine(Satirlar(r.Atlanan, 20)); }
+                MesajKutusu.Bilgi(UstPencere(this), "Evrak ekleme bitti", ozet.ToString(), r.Atlanan.Count > 0 || sorunlu.Count > 0);
+                kaydet("Polis Vakfı: evrak ekle: " + r.Yazilan.Count + " belge yerleşti", r.Atlanan.Count == 0 ? 1 : 2);
             }
-            catch (Exception e) { MesajKutusu.Bilgi(UstPencere(this), "BEP ayrılamadı", e.Message, true); }
-            finally { bepCalisiyor = false; if (!IsDisposed) { bepAyir.Enabled = true; Tara(); } }
+            catch (Exception e) { MesajKutusu.Bilgi(UstPencere(this), "Evrak eklenemedi", e.Message, true); }
+            finally { bepCalisiyor = false; if (!IsDisposed) { evrakEkle.Enabled = true; Tara(); } }
+        }
+
+        static string Satirlar(IEnumerable<string> satirlar, int enCok)
+        {
+            var l = satirlar.ToList();
+            return string.Join("\n", l.Take(enCok).Select(x => "• " + x)) + (l.Count > enCok ? "\n… ve " + (l.Count - enCok) + " satır daha" : "");
+        }
+
+        /// <summary>Ayı okunamayan ya da kardeşlerden hangisi olduğu belli olmayan sayfalar sorulur. Pencere kapatılırsa o sayfa atlanır.</summary>
+        bool EksikleriSor(List<PvSayfaSonuc> sayfalar)
+        {
+            var aylar = Enumerable.Range(0, 7).Select(i => DateTime.Today.AddMonths(-i)).Select(d => d.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture)).ToList();
+            foreach (var s in sayfalar.Where(x => x.Hata == "").ToList())
+            {
+                var t = s.Tani;
+                if (t.Ogrenci == null && t.Adaylar.Count > 1)
+                {
+                    int i = MesajKutusu.Secim(UstPencere(this), "Hangi öğrenci?", s.Yer + ": " + t.Sorun + ".", t.Adaylar.Take(6).Select(k => (k.Ad, "Veli: " + k.Veli, Ik.Kisiler)).ToArray());
+                    if (i < 0) continue;
+                    t.Ogrenci = t.Adaylar[i]; t.Sorun = t.Ay == "" ? PvEvrakTani.AyOkunamadi : "";
+                }
+                if (t.Ogrenci != null && t.Tur != null && t.Ay == "" && t.Sorun == PvEvrakTani.AyOkunamadi)
+                {
+                    int i = MesajKutusu.Secim(UstPencere(this), "Hangi ay?", s.Yer + ": " + t.Ogrenci.Ad + " · " + PvMantik.TurAdi(t.Tur.Value) + ". Ayı okunamadı.", aylar.Select(a => (PvMantik.AyAdi(a), "", Ik.Takvim)).ToArray());
+                    if (i < 0) continue;
+                    t.Ay = aylar[i]; t.Sorun = "";
+                }
+            }
+            return !IsDisposed;
         }
 
         void SekmeSec(bool bordro)
         {
             bordroSekmesi = bordro; sekmeEvrak.Secili = !bordro; sekmeBordro.Secili = bordro; sekmeOgr.Secili = false;
             ogrPanel.Visible = false; ozet.Visible = kaydirma.Visible = true;
-            kopyala.Visible = bordro; onceki.Visible = sonraki.Visible = bepAyir.Visible = !bordro;
+            kopyala.Visible = bordro; onceki.Visible = sonraki.Visible = !bordro;
             Cizdir();
         }
 
         void OgrSekmesi()
         {
             sekmeEvrak.Secili = sekmeBordro.Secili = false; sekmeOgr.Secili = true;
-            kopyala.Visible = onceki.Visible = sonraki.Visible = bepAyir.Visible = false;
+            kopyala.Visible = onceki.Visible = sonraki.Visible = false;
             ozet.Visible = kaydirma.Visible = false; ogrPanel.Visible = true; ogrPanel.BringToFront();
             ogrPanel.Yukle();
         }
@@ -195,7 +248,15 @@ namespace Sem.Yonetici
             {
                 PvSonuc s;
                 try { s = PvMantik.Tara(kok); } catch (Exception e) { s = new PvSonuc { Kok = kok }; s.Uyarilar.Add("Tarama başarısız: " + e.Message); }
-                try { BeginInvoke(new Action(() => { taraniyor = false; if (IsDisposed) return; sonuc = s; Cizdir(); ogrPanel.Tarama(s); })); } catch { taraniyor = false; }
+                // Evde destek öğrencileri (sicilsiz) Vakıf evrak ızgarasında ve bordro listesinde yer almaz
+                var takip = new PvSonuc { Kok = s.Kok, Uyarilar = s.Uyarilar };
+                try
+                {
+                    var disi = PvDepo.Yukle(kok).Where(k => PvMantik.Grup(k, s.Ogrenciler.FirstOrDefault(o => PvMantik.AdAnahtari(o.Ad) == PvMantik.AdAnahtari(k.Ad)), DateTime.Today) == PvGrup.EvdeDestek).Select(k => PvMantik.AdAnahtari(k.Ad)).ToList();
+                    takip.Ogrenciler = s.Ogrenciler.Where(o => !disi.Contains(PvMantik.AdAnahtari(o.Ad))).ToList();
+                }
+                catch { takip.Ogrenciler = s.Ogrenciler; }
+                try { BeginInvoke(new Action(() => { taraniyor = false; if (IsDisposed) return; sonuc = takip; Cizdir(); ogrPanel.Tarama(s); })); } catch { taraniyor = false; }
             });
         }
 

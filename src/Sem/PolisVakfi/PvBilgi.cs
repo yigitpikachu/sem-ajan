@@ -17,6 +17,8 @@ namespace Sem.PolisVakfi
         public string Ad = "", Tc = "", Veli = "", VeliTc = "", Sicil = "", Telefon = "", Not = "";
         /// <summary>Pasif öğrencinin klasörü "ESKİ ÖĞRENCİLER" altına taşınır; bilgileri silinmez.</summary>
         public bool Pasif;
+        /// <summary>Panelden eklendiği gün (yyyy-MM-dd). Henüz evrağı olmayan yeni öğrenci "ayrılan" sayılmasın diye.</summary>
+        public string Eklenme = "";
     }
 
     public static class PvBilgi

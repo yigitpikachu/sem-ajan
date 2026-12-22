@@ -23,6 +23,16 @@ namespace Sem.PolisVakfi
         Eksik
     }
 
+    public enum PvGrup
+    {
+        /// <summary>Sicil numarası olan ve güncel evrağı olan (ya da yeni eklenen) Polis Vakfı öğrencisi.</summary>
+        Aktif,
+        /// <summary>Pasife alınmış ya da sicili olduğu halde son 6 ayda hiç evrağı olmayan.</summary>
+        Ayrilan,
+        /// <summary>Sicil numarası olmayan: evde destek öğrencisi, Polis Vakfı evrağı takip edilmez.</summary>
+        EvdeDestek
+    }
+
     public class PvDosya
     {
         public string Yol = "";
@@ -260,6 +270,26 @@ namespace Sem.PolisVakfi
             int y, m; if (!Coz(kod, out y, out m)) return kod;
             var ay = new[] { "Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara" };
             return ay[m - 1] + " " + (y % 100).ToString("00");
+        }
+
+        // ------------------------------------------------------------------ öğrenci grubu
+
+        /// <summary>Ad karşılaştırma anahtarı: Türkçe harf ve fazla boşluk farkı yok sayılır.</summary>
+        public static string AdAnahtari(string ad) => string.Join(" ", Sadelestir(ad ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
+
+        /// <summary>Öğrencinin hangi listede görüneceği. Hiçbir dosya taşınmaz; güncel evrak gelince kendiliğinden aktife döner.</summary>
+        public static PvGrup Grup(PvKisi k, PvOgrenci klasor, DateTime bugun)
+        {
+            if (k.Pasif) return PvGrup.Ayrilan;
+            var sinir = bugun.AddMonths(-6);
+            var sinirAy = sinir.Year.ToString("0000") + "-" + sinir.Month.ToString("00");
+            var guncel = klasor == null ? new List<PvAy>() : klasor.Aylar.Values.Where(a => string.CompareOrdinal(a.Kod, sinirAy) >= 0).ToList();
+            if (string.IsNullOrEmpty(k.Sicil))
+                // Sicili yazılmamış ama Vakıf evrağı olan öğrenci kaybolmasın
+                return guncel.Any(a => a.Var(PvTur.BepVakif) || a.Var(PvTur.FaturaVakif)) ? PvGrup.Aktif : PvGrup.EvdeDestek;
+            if (guncel.Any(a => a.Dosyalar.Count > 0 || a.Taninmayan.Count > 0)) return PvGrup.Aktif;
+            var eklenmeSiniri = sinir.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            return string.CompareOrdinal(k.Eklenme ?? "", eklenmeSiniri) >= 0 ? PvGrup.Aktif : PvGrup.Ayrilan;
         }
 
         // ------------------------------------------------------------------ bordro listesi

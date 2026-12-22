@@ -19,6 +19,10 @@ namespace Sem.PolisVakfi
         public bool Zayif;
         public string Ay = "";   // yyyy-MM
         public string Sorun = "";
+        /// <summary>Aynı veli/sicil birden fazla öğrenciye uyuyorsa (kardeş) seçilecek adaylar.</summary>
+        public List<PvKisi> Adaylar = new List<PvKisi>();
+        /// <summary>Faturadan okunan ders sayısı ve tutar (gösterim için).</summary>
+        public string Bilgi = "";
         /// <summary>Hiçbir şey tahmin edilmeden hepsi bulundu ve çelişki yok.</summary>
         public bool Tam => Tur != null && Ogrenci != null && Ay != "" && Sorun == "";
         public bool Otomatik => Tam && !Zayif;
@@ -42,16 +46,7 @@ namespace Sem.PolisVakfi
             else t.Sorun = "BEP başlığı okunamadı";
 
             // ---- öğrenci
-            var tcAday = new List<PvKisi>();
-            // Her başlangıç noktasından, rakamlar arasında en çok birer boşlukla 11 rakam (OCR "123 456 789 01" yazabilir);
-            // örtüşen pencereler de denenir, böylece yan yana duran başka sayılar (yıl, tarih) TC'yi bozmaz.
-            foreach (Match m in Regex.Matches(tek, @"(?=(\d(?:\s?\d){10}))"))
-            {
-                var aday = m.Groups[1].Value.Replace(" ", "");
-                if (aday.Length != 11) continue;
-                foreach (var k in kisiler.Where(x => x.Tc == aday))
-                    if (!tcAday.Contains(k)) tcAday.Add(k);
-            }
+            var tcAday = TcGecen(tek, kisiler, x => x.Tc);
             var adAday = kisiler.Where(k => AdVar(tek, k.Ad)).ToList();
             if (tcAday.Count == 1)
             {
@@ -73,7 +68,24 @@ namespace Sem.PolisVakfi
             return t;
         }
 
-        static readonly string[] aylar = { "OCAK", "SUBAT", "MART", "NISAN", "MAYIS", "HAZIRAN", "TEMMUZ", "AGUSTOS", "EYLUL", "EKIM", "KASIM", "ARALIK" };
+        /// <summary>
+        /// Metinde TC'si geçen öğrenciler. Her başlangıç noktasından, rakamlar arasında en çok birer boşlukla 11 rakam
+        /// (OCR "123 456 789 01" yazabilir); örtüşen pencereler de denenir, yan yana duran başka sayılar TC'yi bozmaz.
+        /// </summary>
+        internal static List<PvKisi> TcGecen(string tek, IList<PvKisi> kisiler, Func<PvKisi, string> tc)
+        {
+            var bulunan = new List<PvKisi>();
+            foreach (Match m in Regex.Matches(tek, @"(?=(\d(?:\s?\d){10}))"))
+            {
+                var aday = m.Groups[1].Value.Replace(" ", "");
+                if (aday.Length != 11) continue;
+                foreach (var k in kisiler.Where(x => tc(x) == aday))
+                    if (!bulunan.Contains(k)) bulunan.Add(k);
+            }
+            return bulunan;
+        }
+
+        internal static readonly string[] aylar = { "OCAK", "SUBAT", "MART", "NISAN", "MAYIS", "HAZIRAN", "TEMMUZ", "AGUSTOS", "EYLUL", "EKIM", "KASIM", "ARALIK" };
 
         /// <summary>"HAZIRAN 2026" ya da "HAZ 26" (noktalar boşluğa çevrilmiş metinde). İlk bulunan ay-yıl çifti.</summary>
         public static string AyBul(string tekMetin)

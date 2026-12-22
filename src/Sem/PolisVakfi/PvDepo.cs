@@ -29,7 +29,7 @@ namespace Sem.PolisVakfi
                 {
                     Ad = (string)e.Attribute("ad") ?? "", Tc = (string)e.Attribute("tc") ?? "", Veli = (string)e.Attribute("veli") ?? "",
                     VeliTc = (string)e.Attribute("veliTc") ?? "", Sicil = (string)e.Attribute("sicil") ?? "", Telefon = (string)e.Attribute("telefon") ?? "",
-                    Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1"
+                    Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1", Eklenme = (string)e.Attribute("eklenme") ?? ""
                 });
             return l;
         }
@@ -38,7 +38,7 @@ namespace Sem.PolisVakfi
         {
             var doc = new XDocument(new XElement("polisvakfi", liste.Select(k => new XElement("ogrenci",
                 new XAttribute("ad", k.Ad), new XAttribute("tc", k.Tc), new XAttribute("veli", k.Veli), new XAttribute("veliTc", k.VeliTc),
-                new XAttribute("sicil", k.Sicil), new XAttribute("telefon", k.Telefon), new XAttribute("not", k.Not), new XAttribute("pasif", k.Pasif ? "1" : "0")))));
+                new XAttribute("sicil", k.Sicil), new XAttribute("telefon", k.Telefon), new XAttribute("not", k.Not), new XAttribute("pasif", k.Pasif ? "1" : "0"), new XAttribute("eklenme", k.Eklenme)))));
             Directory.CreateDirectory(kok);
             var yol = Yol(kok); var gecici = yol + ".tmp";
             using (var w = new StreamWriter(gecici, false, new UTF8Encoding(false))) doc.Save(w);
@@ -99,7 +99,7 @@ namespace Sem.PolisVakfi
             {
                 var klasor = KlasorBul(kok, k) ?? Path.Combine(kok, KlasorAdi(k.Ad));
                 Directory.CreateDirectory(Path.Combine(klasor, bugun.Year.ToString("0000")));
-                k.Pasif = false;
+                k.Pasif = false; k.Eklenme = bugun.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
                 liste.Add(k); Kaydet(kok, liste);
                 return null;
             }

@@ -164,3 +164,95 @@ public class PvBepTarihTests
     [InlineData("hic tarih yok")]
     public void Emin_degilse_ay_uretmez(string m) => Assert.Null(PvBepTani.AyTarihlerden(m));
 }
+
+public class PvEvrakTaniTests
+{
+    static string SahteTc(int n)
+    {
+        var d = (100000000 + n).ToString().Select(c => c - '0').ToList();
+        int tek = d[0] + d[2] + d[4] + d[6] + d[8], cift = d[1] + d[3] + d[5] + d[7];
+        d.Add(((tek * 7 - cift) % 10 + 10) % 10); d.Add(d.Sum() % 10);
+        return string.Concat(d);
+    }
+
+    static readonly PvKisi Ali = new PvKisi { Ad = "ALİ DENEME", Tc = SahteTc(1), Veli = "VELİ DENEME", VeliTc = SahteTc(2), Sicil = "111222" };
+    static readonly PvKisi Ayse = new PvKisi { Ad = "AYŞE ÖRNEK", Tc = SahteTc(3), Veli = "ANNE ÖRNEK", VeliTc = SahteTc(4), Sicil = "333444" };
+    static readonly PvKisi[] Liste = { Ali, Ayse };
+
+    [Fact]
+    public void Vakif_faturasi_ogrenci_ay_ders_tutar()
+    {
+        var m = "SAYIN VELİ DENEME TCKN: " + Ali.VeliTc + "\nFatura No: PVA2026000000999\nFatura Tarihi: 02-11-2026 15:26\n" +
+                "SİCİL NO: 111222 POLİS MEMURU VELİ DENEME OĞLU (TCKN: " + Ali.Tc + ") ALİ DENEME'NİN 2026 EKİM AYI İÇERİSİNDE ALMIŞ OLDUĞU\n" +
+                "e-Arşiv Fatura\n1 BİREYSEL EĞİTİM 8 Saat 968,5TL %10,00 774,80TL\nÖdenecek Tutar 8.522,80TL";
+        var t = PvEvrakTani.Tani(m, Liste);
+        Assert.True(t.Otomatik, t.Sorun);
+        Assert.Equal(PvTur.FaturaVakif, t.Tur); Assert.Same(Ali, t.Ogrenci); Assert.Equal("2026-10", t.Ay);
+        Assert.Equal("8 ders, 8.522,80 TL", t.Bilgi);
+    }
+
+    [Fact]
+    public void Meb_faturasi()
+    {
+        var m = "SAYIN AYŞE ÖRNEK TCKN: " + Ayse.Tc + " Fatura No: SEA2026000001111 Fatura Tarihi: 30-06-2026\n2026 Haziran Ayı Eğitim Bedeli\ne-Arşiv Fatura";
+        var t = PvEvrakTani.Tani(m, Liste);
+        Assert.Equal(PvTur.FaturaMeb, t.Tur); Assert.Same(Ayse, t.Ogrenci); Assert.Equal("2026-06", t.Ay);
+    }
+
+    [Theory]
+    [InlineData("PERSONEL BORDRO BİLGİLERİ\nAit Olduğu Ay 6\nBütçe Yılı 2026\nKurum Sicil Numarası 111222")]
+    [InlineData("PERSONEL BORDRO BİLGİLERİ\nAit Olduğu Ay6 Bütçe Yılı2026 Kurum Sicil Numarası111222")]
+    [InlineData("HMB01-9e9de14ea-5347672300-2026-6\nPERSONEL BORDRO BİLGİLERİ\nKurum Sicil Numarası 111222")]
+    [InlineData("Personel Bordro Bilgileri\nAit Olduğu Ay\nBütçe Yılı\n6\n2026\nKurum Sicil Numarası 111222")]
+    public void Bordro_sicilden_ogrenci_ve_ay(string m)
+    {
+        var t = PvEvrakTani.Tani(m, Liste);
+        Assert.True(t.Otomatik, t.Sorun);
+        Assert.Equal(PvTur.Bordro, t.Tur); Assert.Same(Ali, t.Ogrenci); Assert.Equal("2026-06", t.Ay);
+    }
+
+    [Fact]
+    public void Ayi_okunamayan_bordro_tahmin_edilmez()
+    {
+        var t = PvEvrakTani.Tani("PERSONEL BORDRO BİLGİLERİ Bütçe Yılı 2026 Kurum Sicil Numarası 111222", Liste);
+        Assert.False(t.Tam); Assert.Equal(PvEvrakTani.AyOkunamadi, t.Sorun); Assert.Same(Ali, t.Ogrenci);
+    }
+
+    [Fact]
+    public void Kardesler_icin_sorulur()
+    {
+        var kardes = new PvKisi { Ad = "CAN DENEME", Tc = SahteTc(5), VeliTc = Ali.VeliTc, Sicil = "111222" };
+        var t = PvEvrakTani.Tani("BORDRO Ait Olduğu Ay 6 Bütçe Yılı 2026 T.C. Kimlik Numarası " + Ali.VeliTc, new[] { Ali, kardes });
+        Assert.Null(t.Ogrenci); Assert.Equal(2, t.Adaylar.Count);
+    }
+}
+
+public class PvGrupTests
+{
+    static readonly DateTime Bugun = new DateTime(2026, 12, 22);
+
+    static PvOgrenci Klasor(string ay, PvTur tur)
+    {
+        var o = new PvOgrenci { Ad = "X" };
+        var a = new PvAy { Kod = ay }; a.Dosyalar[tur] = new System.Collections.Generic.List<PvDosya> { new PvDosya { Tur = tur } };
+        o.Aylar[ay] = a; return o;
+    }
+
+    [Fact]
+    public void Sicilsiz_ogrenci_evde_destek_sayilir() => Assert.Equal(PvGrup.EvdeDestek, PvMantik.Grup(new PvKisi(), Klasor("2026-08", PvTur.BepMeb), Bugun));
+
+    [Fact]
+    public void Sicilsiz_ama_vakif_evragi_olan_kaybolmaz() => Assert.Equal(PvGrup.Aktif, PvMantik.Grup(new PvKisi(), Klasor("2026-08", PvTur.FaturaVakif), Bugun));
+
+    [Fact]
+    public void Sicilli_guncel_evraksiz_ayrilan_olur()
+    {
+        var k = new PvKisi { Sicil = "111222" };
+        Assert.Equal(PvGrup.Ayrilan, PvMantik.Grup(k, null, Bugun));
+        Assert.Equal(PvGrup.Ayrilan, PvMantik.Grup(k, Klasor("2026-05", PvTur.BepMeb), Bugun));
+        Assert.Equal(PvGrup.Aktif, PvMantik.Grup(k, Klasor("2026-06", PvTur.Ram), Bugun));
+    }
+
+    [Fact]
+    public void Yeni_eklenen_evraksiz_ogrenci_aktiftir() => Assert.Equal(PvGrup.Aktif, PvMantik.Grup(new PvKisi { Sicil = "111222", Eklenme = "2026-12-01" }, null, Bugun));
+}
