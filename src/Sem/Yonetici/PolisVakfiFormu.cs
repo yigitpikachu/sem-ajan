@@ -535,7 +535,7 @@ namespace Sem.Yonetici
                 var kap = Parent as Panel; int w = kap != null ? kap.ClientSize.Width : 800;
                 int satir = bordroModu ? Math.Max(1, bordro.Count) : Math.Max(1, sonuc.Ogrenciler.Count);
                 int gen = bordroModu ? w : Math.Max(w, AdGenisligi + aylar.Count * HucreGenislik + Tema.S(8));
-                Size = new Size(gen, BaslikYuksekligi + satir * SatirYuksekligi + Tema.S(bordroModu ? 60 : 106));
+                Size = new Size(gen, BaslikYuksekligi + (bordroModu && bordro.Count > 0 ? Enumerable.Range(0, bordro.Count).Sum(i => BordroYuksekligi(bordro[i], gen)) : satir * SatirYuksekligi) + Tema.S(bordroModu ? 60 : 106));
             }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -649,18 +649,38 @@ namespace Sem.Yonetici
                     Metin(g, veli == null || veli.Veli == "" ? "—" : veli.Veli, new Rectangle(AdGenisligi, y + Tema.S(4), VeliGenisligi - Tema.S(8), Tema.S(20)), yazi, Renk.Yazi, StringAlignment.Near);
                     Metin(g, veli == null || veli.Telefon == "" ? "telefon yok" : veli.Telefon, new Rectangle(AdGenisligi, y + Tema.S(23), VeliGenisligi - Tema.S(8), Tema.S(18)), Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi3, StringAlignment.Near);
                     Metin(g, "WhatsApp'ta hatırlat", new Rectangle(Width - BagGenisligi, y, BagGenisligi - Tema.S(8), SatirYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.YesilKoyu, StringAlignment.Far);
-                    int x = AdGenisligi + VeliGenisligi;
-                    foreach (var k in s.Aylar)
+                    foreach (var (kod, r) in Kutular(s, Width))
                     {
-                        var t = PvMantik.KisaAyAdi(k); var olcu = TextRenderer.MeasureText(t, yazi); var r = new Rectangle(x, y + Tema.S(10), olcu.Width + Tema.S(16), SatirYuksekligi - Tema.S(20));
-                        if (r.Right > Width - BagGenisligi - Tema.S(8)) break;
-                        using (var yol = Yuvarlak(r, Tema.S(6))) using (var b = new SolidBrush(Renk.Ton(Renk.Hata, 0.10))) g.FillPath(b, yol);
-                        Metin(g, t, r, yazi, Renk.HataKoyu, StringAlignment.Center);
-                        x += r.Width + Tema.S(6);
+                        var rr = r; rr.Offset(0, y);
+                        using (var yol = Yuvarlak(rr, Tema.S(6))) using (var b = new SolidBrush(Renk.Ton(Renk.Hata, 0.10))) g.FillPath(b, yol);
+                        Metin(g, PvMantik.KisaAyAdi(kod), rr, yazi, Renk.HataKoyu, StringAlignment.Center);
                     }
-                    using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, y + SatirYuksekligi, Width, y + SatirYuksekligi);
-                    y += SatirYuksekligi;
+                    int h = BordroYuksekligi(s, Width);
+                    using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, y + h, Width, y + h);
+                    y += h;
                 }
+            }
+
+            /// <summary>Bir öğrencinin ay kutuları (satır başına göre). Sığmayan ay alt satıra geçer, hiçbiri gizlenmez.</summary>
+            List<(string kod, Rectangle r)> Kutular(PvMantik.BordroSatiri s, int genislik)
+            {
+                var sonuc = new List<(string, Rectangle)>();
+                var yazi = Tema.Yazi(Tema.Pt.Govde);
+                int ilk = AdGenisligi + VeliGenisligi, son = genislik - BagGenisligi - Tema.S(8), x = ilk, y = Tema.S(10), yuk = SatirYuksekligi - Tema.S(20);
+                foreach (var k in s.Aylar)
+                {
+                    int w = TextRenderer.MeasureText(PvMantik.KisaAyAdi(k), yazi).Width + Tema.S(16);
+                    if (x > ilk && x + w > son) { x = ilk; y += yuk + Tema.S(6); }
+                    sonuc.Add((k, new Rectangle(x, y, w, yuk)));
+                    x += w + Tema.S(6);
+                }
+                return sonuc;
+            }
+
+            int BordroYuksekligi(PvMantik.BordroSatiri s, int genislik)
+            {
+                var k = Kutular(s, genislik);
+                return k.Count == 0 ? SatirYuksekligi : Math.Max(SatirYuksekligi, k[k.Count - 1].r.Bottom + Tema.S(10));
             }
 
             int VeliGenisligi => Tema.S(190);
@@ -670,9 +690,14 @@ namespace Sem.Yonetici
             PvMantik.BordroSatiri Hatirlat(Point p)
             {
                 if (!bordroModu || p.Y < BaslikYuksekligi) return null;
-                int sat = (p.Y - BaslikYuksekligi) / SatirYuksekligi;
-                if (sat >= bordro.Count) return null;
-                return (p.X >= AdGenisligi && p.X < AdGenisligi + VeliGenisligi) || p.X >= Width - BagGenisligi ? bordro[sat] : null;
+                if (!((p.X >= AdGenisligi && p.X < AdGenisligi + VeliGenisligi) || p.X >= Width - BagGenisligi)) return null;
+                int y = BaslikYuksekligi;
+                foreach (var s in bordro)
+                {
+                    y += BordroYuksekligi(s, Width);
+                    if (p.Y < y) return s;
+                }
+                return null;
             }
 
             protected override void OnMouseClick(MouseEventArgs e)
