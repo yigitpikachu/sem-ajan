@@ -106,3 +106,41 @@ public class PvDepoTests
         finally { Directory.Delete(kok, true); }
     }
 }
+
+public class PvYedekTests
+{
+    [Fact]
+    public void Gecici_ve_onceki_dosyalar_yedeklenmez_belgeler_yedeklenir()
+    {
+        Assert.True(PvYedekMantik.Yedeklenir("ALİ\\2026\\2026-06\\2 BEP VAKIF.pdf"));
+        Assert.True(PvYedekMantik.Yedeklenir("OGRENCI-BILGI.xml"));
+        Assert.False(PvYedekMantik.Yedeklenir("OGRENCI-BILGI.xml.onceki"));
+        Assert.False(PvYedekMantik.Yedeklenir("ALİ\\x.pdf.tmp"));
+        Assert.False(PvYedekMantik.Yedeklenir("~$bilgi.xlsx"));
+        Assert.False(PvYedekMantik.Yedeklenir("Thumbs.db"));
+    }
+
+    [Fact]
+    public void Yalniz_yeni_ya_da_degisen_dosya_gider_silinen_dosya_yedekten_silinmez()
+    {
+        var yerel = new[] { "a.pdf|10|100", "b.pdf|20|200", "c.pdf|30|300" };
+        var uzak = new[] { "a.pdf|10|100", "b.pdf|20|150", "eski.pdf|5|1", "" };   // b değişmiş, eski.pdf yerelde yok
+        var g = PvYedekMantik.Gidecekler(yerel, uzak);
+        Assert.Equal(new[] { "b.pdf|20|200", "c.pdf|30|300" }, g.ToArray());
+    }
+
+    [Fact]
+    public void Yerel_liste_alt_klasorleri_goreli_yolla_verir()
+    {
+        var kok = Path.Combine(Path.GetTempPath(), "pvy_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(kok, "A", "2026")); File.WriteAllBytes(Path.Combine(kok, "A", "2026", "x.pdf"), new byte[7]);
+        File.WriteAllBytes(Path.Combine(kok, "gecici.tmp"), new byte[1]);
+        try
+        {
+            int atlanan; var l = PvYedekMantik.YerelListe(kok, out atlanan);
+            Assert.Single(l); Assert.StartsWith("A" + Path.DirectorySeparatorChar + "2026" + Path.DirectorySeparatorChar + "x.pdf|7|", l[0]);
+            Assert.Equal(3, PvYedekMantik.Parcala(l[0]).Length);
+        }
+        finally { Directory.Delete(kok, true); }
+    }
+}

@@ -27,6 +27,9 @@ namespace Sem.Ajan
                 case "TOPLANTI": return Toplanti(m);
                 case "BAKIM": return Bakim(m);
                 case "YEDEK_LISTE": return YedekListe(m);
+                case "PV_YEDEK_LISTE": return PvYedekListe();
+                case "PV_YEDEK_YAZ": return PvYedekYaz(m);
+                case "PV_YEDEK_AL": return PvYedekAl(m);
             }
             return null;
         }

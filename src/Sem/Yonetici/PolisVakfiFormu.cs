@@ -18,8 +18,10 @@ namespace Sem.Yonetici
     class PolisVakfiForm : ModernForm
     {
         readonly Action<string, int> kaydet;
+        readonly Func<List<Pc>> pcListesi;
+        readonly System.Windows.Forms.Timer durumZamani = new System.Windows.Forms.Timer { Interval = 15000 };
         readonly Label ozet, durum;
-        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, sekmeOgr, kopyala, bepAyir;
+        readonly Buton yenile, klasorSec, onceki, sonraki, sekmeEvrak, sekmeBordro, sekmeOgr, kopyala, bepAyir, yedekDugme;
         readonly PvOgrenciPaneli ogrPanel;
         readonly Panel kaydirma;
         readonly PvCizim cizim;
@@ -37,9 +39,9 @@ namespace Sem.Yonetici
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "POLİS VAKFI");
         }
 
-        public PolisVakfiForm(Action<string, int> kaydet) : base("Polis Vakfı", 1000, 600)
+        public PolisVakfiForm(Action<string, int> kaydet, Func<List<Pc>> pcListesi = null) : base("Polis Vakfı", 1000, 600)
         {
-            SabitBoyut = true; this.kaydet = kaydet;
+            SabitBoyut = true; this.kaydet = kaydet; this.pcListesi = pcListesi;
             ozet = Yazi.Etiket("", Tema.Pt.Govde, true); ozet.AutoSize = false; ozet.TextAlign = ContentAlignment.MiddleLeft;
             durum = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); durum.AutoEllipsis = true; durum.TextAlign = ContentAlignment.MiddleLeft;
             sekmeEvrak = new Buton("Evrak durumu", Ik.Liste, ButonTuru.Ikincil) { Secili = true };
@@ -48,19 +50,23 @@ namespace Sem.Yonetici
             onceki = new Buton("", Ik.Sol, ButonTuru.Ikincil); sonraki = new Buton("", Ik.Sag, ButonTuru.Ikincil);
             yenile = new Buton("Yenile", Ik.Yenile, ButonTuru.Ikincil);
             bepAyir = new Buton("BEP ayır", Ik.Belge, ButonTuru.Birincil);
+            yedekDugme = new Buton("Yedek", Ik.Kalkan, ButonTuru.Ikincil);
             klasorSec = new Buton("Klasör", Ik.Klasor, ButonTuru.Ikincil);
             kopyala = new Buton("Hatırlatma metnini kopyala", Ik.Kopyala, ButonTuru.Birincil) { Visible = false };
             kaydirma = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
             cizim = new PvCizim(this);
             ogrPanel = new PvOgrenciPaneli(() => KokKlasor(), () => Tara(), (m, t) => kaydet(m, t)) { Visible = false };
             kaydirma.Controls.Add(cizim);
-            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, bepAyir, kaydirma, ogrPanel });
+            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, bepAyir, yedekDugme, kaydirma, ogrPanel });
 
             sekmeEvrak.Click += (s, e) => SekmeSec(false);
             sekmeBordro.Click += (s, e) => SekmeSec(true);
             sekmeOgr.Click += (s, e) => OgrSekmesi();
             yenile.Click += (s, e) => Tara();
             bepAyir.Click += (s, e) => BepAyir();
+            yedekDugme.Click += (s, e) => YedekSec();
+            durumZamani.Tick += (s, e) => DurumYaz();
+            durumZamani.Start();
             onceki.Click += (s, e) => { baslangicAy = AyKaydir(baslangicAy, -6); Cizdir(); };
             sonraki.Click += (s, e) => { baslangicAy = AyKaydir(baslangicAy, 6); Cizdir(); };
             klasorSec.Click += (s, e) => KlasorSec();
@@ -70,7 +76,7 @@ namespace Sem.Yonetici
             Icerik.Resize += (s, e) => Diz();
             Diz();
             Shown += (s, e) => Tara();
-            Disposed += (s, e) => ipucu.Dispose();
+            Disposed += (s, e) => { ipucu.Dispose(); durumZamani.Stop(); durumZamani.Dispose(); };
         }
 
         static string AyKaydir(string kod, int ay)
@@ -87,7 +93,8 @@ namespace Sem.Yonetici
             sekmeEvrak.SetBounds(x, p, Tema.S(130), bh); x += Tema.S(136);
             sekmeBordro.SetBounds(x, p, Tema.S(140), bh); x += Tema.S(146);
             sekmeOgr.SetBounds(x, p, Tema.S(110), bh); x += Tema.S(116);
-            bepAyir.SetBounds(x, p, Tema.S(110), bh);
+            bepAyir.SetBounds(x, p, Tema.S(110), bh); x += Tema.S(116);
+            yedekDugme.SetBounds(x, p, Tema.S(90), bh);
             klasorSec.SetBounds(w - p - Tema.S(90), p, Tema.S(90), bh);
             yenile.SetBounds(w - p - Tema.S(90) - Tema.S(98), p, Tema.S(90), bh);
             sonraki.SetBounds(w - p - Tema.S(90) - Tema.S(98) - Tema.S(40), p, Tema.S(34), bh);
@@ -210,9 +217,35 @@ namespace Sem.Yonetici
             var bordro = PvMantik.EksikBordrolar(sonuc, aylar);
             ozet.Text = sonuc.Ogrenciler.Count + " öğrenci   ·   " + tam + " ay tam   ·   " + eksikAy + " ay eksik (" + eksikBelge + " belge)   ·   " + bordro.Sum(b => b.Aylar.Count) + " bordro bekliyor"
                         + (sorun > 0 ? "   ·   " + sorun + " uyarı (uygun olmayan ya da çift dosya)" : "");
-            durum.Text = sonuc.Uyarilar.Count > 0 ? "Uyarı: " + string.Join("; ", sonuc.Uyarilar.Take(3)) : "Klasör: " + sonuc.Kok + "   (yalnız okunur, dosyalar değiştirilmez)";
+            DurumYaz();
             cizim.Guncelle(sonuc, aylar, bordro, bordroSekmesi);
             kaydirma.AutoScrollPosition = new Point(0, 0);
+        }
+
+        void DurumYaz()
+        {
+            if (taraniyor || bepCalisiyor) return;
+            string yad, yip; PvYedek.Oku(out yad, out yip);
+            var yedek = pcListesi == null ? "" : yad == "" ? "   ·   yedek bilgisayarı seçilmedi" : "   ·   " + (PvYedek.Durum != "" ? PvYedek.Durum : "Yedek: " + yad + " (ilk kopyalama birkaç dakika içinde)");
+            durum.Text = (sonuc.Uyarilar.Count > 0 ? "Uyarı: " + string.Join("; ", sonuc.Uyarilar.Take(3)) : "Klasör: " + sonuc.Kok) + yedek;
+        }
+
+        /// <summary>Yedek bilgisayarı seçimi: Polis Vakfı klasörü 10 dakikada bir yalnız yeni ya da değişen dosyalarla oraya kopyalanır.</summary>
+        void YedekSec()
+        {
+            if (pcListesi == null) { MesajKutusu.Bilgi(UstPencere(this), "Yedek", "Yedekleme yalnız Sem Ajan panelinde kullanılabilir (bu deneme penceresinde ağa bağlanılmaz).", false); return; }
+            var h = pcListesi(); var yon = Izleme.YoneticiBul(h);
+            var adaylar = h.Where(x => yon == null || !x.Ad.Equals(yon.Ad, StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.Baslik).ToList();
+            string yad, yip; PvYedek.Oku(out yad, out yip);
+            var secenekler = adaylar.Select(x => (x.Baslik + (x.Acik ? "" : " (kapalı)") + (x.Ad.Equals(yad, StringComparison.OrdinalIgnoreCase) ? " · seçili" : ""), x.Ip, Ik.Masaustu)).ToList();
+            secenekler.Add(("Yedeklemeyi kapat", "Seçili yedek bilgisayarı kaldırılır; var olan yedek dosyaları yerinde kalır", Ik.Kapat));
+            int i = MesajKutusu.Secim(UstPencere(this), "Yedek bilgisayarı", "Polis Vakfı klasörü (evraklar ve öğrenci bilgileri) seçtiğiniz bilgisayara kopyalanır. Yedek bilgisayarında Sem'in güncel sürümü olmalı. Dosyalar şifreli bağlantıyla gider ve orada yalnız yöneticiler görebilir.", secenekler.ToArray());
+            if (i < 0) return;
+            if (i >= adaylar.Count) { PvYedek.Sec("", ""); kaydet("Polis Vakfı: yedekleme kapatıldı", 0); DurumYaz(); return; }
+            PvYedek.Sec(adaylar[i].Ad, adaylar[i].Ip);
+            kaydet("Polis Vakfı: yedek bilgisayarı " + adaylar[i].Baslik + " seçildi", 1);
+            PvYedek.Durum = "Yedek: " + adaylar[i].Baslik + ", kopyalama başlıyor…";
+            PvYedek.Simdi(() => KokKlasor()); DurumYaz();
         }
 
         /// <summary>Bordro sekmesi: 2026-06'dan, en son BEP ya da fatura olan aya kadar.</summary>

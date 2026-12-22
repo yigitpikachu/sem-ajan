@@ -392,6 +392,7 @@ namespace Sem.Yonetici
             try { SorunRozeti(); } catch { }
             try { SaglikTaramasiKur(); } catch { }
             try { OzellikZamaniKur(); } catch { }
+            try { PvYedek.Olay = (m, t) => Kaydet(m, t); PvYedek.Baslat(() => PolisVakfiForm.KokKlasor()); } catch { }
             Task.Run(() =>
             {
                 try { var s2 = Guncelleme.SonSurum(); if (s2.YeniMi) BeginInvoke((Action)(() => { menuGuncelle.Rozet = "Yeni"; menuGuncelle.Invalidate(); Tost("Yeni sürüm hazır: " + s2.Numara + ". Yan menüden \"Güncellemeler\"e tıklayın."); })); }
@@ -730,7 +731,7 @@ namespace Sem.Yonetici
                 else if (i == 5) f = new SorunlarForm { Degisti = SorunRozeti, Kaydet = (m, t) => Kaydet(m, t), PcBul = ad => { lock (pcKilit) return pcler.FirstOrDefault(p => p.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase)); } };
                 else if (i == 7) f = new SaglikForm(h, (s, t) => Kaydet(s, t), SaglikRozeti);
                 else if (i == 8) f = new RaporlarForm(h, ayarlar, (s, t) => Kaydet(s, t));
-                else if (i == 9) f = new PolisVakfiForm((s, t) => Kaydet(s, t));
+                else if (i == 9) f = new PolisVakfiForm((s, t) => Kaydet(s, t), () => { lock (pcKilit) return pcler.ToList(); });
                 else f = new LisansForm(h.Where(p => p.Acik).ToList());
                 SayfaIcerigi(sayfalar[i], f);
                 if (i == 5) SorunRozeti();
