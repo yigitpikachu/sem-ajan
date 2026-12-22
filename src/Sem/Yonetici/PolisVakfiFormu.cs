@@ -30,7 +30,7 @@ namespace Sem.Yonetici
         int bolum;   // 0: giriş, 1: Polis Vakfı, 2: Evde destek
         readonly System.Windows.Forms.Timer durumZamani = new System.Windows.Forms.Timer { Interval = 15000 };
         readonly Label ozet, durum;
-        readonly Buton yenile, klasorSec, onceki, sonraki, kopyala, evrakEkle, yedekDugme;
+        readonly Buton yenile, klasorSec, onceki, sonraki, kopyala, evrakEkle, yedekDugme, goruntu;
         readonly Hap sekmeEvrak, sekmeBordro, sekmeOgr;
         readonly PvOgrenciPaneli ogrPanel;
         readonly Panel kaydirma;
@@ -67,12 +67,14 @@ namespace Sem.Yonetici
             yedekDugme = new Buton("Yedek", Ik.Kalkan, ButonTuru.Ikincil);
             klasorSec = new Buton("Klasör", Ik.Klasor, ButonTuru.Ikincil);
             kopyala = new Buton("Hatırlatma metnini kopyala", Ik.Kopyala, ButonTuru.Birincil) { Visible = false };
+            goruntu = new Buton("Görüntüsünü kopyala", Ik.Fotograf, ButonTuru.Ikincil) { Visible = false };
             kaydirma = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
             cizim = new PvCizim(this);
             ogrPanel = new PvOgrenciPaneli(() => KokKlasor(), () => Tara(), (m, t) => kaydet(m, t)) { Visible = false };
             ogrPanel.RaporAc = RaporAc;
             kaydirma.Controls.Add(cizim);
-            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, evrakEkle, yedekDugme, kaydirma, ogrPanel, geri, kartVakif, kartEvde });
+            Icerik.Controls.AddRange(new Control[] { ozet, durum, sekmeEvrak, sekmeBordro, sekmeOgr, onceki, sonraki, yenile, klasorSec, kopyala, evrakEkle, yedekDugme, kaydirma, ogrPanel, geri, kartVakif, kartEvde, goruntu });
+            goruntu.Click += (s, e) => GoruntuKopyala();
             geri.Click += (s, e) => BolumSec(0);
             kartVakif.Click += (s, e) => BolumSec(1);
             kartEvde.Click += (s, e) => BolumSec(2);
@@ -121,6 +123,7 @@ namespace Sem.Yonetici
             onceki.SetBounds(p, y2, Tema.S(34), bh);
             sonraki.SetBounds(p + Tema.S(40), y2, Tema.S(34), bh);
             kopyala.SetBounds(p, y2, Tema.S(220), bh);
+            goruntu.SetBounds(kopyala.Right + Tema.S(6), y2, Tema.S(180), bh);
             int y3 = y2 + bh + Tema.S(6);
             ozet.SetBounds(p, y3, w - 2 * p, Tema.S(24));
             kaydirma.SetBounds(p, y3 + Tema.S(28), w - 2 * p, Math.Max(40, h - (y3 + Tema.S(28)) - Tema.S(28)));
@@ -142,7 +145,7 @@ namespace Sem.Yonetici
             evrakEkle.Visible = b == 1;
             if (b == 0)
             {
-                ogrPanel.Visible = ozet.Visible = kaydirma.Visible = kopyala.Visible = onceki.Visible = sonraki.Visible = false;
+                ogrPanel.Visible = ozet.Visible = kaydirma.Visible = kopyala.Visible = goruntu.Visible = onceki.Visible = sonraki.Visible = false;
                 KartlariYaz();
                 return;
             }
@@ -272,7 +275,7 @@ namespace Sem.Yonetici
             bordroSekmesi = bordro; sekmeEvrak.Secili = !bordro; sekmeBordro.Secili = bordro; sekmeOgr.Secili = false;
             sekmeEvrak.Invalidate(); sekmeBordro.Invalidate(); sekmeOgr.Invalidate();
             ogrPanel.Visible = false; ozet.Visible = kaydirma.Visible = true;
-            kopyala.Visible = bordro; onceki.Visible = sonraki.Visible = !bordro;
+            kopyala.Visible = goruntu.Visible = bordro; onceki.Visible = sonraki.Visible = !bordro;
             Cizdir();
         }
 
@@ -280,7 +283,7 @@ namespace Sem.Yonetici
         {
             sekmeEvrak.Secili = sekmeBordro.Secili = false; sekmeOgr.Secili = true;
             sekmeEvrak.Invalidate(); sekmeBordro.Invalidate(); sekmeOgr.Invalidate();
-            kopyala.Visible = onceki.Visible = sonraki.Visible = false;
+            kopyala.Visible = goruntu.Visible = onceki.Visible = sonraki.Visible = false;
             ozet.Visible = kaydirma.Visible = false; ogrPanel.Visible = true; ogrPanel.BringToFront();
             ogrPanel.Yukle();
         }
@@ -498,6 +501,19 @@ namespace Sem.Yonetici
             catch (Exception e) { kaydet("Kopyalanamadı: " + e.Message, 2); }
         }
 
+        /// <summary>Eksik bordro tablosunun tamamını (kaydırma gerekse de) resim olarak panoya kopyalar.</summary>
+        void GoruntuKopyala()
+        {
+            if (cizim.BordroSayisi == 0) { MesajKutusu.Bilgi(UstPencere(this), "Eksik bordro yok", "Bütün öğrencilerin bordroları tam.", false); return; }
+            try
+            {
+                using (var resim = cizim.BordroResmi()) Clipboard.SetImage(resim);
+                durum.Text = "Görüntü kopyalandı. WhatsApp'ta ya da e-postada Ctrl+V ile yapıştırın.";
+                kaydet("Polis Vakfı: eksik bordro tablosunun görüntüsü kopyalandı", 1);
+            }
+            catch (Exception e) { MesajKutusu.Bilgi(UstPencere(this), "Kopyalanamadı", e.Message, true); }
+        }
+
         internal void KlasorAc(string yol)
         {
             try { if (Directory.Exists(yol)) Process.Start("explorer.exe", "\"" + yol + "\""); }
@@ -512,6 +528,27 @@ namespace Sem.Yonetici
             readonly PolisVakfiForm ust;
             PvSonuc sonuc = new PvSonuc(); List<string> aylar = new List<string>(); List<PvMantik.BordroSatiri> bordro = new List<PvMantik.BordroSatiri>(); bool bordroModu;
             string sonIpucu = "";
+            bool resimIcin;
+            public int BordroSayisi => bordro.Count;
+
+            /// <summary>Başlıklı, beyaz zeminli tablo resmi ("WhatsApp'ta hatırlat" bağlantıları olmadan).</summary>
+            public Bitmap BordroResmi()
+            {
+                int bas = Tema.S(44), yuk = bas + BaslikYuksekligi + bordro.Sum(x => BordroYuksekligi(x, Width)) + Tema.S(10);
+                int gen = Width - BagGenisligi;
+                var resim = new Bitmap(gen, yuk);
+                using (var g = Graphics.FromImage(resim))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+                    g.Clear(Color.White);
+                    Metin(g, "Polis Vakfı · Bordrosu eksik öğrenciler · " + DateTime.Today.ToString("dd.MM.yyyy"),
+                        new Rectangle(Tema.S(6), 0, gen - Tema.S(12), bas), Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, StringAlignment.Near);
+                    g.TranslateTransform(0, bas);
+                    resimIcin = true;
+                    try { BordroCiz(g); } finally { resimIcin = false; }
+                }
+                return resim;
+            }
             Dictionary<string, PvEk.AyToplami> toplamlar = new Dictionary<string, PvEk.AyToplami>();
 
             public PvCizim(PolisVakfiForm ust)
@@ -632,9 +669,9 @@ namespace Sem.Yonetici
             void BordroCiz(Graphics g)
             {
                 var kalin = Tema.YaziKalin(Tema.Pt.Govde); var yazi = Tema.Yazi(Tema.Pt.Govde);
-                Metin(g, "Öğrenci", new Rectangle(Tema.S(6), 0, AdGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
-                Metin(g, "Veli", new Rectangle(AdGenisligi, 0, VeliGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
-                Metin(g, "Bordrosu eksik aylar (o ay BEP ya da faturası olanlar)", new Rectangle(AdGenisligi + VeliGenisligi, 0, Width - AdGenisligi - VeliGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
+                Metin(g, "Öğrenci", new Rectangle(Tema.S(6), 0, BordroAdGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
+                Metin(g, "Veli", new Rectangle(BordroAdGenisligi, 0, VeliGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
+                Metin(g, "Bordrosu eksik aylar (o ay BEP ya da faturası olanlar)", new Rectangle(BordroAdGenisligi + VeliGenisligi, 0, Width - BordroAdGenisligi - VeliGenisligi, BaslikYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.Yazi2, StringAlignment.Near);
                 using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, BaslikYuksekligi, Width, BaslikYuksekligi);
                 int y = BaslikYuksekligi;
                 if (bordro.Count == 0)
@@ -644,16 +681,16 @@ namespace Sem.Yonetici
                 }
                 foreach (var s in bordro)
                 {
-                    Metin(g, s.Ogrenci, new Rectangle(Tema.S(6), y, AdGenisligi - Tema.S(10), SatirYuksekligi), kalin, Renk.Yazi, StringAlignment.Near);
+                    Metin(g, s.Ogrenci, new Rectangle(Tema.S(6), y, BordroAdGenisligi - Tema.S(10), SatirYuksekligi), kalin, Renk.Yazi, StringAlignment.Near);
                     var veli = ust.VeliKaydi(s.Ogrenci);
-                    Metin(g, veli == null || veli.Veli == "" ? "—" : veli.Veli, new Rectangle(AdGenisligi, y + Tema.S(4), VeliGenisligi - Tema.S(8), Tema.S(20)), yazi, Renk.Yazi, StringAlignment.Near);
-                    Metin(g, veli == null || veli.Telefon == "" ? "telefon yok" : veli.Telefon, new Rectangle(AdGenisligi, y + Tema.S(23), VeliGenisligi - Tema.S(8), Tema.S(18)), Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi3, StringAlignment.Near);
-                    Metin(g, "WhatsApp'ta hatırlat", new Rectangle(Width - BagGenisligi, y, BagGenisligi - Tema.S(8), SatirYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.YesilKoyu, StringAlignment.Far);
+                    Metin(g, veli == null || veli.Veli == "" ? "—" : veli.Veli, new Rectangle(BordroAdGenisligi, y + Tema.S(4), VeliGenisligi - Tema.S(8), Tema.S(20)), yazi, Renk.Yazi, StringAlignment.Near);
+                    Metin(g, veli == null || veli.Telefon == "" ? "telefon yok" : veli.Telefon, new Rectangle(BordroAdGenisligi, y + Tema.S(23), VeliGenisligi - Tema.S(8), Tema.S(18)), Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi3, StringAlignment.Near);
+                    if (!resimIcin) Metin(g, "WhatsApp'ta hatırlat", new Rectangle(Width - BagGenisligi, y, BagGenisligi - Tema.S(8), SatirYuksekligi), Tema.YaziKalin(Tema.Pt.Ikincil), Renk.YesilKoyu, StringAlignment.Far);
                     foreach (var (kod, r) in Kutular(s, Width))
                     {
                         var rr = r; rr.Offset(0, y);
                         using (var yol = Yuvarlak(rr, Tema.S(6))) using (var b = new SolidBrush(Renk.Ton(Renk.Hata, 0.10))) g.FillPath(b, yol);
-                        Metin(g, PvMantik.KisaAyAdi(kod), rr, yazi, Renk.HataKoyu, StringAlignment.Center);
+                        Metin(g, PvMantik.KisaAyAdi(kod), rr, Tema.Yazi(Tema.Pt.Ikincil), Renk.HataKoyu, StringAlignment.Center);
                     }
                     int h = BordroYuksekligi(s, Width);
                     using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, y + h, Width, y + h);
@@ -665,14 +702,14 @@ namespace Sem.Yonetici
             List<(string kod, Rectangle r)> Kutular(PvMantik.BordroSatiri s, int genislik)
             {
                 var sonuc = new List<(string, Rectangle)>();
-                var yazi = Tema.Yazi(Tema.Pt.Govde);
-                int ilk = AdGenisligi + VeliGenisligi, son = genislik - BagGenisligi - Tema.S(8), x = ilk, y = Tema.S(10), yuk = SatirYuksekligi - Tema.S(20);
+                var yazi = Tema.Yazi(Tema.Pt.Ikincil);
+                int ilk = BordroAdGenisligi + VeliGenisligi, son = genislik - BagGenisligi - Tema.S(8), x = ilk, y = Tema.S(10), yuk = SatirYuksekligi - Tema.S(20);
                 foreach (var k in s.Aylar)
                 {
-                    int w = TextRenderer.MeasureText(PvMantik.KisaAyAdi(k), yazi).Width + Tema.S(16);
-                    if (x > ilk && x + w > son) { x = ilk; y += yuk + Tema.S(6); }
+                    int w = TextRenderer.MeasureText(PvMantik.KisaAyAdi(k), yazi).Width + Tema.S(8);
+                    if (x > ilk && x + w > son) { x = ilk; y += yuk + Tema.S(4); }
                     sonuc.Add((k, new Rectangle(x, y, w, yuk)));
-                    x += w + Tema.S(6);
+                    x += w + Tema.S(4);
                 }
                 return sonuc;
             }
@@ -683,14 +720,16 @@ namespace Sem.Yonetici
                 return k.Count == 0 ? SatirYuksekligi : Math.Max(SatirYuksekligi, k[k.Count - 1].r.Bottom + Tema.S(10));
             }
 
-            int VeliGenisligi => Tema.S(190);
-            int BagGenisligi => Tema.S(150);
+            // Bordro sekmesinin sütunları: aylar tek satıra sığsın diye dar
+            int BordroAdGenisligi => Tema.S(180);
+            int VeliGenisligi => Tema.S(160);
+            int BagGenisligi => Tema.S(140);
 
             /// <summary>Bordro sekmesinde farenin üstündeki satır: veli adı ya da "WhatsApp'ta hatırlat".</summary>
             PvMantik.BordroSatiri Hatirlat(Point p)
             {
                 if (!bordroModu || p.Y < BaslikYuksekligi) return null;
-                if (!((p.X >= AdGenisligi && p.X < AdGenisligi + VeliGenisligi) || p.X >= Width - BagGenisligi)) return null;
+                if (!((p.X >= BordroAdGenisligi && p.X < BordroAdGenisligi + VeliGenisligi) || p.X >= Width - BagGenisligi)) return null;
                 int y = BaslikYuksekligi;
                 foreach (var s in bordro)
                 {
