@@ -138,11 +138,11 @@ namespace Sem.Yonetici
                     var d = a.Durum;
                     if (d == PvAyDurum.Tam) tam++;
                     else if (d == PvAyDurum.Eksik) { eksikAy++; eksikBelge += a.Eksikler.Count; }
-                    if (d != PvAyDurum.Gerekmiyor) sorun += a.Sorunlu.Count();
+                    if (d != PvAyDurum.Gerekmiyor) sorun += a.Sorunlu.Count() + a.Cift.Count;
                 }
             var bordro = PvMantik.EksikBordrolar(sonuc, aylar);
             ozet.Text = sonuc.Ogrenciler.Count + " öğrenci   ·   " + tam + " ay tam   ·   " + eksikAy + " ay eksik (" + eksikBelge + " belge)   ·   " + bordro.Sum(b => b.Aylar.Count) + " bordro bekliyor"
-                        + (sorun > 0 ? "   ·   " + sorun + " dosya yükleme için uygun değil" : "");
+                        + (sorun > 0 ? "   ·   " + sorun + " uyarı (uygun olmayan ya da çift dosya)" : "");
             durum.Text = sonuc.Uyarilar.Count > 0 ? "Uyarı: " + string.Join("; ", sonuc.Uyarilar.Take(3)) : "Klasör: " + sonuc.Kok + "   (yalnız okunur, dosyalar değiştirilmez)";
             cizim.Guncelle(sonuc, aylar, bordro, bordroSekmesi);
             kaydirma.AutoScrollPosition = new Point(0, 0);
@@ -250,7 +250,7 @@ namespace Sem.Yonetici
                 // Gösterge
                 int ly = y + Tema.S(14), lx = Tema.S(6);
                 lx = Gosterge(g, lx, ly, Renk.Yesil, "var", kucuk); lx = Gosterge(g, lx, ly, Renk.Hata, "eksik", kucuk);
-                lx = Gosterge(g, lx, ly, Renk.Turuncu, "var ama yüklenemez (PDF değil ya da 2 MB üstü)", kucuk);
+                lx = Gosterge(g, lx, ly, Renk.Turuncu, "uyarı: PDF değil, 2 MB üstü ya da aynı belgeden iki dosya", kucuk);
                 Metin(g, "Gri: o ay BEP ya da fatura yok, atlanır.   Sıra: Bordro, BEP Vakıf, BEP MEB / RAM, Fatura MEB, Fatura Vakıf.   Hücreye çift tıklayınca klasör açılır.",
                     new Rectangle(Tema.S(6), ly + Tema.S(20), Width - Tema.S(12), Tema.S(20)), kucuk, Renk.Yazi3, StringAlignment.Near);
             }
@@ -281,7 +281,7 @@ namespace Sem.Yonetici
                 {
                     int cx = x0 + (i % 3) * (d + bosluk), cy = y0 + (i / 3) * (d + bosluk);
                     Color c = Renk.Hata;
-                    if (a.Var(turler[i])) c = a.Dosyalar[turler[i]].Any(x => !x.Pdf || x.Buyuk) ? Renk.Turuncu : Renk.Yesil;
+                    if (a.Var(turler[i])) c = a.Dosyalar[turler[i]].Any(x => !x.Pdf || x.Buyuk) || a.Dosyalar[turler[i]].Count > 1 ? Renk.Turuncu : Renk.Yesil;
                     using (var b = new SolidBrush(c)) g.FillEllipse(b, cx, cy, d, d);
                 }
             }
@@ -340,6 +340,7 @@ namespace Sem.Yonetici
                         if (a.Eksikler.Count == 0) t += "\nBütün belgeler tam.";
                         else t += "\nEksik: " + string.Join(", ", a.Eksikler.Select(PvMantik.TurAdi));
                         foreach (var d in a.Sorunlu) t += "\n" + Path.GetFileName(d.Yol) + (d.Pdf ? "" : " (PDF değil)") + (d.Buyuk ? " (2 MB üstü)" : "");
+                        foreach (var c in a.Cift) t += "\nÇift dosya: " + PvMantik.TurAdi(c) + " için " + a.Dosyalar[c].Count + " dosya var";
                         foreach (var n in a.Taninmayan) t += "\nTanınmayan dosya: " + n;
                         t += "\nÇift tıklayınca klasör açılır.";
                     }

@@ -59,6 +59,8 @@ namespace Sem.PolisVakfi
         }
 
         public List<PvTur> Eksikler => Gerekli.Where(t => !Var(t)).ToList();
+        /// <summary>Aynı belgeden birden fazla dosya olan türler: hangisinin yükleneceği belli olmadığı için uyarılır.</summary>
+        public List<PvTur> Cift => Dosyalar.Where(k => k.Value.Count > 1).Select(k => k.Key).OrderBy(t => (int)t).ToList();
         /// <summary>Var ama siteye olduğu gibi yüklenemeyecek dosyalar (PDF değil ya da 2 MB üstü).</summary>
         public IEnumerable<PvDosya> Sorunlu => Hepsi.Where(d => !d.Pdf || d.Buyuk);
     }

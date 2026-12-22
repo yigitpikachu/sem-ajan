@@ -150,3 +150,21 @@ public class PvMantikTests
     public void Olmayan_klasor_uyari_verir_hata_vermez()
         => Assert.Single(PvMantik.Tara(Path.Combine(Path.GetTempPath(), "yok_" + Guid.NewGuid().ToString("N"))).Uyarilar);
 }
+
+public class PvCiftTests
+{
+    [Fact]
+    public void Ayni_belgeden_iki_dosya_cift_diye_isaretlenir()
+    {
+        var kok = Path.Combine(Path.GetTempPath(), "pv_" + Guid.NewGuid().ToString("N"));
+        var ay = Path.Combine(kok, "O", "2026", "2026-06"); Directory.CreateDirectory(ay);
+        File.WriteAllBytes(Path.Combine(ay, "5 FATURA MEB.pdf"), new byte[5]);
+        File.WriteAllBytes(Path.Combine(ay, "O 06 FATURA MEB.pdf"), new byte[5]);
+        try
+        {
+            var a = PvMantik.Tara(kok).Ogrenciler[0].Ay("2026-06");
+            Assert.Equal(new[] { PvTur.FaturaMeb }, a.Cift.ToArray());
+        }
+        finally { Directory.Delete(kok, true); }
+    }
+}
