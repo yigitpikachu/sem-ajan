@@ -43,9 +43,15 @@ namespace Sem.PolisVakfi
 
             // ---- öğrenci
             var tcAday = new List<PvKisi>();
-            foreach (Match m in Regex.Matches(tek.Replace(" ", ""), @"\d{11}"))
-                foreach (var k in kisiler.Where(x => x.Tc == m.Value))
+            // Her başlangıç noktasından, rakamlar arasında en çok birer boşlukla 11 rakam (OCR "123 456 789 01" yazabilir);
+            // örtüşen pencereler de denenir, böylece yan yana duran başka sayılar (yıl, tarih) TC'yi bozmaz.
+            foreach (Match m in Regex.Matches(tek, @"(?=(\d(?:\s?\d){10}))"))
+            {
+                var aday = m.Groups[1].Value.Replace(" ", "");
+                if (aday.Length != 11) continue;
+                foreach (var k in kisiler.Where(x => x.Tc == aday))
                     if (!tcAday.Contains(k)) tcAday.Add(k);
+            }
             var adAday = kisiler.Where(k => AdVar(tek, k.Ad)).ToList();
             if (tcAday.Count == 1)
             {
