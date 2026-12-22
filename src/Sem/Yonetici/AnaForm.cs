@@ -31,8 +31,8 @@ namespace Sem.Yonetici
         bool gorunurIzin, oturumAcik, cikiliyor, tepsiBilgisiVerildi, basladi;
 
         // Görünüm (Tasarım B): yan menü | araç çubuğu + sayfa. Bilgisayarlar sayfası: liste + denetçi (varsayılan) ya da kart ızgarası.
-        readonly Panel yan, arac, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor;
-        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuEkle, menuSifre, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor;
+        readonly Panel yan, arac, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis;
+        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuEkle, menuSifre, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis;
         readonly Label yonetimBaslik, merkezBaslik;
         readonly Izgara izgara;
         readonly Panel izgaraKutu, listeKutu;
@@ -94,6 +94,7 @@ namespace Sem.Yonetici
             merkezBaslik = Yazi.Bolum("Merkez"); merkezBaslik.BackColor = Renk.YanMenu; yan.Controls.Add(merkezBaslik);
             menuSaglik = menu("Sağlık", Ik.Kalp);
             menuRapor = menu("Raporlar", Ik.Belge);
+            menuPolis = menu("Polis Vakfı", Ik.Kitap);
             menuYazici = menu("Yazıcı", Ik.YaziciIk);
             menuAg = menu("İnternet ve ağ", Ik.Wifi);
             menuSorun = menu("Sorunlar", Ik.Uyari);
@@ -215,9 +216,10 @@ namespace Sem.Yonetici
             sayfaLisans = SayfaOlustur("Merkez", "Lisanslar", "Windows ve Office lisans durumu", out var lbas);
             sayfaSaglik = SayfaOlustur("Merkez", "Sağlık", "Teşhis özeti ve toplu bakım", out var hbas);
             sayfaRapor = SayfaOlustur("Merkez", "Raporlar", "ÇÖZGER ve RAM raporları, ad soyadla klasörlenmiş", out var rbas);
+            sayfaPolis = SayfaOlustur("Merkez", "Polis Vakfı", "Hangi evrak eksik, hangi öğrencinin bordrosu gerekli", out var pvbas);
 
             Controls.Add(sayfaPc); Controls.Add(sayfaDuyuru); Controls.Add(sayfaKayit);
-            Controls.Add(sayfaYazici); Controls.Add(sayfaAg); Controls.Add(sayfaSorun); Controls.Add(sayfaLisans); Controls.Add(sayfaSaglik); Controls.Add(sayfaRapor);
+            Controls.Add(sayfaYazici); Controls.Add(sayfaAg); Controls.Add(sayfaSorun); Controls.Add(sayfaLisans); Controls.Add(sayfaSaglik); Controls.Add(sayfaRapor); Controls.Add(sayfaPolis);
             Controls.Add(arac); Controls.Add(yan);
             Controls.Add(tost); tost.BringToFront();
             // Boş yerden tutup taşıma, çift tıklayınca büyütme (başlık çubuğu yerine)
@@ -232,6 +234,7 @@ namespace Sem.Yonetici
             menuLisans.Click += (s, e) => SayfaGoster(6);
             menuSaglik.Click += (s, e) => SayfaGoster(7);
             menuRapor.Click += (s, e) => SayfaGoster(8);
+            menuPolis.Click += (s, e) => SayfaGoster(9);
             menuEkle.Click += (s, e) => Guvenli(BilgisayarEkle);
             menuSifre.Click += (s, e) => Guvenli(SifreDegistir);
             menuGuncelle.Click += (s, e) => Guvenli(Guncellemeler);
@@ -514,7 +517,7 @@ namespace Sem.Yonetici
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; KoseleriAyarla(); }
         bool boyutlaniyor;
-        IEnumerable<Control> BoyutPanelleri() => new Control[] { yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, izgara }.Where(c => c != null);
+        IEnumerable<Control> BoyutPanelleri() => new Control[] { yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis, izgara }.Where(c => c != null);
         bool Gorunur => Visible && WindowState != FormWindowState.Minimized;
         FormWindowState oncekiDurum = FormWindowState.Normal;
         protected override void OnResize(EventArgs e)
@@ -704,8 +707,8 @@ namespace Sem.Yonetici
         {
             if (i == 1 && !ayarlar.Duyurular) i = 0;
             if (i == 3 && !ayarlar.Yazici) i = 0;
-            var sayfalar = new[] { sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor };
-            var menuler = new[] { menuPc, menuDuyuru, menuKayit, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor };
+            var sayfalar = new[] { sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis };
+            var menuler = new[] { menuPc, menuDuyuru, menuKayit, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis };
             for (int k = 0; k < sayfalar.Length; k++)
             {
                 // Merkez sayfaları her açılışta yeni verilerle kurulur; ayrılınca boşaltılır
@@ -727,6 +730,7 @@ namespace Sem.Yonetici
                 else if (i == 5) f = new SorunlarForm { Degisti = SorunRozeti, Kaydet = (m, t) => Kaydet(m, t), PcBul = ad => { lock (pcKilit) return pcler.FirstOrDefault(p => p.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase)); } };
                 else if (i == 7) f = new SaglikForm(h, (s, t) => Kaydet(s, t), SaglikRozeti);
                 else if (i == 8) f = new RaporlarForm(h, ayarlar, (s, t) => Kaydet(s, t));
+                else if (i == 9) f = new PolisVakfiForm((s, t) => Kaydet(s, t));
                 else f = new LisansForm(h.Where(p => p.Acik).ToList());
                 SayfaIcerigi(sayfalar[i], f);
                 if (i == 5) SorunRozeti();
@@ -912,7 +916,7 @@ namespace Sem.Yonetici
             }
             y += Tema.S(14);
             merkezBaslik.Location = new Point(Tema.S(20), y); y += Tema.S(20);
-            foreach (var m in new[] { menuSaglik, menuRapor, menuYazici, menuAg, menuSorun, menuLisans })
+            foreach (var m in new[] { menuSaglik, menuRapor, menuPolis, menuYazici, menuAg, menuSorun, menuLisans })
             {
                 bool gorunsun = m != menuYazici || ayarlar.Yazici;
                 m.Visible = gorunsun;
