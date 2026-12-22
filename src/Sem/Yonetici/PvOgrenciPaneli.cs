@@ -32,6 +32,8 @@ namespace Sem.Yonetici
         List<Satir> hepsi = new List<Satir>();
         bool evde, ayrilan;                 // hangi bölüm, hangi liste
         List<PvRapor> raporlar = new List<PvRapor>();
+        /// <summary>Profildeki "Evrakları gör": öğrencinin ay ekranı.</summary>
+        public Action<string> EvraklariAc;
         /// <summary>Arşivden bir raporu açar (yalnız Sem Ajan panelinde).</summary>
         public Action<PvRapor> RaporAc;
 
@@ -47,7 +49,7 @@ namespace Sem.Yonetici
 
         // profil görünümü
         readonly Panel profilSayfasi = new Panel { Visible = false }, kaydirma = new Panel { AutoScroll = true }, alanKutusu = new Panel();
-        readonly Buton geri, kaydetDugme, pasifDugme, klasorDugme, sicilKopyala, telefonKopyala, adresKopyala;
+        readonly Buton geri, kaydetDugme, pasifDugme, klasorDugme, evrakDugme, sicilKopyala, telefonKopyala, adresKopyala;
         readonly Label baslik, bilgi;
         readonly Panel ramKutusu = new Panel { BackColor = Color.Transparent };
         readonly Giris ad = new Giris { Ipucu = "Ad Soyad" }, tc = new Giris { Ipucu = "11 haneli TC" }, veli = new Giris { Ipucu = "Veli adı soyadı" },
@@ -82,6 +84,7 @@ namespace Sem.Yonetici
             kaydetDugme = new Buton("Kaydet", Ik.Tik, ButonTuru.Birincil);
             pasifDugme = new Buton("Pasife al", Ik.Eksi, ButonTuru.Ikincil);
             klasorDugme = new Buton("Klasörü aç", Ik.KlasorAc, ButonTuru.Ikincil);
+            evrakDugme = new Buton("Evrakları gör", Ik.Belge, ButonTuru.Ikincil);
             baslik = Yazi.Etiket("", Tema.Pt.Baslik, true, null, false); baslik.AutoEllipsis = true;
             bilgi = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); bilgi.AutoEllipsis = true;
             etiketler = new[] { "Ad Soyad", "TC kimlik no", "Veli", "Veli TC", "Sicil no", "Telefon", "Adres", "Not", "RAM raporları" }.Select(t => Yazi.Etiket(t, Tema.Pt.Etiket, true, Renk.Yazi3)).ToArray();
@@ -91,7 +94,8 @@ namespace Sem.Yonetici
             alanKutusu.Controls.Add(sicilKopyala); alanKutusu.Controls.Add(telefonKopyala);
             adresKopyala = new Buton("", Ik.Kopyala, ButonTuru.Sade); alanKutusu.Controls.Add(adresKopyala);
             kaydirma.Controls.Add(alanKutusu);
-            profilSayfasi.Controls.AddRange(new Control[] { geri, kaydetDugme, pasifDugme, klasorDugme, baslik, bilgi, kaydirma });
+            profilSayfasi.Controls.AddRange(new Control[] { geri, kaydetDugme, pasifDugme, klasorDugme, evrakDugme, baslik, bilgi, kaydirma });
+            evrakDugme.Click += (s, e) => { if (secili != null) EvraklariAc?.Invoke(secili.Ad); };
 
             ekle.Click += (s, e) => YeniBaslat("");
             grupAktif.Click += (s, e) => { ayrilan = false; ListeYenile(null); };
@@ -362,6 +366,7 @@ namespace Sem.Yonetici
             kaydetDugme.SetBounds(p + Tema.S(126), p, Tema.S(96), bh);
             pasifDugme.SetBounds(p + Tema.S(228), p, Tema.S(104), bh);
             klasorDugme.SetBounds(p + Tema.S(338), p, Tema.S(112), bh);
+            evrakDugme.SetBounds(p + Tema.S(456), p, Tema.S(130), bh);
             baslik.SetBounds(p, p + bh + Tema.S(8), w - 2 * p, Tema.S(26));
             bilgi.SetBounds(p, baslik.Bottom, w - 2 * p, Tema.S(20));
             int ust = bilgi.Bottom + Tema.S(6);
@@ -436,7 +441,7 @@ namespace Sem.Yonetici
             baslik.Text = secili.Ad + (secili.Pasif ? " (pasif)" : "");
             bilgi.Text = s.Evde ? s.Ram : "Evrak durumu: " + s.Durum + (s.Ram != "" ? " · " + s.Ram : "");
             kaydetDugme.Text = "Kaydet";
-            pasifDugme.Visible = klasorDugme.Visible = true;
+            pasifDugme.Visible = klasorDugme.Visible = true; evrakDugme.Visible = !evde;
             pasifDugme.Text = secili.Pasif ? "Geri al" : "Pasife al";
             ProfilGoster(); Diz();
         }
@@ -448,7 +453,7 @@ namespace Sem.Yonetici
             baslik.Text = hazirAd == "" ? "Yeni öğrenci" : hazirAd;
             bilgi.Text = hazirAd == "" ? (evde ? "Ad Soyad ve TC zorunlu. Veli, telefon ve adres RAM raporu varsa kendiliğinden dolar." : "Ad Soyad, TC ve sicil no zorunlu. Klasörü ve bu yılın klasörünü kendisi açar.") : "Klasörü var, bilgileri henüz girilmemiş. TC'yi yazıp Ekle'ye basın.";
             kaydetDugme.Text = "Ekle";
-            pasifDugme.Visible = klasorDugme.Visible = false;
+            pasifDugme.Visible = klasorDugme.Visible = evrakDugme.Visible = false;
             ProfilGoster(); Diz();
         }
 

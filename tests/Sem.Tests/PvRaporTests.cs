@@ -97,10 +97,26 @@ namespace Sem.Tests
                 ay.Dosyalar[PvTur.FaturaVakif] = yollar.Select(y => new PvDosya { Yol = y }).ToList();
                 var o = new PvOgrenci { Ad = "x" }; o.Aylar[ay.Kod] = ay; s.Ogrenciler.Add(o);
             }
-            var t = PvEk.FaturaToplamlari(s, y => decimal.TryParse(y, out var d) ? d : (decimal?)null)["2026-06"];
+            var t = PvEk.FaturaToplamlari(s, y => decimal.TryParse(y, out var d)
+                ? new PvFaturaBilgi { Tutar = d, Seans = 2, SeansHesap = d == 250 ? (int?)null : 2 } : null)["2026-06"];
             Assert.Equal(350m, t.Tutar);
             Assert.Equal(2, t.Adet);
             Assert.Equal(1, t.Okunamayan);
+            Assert.Equal(4, t.Seans);
+            Assert.Equal(1, t.Supheli);
+        }
+
+        [Fact]
+        public void SeansIkiYoldanBulunurVeDogrulanir()
+        {
+            var f = PvEk.FaturaOku("1 BİREYSEL EĞİTİM 5 Saat 968,5TL %10,00 484,25TL 4.842,50TL\nÖdenecek Tutar 5.326,75TL");
+            Assert.Equal(5, f.Seans);
+            Assert.Equal(1065.35m, f.SeansBedeli);
+            Assert.Equal(5, f.SeansHesap);
+            Assert.True(f.Dogrulandi);
+            var yanlis = PvEk.FaturaOku("1 BİREYSEL EĞİTİM 4 Saat 968,5TL %10,00 387,40TL\nÖdenecek Tutar 5.326,75TL");
+            Assert.False(yanlis.Dogrulandi);
+            Assert.False(PvEk.FaturaOku("Ödenecek Tutar 100,00TL").Dogrulandi);
         }
 
         [Fact]
@@ -183,5 +199,48 @@ namespace Sem.Tests
         [InlineData("/v/CLAUDE/2026.pdf", false)]
         [InlineData("/baska/2026/x.pdf", false)]
         public void YerlesmisDosyaAdlandirilmaz(string yol, bool beklenen) => Assert.Equal(beklenen, PvEk.Yerlesmis("/v", yol));
+    }
+}
+
+namespace Sem.Tests
+{
+    public class PvBelgeTests
+    {
+        [Fact]
+        public void AyinBelgeleriSiraylaEksiklerArsivRamVeTaninmayanDahil()
+        {
+            var a = new PvAy { Kod = "2026-08", Klasor = "k" };
+            a.Dosyalar[PvTur.Bordro] = new List<PvDosya> { new PvDosya { Yol = "1 BORDRO.pdf", Tur = PvTur.Bordro, Pdf = true } };
+            a.ArsivRam.Add(new PvRapor { Id = "r1", Tarih = "2026-01-05" });
+            a.Taninmayan.Add("x.pdf");
+            var l = PvBelgeler.Listele(a, a.Kod);
+            Assert.Equal(new PvTur?[] { PvTur.Bordro, PvTur.BepVakif, PvTur.BepMeb, PvTur.Ram, PvTur.FaturaMeb, PvTur.FaturaVakif, null }, l.Select(x => x.Tur).ToArray());
+            Assert.Equal("r1", l[3].RaporId);
+            Assert.True(l[1].Eksik);
+            Assert.False(l[0].Eksik);
+            Assert.All(PvBelgeler.Listele(null, "2026-08"), x => Assert.True(x.Eksik));
+        }
+
+        [Fact]
+        public void KaldirSilmezTasirDisariyaDokunmaz()
+        {
+            var kok = Path.Combine(Path.GetTempPath(), "pv_kaldir_" + Guid.NewGuid().ToString("N"));
+            var ay = Path.Combine(kok, "ADA SINAMA", "2026", "2026-08"); Directory.CreateDirectory(ay);
+            var dis = Path.GetTempFileName();
+            try
+            {
+                var yol = Path.Combine(ay, "1 BORDRO.pdf"); File.WriteAllText(yol, "a");
+                var yeni = PvBelgeler.Kaldir(kok, yol, "Ada Sınama", "2026-08");
+                Assert.False(File.Exists(yol));
+                Assert.True(File.Exists(yeni));
+                File.WriteAllText(yol, "b");
+                Assert.NotEqual(yeni, PvBelgeler.Kaldir(kok, yol, "Ada Sınama", "2026-08"));
+                Assert.Empty(PvMantik.Tara(kok).Ogrenciler[0].Ay("2026-08").Dosyalar);
+                Assert.Single(PvMantik.Tara(kok).Ogrenciler);
+                Assert.Throws<Exception>(() => PvBelgeler.Kaldir(kok, dis, "Ada Sınama", "2026-08"));
+                Assert.True(File.Exists(dis));
+            }
+            finally { Directory.Delete(kok, true); File.Delete(dis); }
+        }
     }
 }
