@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Arayüzsüz mantık dosyaları doğrudan derlenir (WinForms gerekmez) -->
-    <Compile Include="..\..\src\Sem\PolisVakfi\PvMantik.cs" Link="PvMantik.cs" />
+    <Compile Include="..\..\src\Sem\PolisVakfi\*.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
