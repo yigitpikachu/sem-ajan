@@ -1,4 +1,4 @@
-// Merkez > Polis Vakfı: öğrenci x ay ızgarasında hangi evrakın eksik olduğu ve toplu eksik bordro listesi.
+﻿// Merkez > Polis Vakfı: öğrenci x ay ızgarasında hangi evrakın eksik olduğu ve toplu eksik bordro listesi.
 // Klasörler yalnız okunur (hiçbir dosya değiştirilmez, silinmez, taşınmaz). Mantık: PolisVakfi/PvMantik.cs (testli).
 using System;
 using System.Collections.Generic;
@@ -44,7 +44,7 @@ namespace Sem.Yonetici
             SabitBoyut = true; this.kaydet = kaydet; this.pcListesi = pcListesi;
             ozet = Yazi.Etiket("", Tema.Pt.Govde, true); ozet.AutoSize = false; ozet.TextAlign = ContentAlignment.MiddleLeft;
             durum = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); durum.AutoEllipsis = true; durum.TextAlign = ContentAlignment.MiddleLeft;
-            sekmeEvrak = new Buton("Evrak durumu", Ik.Liste, ButonTuru.Ikincil) { Secili = true };
+            sekmeEvrak = new Buton("Evrak durumu", Ik.Liste, ButonTuru.Ikincil);
             sekmeBordro = new Buton("Eksik bordrolar", Ik.Belge, ButonTuru.Ikincil);
             sekmeOgr = new Buton("Öğrenciler", Ik.Kisiler, ButonTuru.Ikincil);
             onceki = new Buton("", Ik.Sol, ButonTuru.Ikincil); sonraki = new Buton("", Ik.Sag, ButonTuru.Ikincil);
@@ -75,7 +75,7 @@ namespace Sem.Yonetici
             cizim.MouseEnter += (s, e) => kaydirma.Focus();
             Icerik.Resize += (s, e) => Diz();
             Diz();
-            Shown += (s, e) => Tara();
+            Shown += (s, e) => { OgrSekmesi(); Tara(); }; // ana sayfa: öğrenci listesi
             Disposed += (s, e) => { ipucu.Dispose(); durumZamani.Stop(); durumZamani.Dispose(); };
         }
 
@@ -89,20 +89,23 @@ namespace Sem.Yonetici
         void Diz()
         {
             int w = Icerik.ClientSize.Width, h = Icerik.ClientSize.Height, p = Tema.S(8), bh = Tema.S(Olcu.ButonKucuk);
+            // 1. satır: sekmeler solda, genel düğmeler sağda. 2. satır: yalnız açık sekmenin düğmeleri (çakışmasın diye ayrı satır)
             int x = p;
-            sekmeEvrak.SetBounds(x, p, Tema.S(130), bh); x += Tema.S(136);
-            sekmeBordro.SetBounds(x, p, Tema.S(140), bh); x += Tema.S(146);
-            sekmeOgr.SetBounds(x, p, Tema.S(110), bh); x += Tema.S(116);
-            bepAyir.SetBounds(x, p, Tema.S(110), bh); x += Tema.S(116);
-            yedekDugme.SetBounds(x, p, Tema.S(90), bh);
+            sekmeOgr.SetBounds(x, p, Tema.S(112), bh); x += Tema.S(118);
+            sekmeEvrak.SetBounds(x, p, Tema.S(132), bh); x += Tema.S(138);
+            sekmeBordro.SetBounds(x, p, Tema.S(140), bh);
             klasorSec.SetBounds(w - p - Tema.S(90), p, Tema.S(90), bh);
-            yenile.SetBounds(w - p - Tema.S(90) - Tema.S(98), p, Tema.S(90), bh);
-            sonraki.SetBounds(w - p - Tema.S(90) - Tema.S(98) - Tema.S(40), p, Tema.S(34), bh);
-            onceki.SetBounds(w - p - Tema.S(90) - Tema.S(98) - Tema.S(80), p, Tema.S(34), bh);
-            kopyala.SetBounds(w - p - Tema.S(90) - Tema.S(98) - Tema.S(80) - Tema.S(8) - Tema.S(220), p, Tema.S(220), bh);
-            ozet.SetBounds(p, p + bh + Tema.S(6), w - 2 * p, Tema.S(26));
-            kaydirma.SetBounds(p, p + bh + Tema.S(36), w - 2 * p, Math.Max(40, h - (p + bh + Tema.S(36)) - Tema.S(28)));
-            ogrPanel.SetBounds(p, p + bh + Tema.S(6), w - 2 * p, Math.Max(40, h - (p + bh + Tema.S(6)) - Tema.S(28)));
+            yenile.SetBounds(w - p - Tema.S(186), p, Tema.S(90), bh);
+            yedekDugme.SetBounds(w - p - Tema.S(282), p, Tema.S(90), bh);
+            int y2 = p + bh + Tema.S(6);
+            onceki.SetBounds(p, y2, Tema.S(34), bh);
+            sonraki.SetBounds(p + Tema.S(40), y2, Tema.S(34), bh);
+            bepAyir.SetBounds(p + Tema.S(82), y2, Tema.S(110), bh);
+            kopyala.SetBounds(p, y2, Tema.S(220), bh);
+            int y3 = y2 + bh + Tema.S(6);
+            ozet.SetBounds(p, y3, w - 2 * p, Tema.S(24));
+            kaydirma.SetBounds(p, y3 + Tema.S(28), w - 2 * p, Math.Max(40, h - (y3 + Tema.S(28)) - Tema.S(28)));
+            ogrPanel.SetBounds(p, y2, w - 2 * p, Math.Max(40, h - y2 - Tema.S(28)));
             durum.SetBounds(p, h - Tema.S(24), w - 2 * p, Tema.S(20));
             cizim.AyarlaBoyut();
         }
@@ -160,14 +163,14 @@ namespace Sem.Yonetici
         {
             bordroSekmesi = bordro; sekmeEvrak.Secili = !bordro; sekmeBordro.Secili = bordro; sekmeOgr.Secili = false;
             ogrPanel.Visible = false; ozet.Visible = kaydirma.Visible = true;
-            kopyala.Visible = bordro; onceki.Visible = sonraki.Visible = !bordro;
+            kopyala.Visible = bordro; onceki.Visible = sonraki.Visible = bepAyir.Visible = !bordro;
             Cizdir();
         }
 
         void OgrSekmesi()
         {
             sekmeEvrak.Secili = sekmeBordro.Secili = false; sekmeOgr.Secili = true;
-            kopyala.Visible = onceki.Visible = sonraki.Visible = false;
+            kopyala.Visible = onceki.Visible = sonraki.Visible = bepAyir.Visible = false;
             ozet.Visible = kaydirma.Visible = false; ogrPanel.Visible = true; ogrPanel.BringToFront();
             ogrPanel.Yukle();
         }
@@ -192,7 +195,7 @@ namespace Sem.Yonetici
             {
                 PvSonuc s;
                 try { s = PvMantik.Tara(kok); } catch (Exception e) { s = new PvSonuc { Kok = kok }; s.Uyarilar.Add("Tarama başarısız: " + e.Message); }
-                try { BeginInvoke(new Action(() => { taraniyor = false; if (IsDisposed) return; sonuc = s; Cizdir(); })); } catch { taraniyor = false; }
+                try { BeginInvoke(new Action(() => { taraniyor = false; if (IsDisposed) return; sonuc = s; Cizdir(); ogrPanel.Tarama(s); })); } catch { taraniyor = false; }
             });
         }
 

@@ -3,7 +3,7 @@
 //   MEB BEP başlığı : "AYLIK BİREYSELLEŞTİRİLMİŞ EĞİTİM, ÇALIŞMA VE REHABİLİTASYON PLANI"
 //   Vakıf BEP başlığı: "BİREYSEL ÇALIŞMA PLANI" ve tabloda "Vakıf"
 //   Öğrenci: TC kimlik no (sağlaması geçerli ve listede olan); olmazsa ad soyad (zayıf, onay ister)
-//   Ay: "Haziran-2026" ya da "Haz.26"
+//   Ay: "Haziran-2026" ya da "Haz.26"; okunamazsa ders tablosundaki tarihlerden (gg.aa.yyyy)
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -63,7 +63,11 @@ namespace Sem.PolisVakfi
             else if (t.Sorun == "") t.Sorun = adAday.Count > 1 ? "ad birden fazla öğrenciye uyuyor" : "öğrenci bulunamadı (TC ve ad okunamadı)";
 
             // ---- ay
-            t.Ay = AyBul(tek) ?? "";
+            var baslikAy = AyBul(tek);
+            var tarihAy = AyTarihlerden(tek);
+            if (baslikAy != null && tarihAy != null && baslikAy != tarihAy)
+            { if (t.Sorun == "") t.Sorun = "başlıktaki ay (" + baslikAy + ") ile ders tarihleri (" + tarihAy + ") uyuşmuyor"; }
+            else t.Ay = baslikAy ?? tarihAy ?? "";
             if (t.Ay == "" && t.Sorun == "") t.Sorun = "ay okunamadı";
             return t;
         }
@@ -82,6 +86,24 @@ namespace Sem.PolisVakfi
                 return y.ToString("0000") + "-" + (i + 1).ToString("00");
             }
             return null;
+        }
+
+        /// <summary>
+        /// Ders tablosundaki tarihlerden (gg.aa.yyyy; noktalar boşluğa çevrilmiş) ay bulur. Başlıktaki "Ağu.26" küçük yazıldığı için
+        /// OCR'da kaybolabiliyor. En az 2 tarih aynı ayda olmalı ve diğer aylardan açıkça fazla olmalı (imza tarihi, doğum tarihi bozmasın).
+        /// </summary>
+        public static string AyTarihlerden(string tekMetin)
+        {
+            var say = new Dictionary<string, int>();
+            foreach (Match m in Regex.Matches(tekMetin, @"(?<!\d)(0?[1-9]|[12]\d|3[01]) ?(0[1-9]|1[0-2]) ?(20(?:2[4-9]|3[0-5]))(?!\d)"))
+            {
+                var kod = m.Groups[3].Value + "-" + m.Groups[2].Value;
+                int n; say.TryGetValue(kod, out n); say[kod] = n + 1;
+            }
+            var sirali = say.OrderByDescending(x => x.Value).ToList();
+            if (sirali.Count == 0 || sirali[0].Value < 2) return null;
+            if (sirali.Count > 1 && sirali[0].Value < 2 * sirali[1].Value) return null;
+            return sirali[0].Key;
         }
 
         /// <summary>Adın bütün sözcükleri metinde var mı (5+ harfli sözcüklerde 1 harf OCR hatası kabul edilir).</summary>

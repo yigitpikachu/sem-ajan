@@ -146,3 +146,20 @@ public class PvBepTests
         using (var w = new StreamWriter(e.Open(), new UTF8Encoding(false))) w.Write(icerik);
     }
 }
+
+public class PvBepTarihTests
+{
+    [Fact]
+    public void Baslikta_ay_okunamazsa_ders_tarihlerinden_bulur()
+    {
+        // imza tarihi (12 09) ve doğum tarihi (2015) sonucu bozmaz
+        var m = "13 12 2015 22 08 2026 10 00 29 08 2026 11 00 28 08 2026 13 00 12 09 2026";
+        Assert.Equal("2026-08", PvBepTani.AyTarihlerden(m));
+    }
+
+    [Theory]
+    [InlineData("12 09 2026")]                                   // tek tarih: yetmez
+    [InlineData("22 08 2026 29 08 2026 05 09 2026 12 09 2026")]   // iki ay eşit: tahmin edilmez
+    [InlineData("hic tarih yok")]
+    public void Emin_degilse_ay_uretmez(string m) => Assert.Null(PvBepTani.AyTarihlerden(m));
+}
