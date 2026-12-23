@@ -1,29 +1,19 @@
-﻿// ============================================================================================================
-// Sem arayüz tasarım dili (Tasarım B, 1.9.x). Bütün pencereler bu dosyadaki ölçü, renk ve yazı tiplerini kullanır.
+// ============================================================================================================
+// Sem arayüz tasarım dili ("Masa"). Bütün pencereler bu dosyadaki ölçü, renk ve yazıları kullanır; pencereye özel değer yok.
+// Kararların nedeni ve kullanım kuralları: DESIGN.md
 //
-// RENK (Renk.*)   Zemin/Yuzey #FFF · YanMenu #F2F2F4 · Alan (çip, arama, kutu zemini) #F4F4F6 · Cizgi (ince çizgi .08)
-//                 CizgiKoyu (.12) · Hover (.045) · Secili (.06) · Yazi #1D1D1F · Yazi2 #6E6E73 · Yazi3 #A1A1A6
-//                 Mavi = vurgu #1C8FD0 (seçili satır dolgusu, birincil düğme) · VurguZemin (vurgu %10)
-//                 Yesil #34A853 · Turuncu #E8890C · Hata #D93B3B (+ ...Koyu: açık zeminde yazı için)
-//                 Logo renkleri (Pembe) yalnız logoda. Renkli şerit ve çok katlı gölge YOK.
-// YAZI            Tema.Yazi(pt) / Tema.YaziKalin(pt): "Segoe UI Variable Text" varsa o, yoksa Segoe UI (Linux önizlemede Inter).
-//                 Ölçek (Tema.Basamak, punto → piksel): 8.25=11px bölüm etiketi · 9=12px ikincil · 9.75=13px gövde ·
-//                 11.25=15px pencere/bölüm başlığı · 14+ büyük sayı. Hazır adlar: Tema.Pt.Etiket/Ikincil/Govde/Baslik.
-//                 11px altı yok. Tek satır yazı Tema.YaziCiz ile çizilir: büyük harf yüksekliğine göre optik ortalanır.
-// ÖLÇÜ (Olcu.*)   Düğme 32 (kompakt 28) · satır/menü öğesi 30 · liste satırı 36 · araç çubuğu 48 · yan menü 192 ·
-//                 denetçi paneli 288 · köşe 8 (düğme, alan, satır, menü öğesi) · 12 (kart, menü), 16 (büyük yüzey) · ikon 16 (küçük 13).
-//                 Hepsi Tema.S(...) ile ölçeklenir (DPI).
-// İKON            Vektör çizgi ikonlar (Ikonlar.cs): Tema.IkonCiz(g, Ik.X, punto, renk, alan) eski çağrılar için;
-//                 yeni kodda Tema.Ikon(g, Ik.X, alan, px, renk). Yazı içinde ⚠ ● ✓ → gibi karakterler kullanılmaz:
-//                 Tema.Nokta (durum noktası), Tema.IkonKare (renkli zeminli ikon) kullanılır.
-// DENETİMLER      Kontroller.cs: Buton (Birincil/Ikincil/Sade/Tehlike…, Secili; BasiliTut), Giris (Ara=true: arama alanı),
-//                 Anahtar (aç/kapa), Adim, Segmentli (sekme/görünüm seçici), KutuListesi (gri kutuda işlem satırları,
-//                 sağda ipucu), AyarGrubu (çerçeveli grup, satırlar ince çizgiyle ayrılır), KartPanel, BosPanel,
-//                 Yazi.Etiket / Yazi.Bolum (11px küçük bölüm etiketi), ModernForm (başlık + AltBaslik, 44px başlık şeridi,
-//                 AltDugmeler), AcilirMenu (Bolum("Başlık"), Ekle(…, ipucu), AltMenu(…), Ayrac), InceKaydirma.Sar.
-//                 Çizim yardımcıları: Tema.Hap (renkli hap), Tema.AnahtarDeger (anahtar-değer satırları), Tema.Ilerleme,
-//                 Tema.IkonKare, Tema.Nokta, Tema.Ayrac, Tema.BosCiz.
-// ÖNİZLEME        Linux'ta ekran görüntüsü: Onizleme.cs başındaki açıklamaya bakın (SEM_ONIZLEME=1 ... Sem.exe /onizleme <klasör>).
+// RENK (Renk.*)   Zemin/Yuzey beyaz · YanMenu #F4F6F8 · Alan (pasif düğme, rozet zemini) · Cizgi / CizgiKoyu (kenarlık) ·
+//                 AlanKenar (yazı alanı kenarı) · Hover · Secili (yan menü) · VurguZemin (seçili satır) · Yazi / Yazi2 / Yazi3
+//                 Mavi #1C8FD0 = yalnız birincil düğme, açık anahtar ve seçim işareti dolgusu
+//                 Vurgu #0B66A3 = mavi yazı, bağlantı, odak halkası, seçili satır çubuğu
+//                 Durum: Yesil / Turuncu / Hata nokta ve dolgu içindir; yazıda ...Koyu karşılığı kullanılır (YaziCiz kendisi çevirir).
+// YAZI            Tema.Yazi(pt) / Tema.YaziKalin(pt). 11 px rozet ve tuş · 12 px ikincil · 13 px gövde · 15 px başlık.
+//                 Yazı ile zemin arasında en az 4,5:1 karşıtlık vardır (birincil düğmedeki beyaz yazı dışında: 3,5:1, yarı kalın).
+// ÖLÇÜ (Olcu.*)   Düğme 32 (kompakt 28) · menü satırı 30 · liste satırı 34 · üst çubuk 52 · yan menü 204 · ayrıntı paneli 296 ·
+//                 köşe 6 (kart 8). Hepsi Tema.S(...) ile ölçeklenir.
+// İKON            Ikonlar.cs, çizgi ikon: Tema.Ikon(g, Ik.X, alan, px, renk).
+// DENETİMLER      Kontroller.cs. Hepsi OdakliDenetim'den gelir: Tab ile gezilir, odak halkası çizer, klavyeyle çalışır.
+// ÖNİZLEME        tools/onizleme.ps1 (görüntü), tools/davranis.ps1 (işlev).
 // ============================================================================================================
 using System;
 using System.Collections.Generic;
@@ -38,43 +28,50 @@ namespace Sem.Arayuz
 {
     public static class Renk
     {
-        // Vurgu ve durum renkleri
-        public static readonly Color Mavi = Color.FromArgb(0x1C, 0x8F, 0xD0);
-        public static readonly Color MaviKoyu = Color.FromArgb(0x18, 0x78, 0xB0);
-        public static readonly Color Yesil = Color.FromArgb(0x34, 0xA8, 0x53);
-        public static readonly Color YesilKoyu = Color.FromArgb(0x2A, 0x8A, 0x45);
-        public static readonly Color Turuncu = Color.FromArgb(0xE8, 0x89, 0x0C);
-        public static readonly Color TuruncuKoyu = Color.FromArgb(0xB8, 0x6A, 0x00);
-        public static readonly Color Hata = Color.FromArgb(0xD9, 0x3B, 0x3B);
-        public static readonly Color HataKoyu = Color.FromArgb(0xB8, 0x2E, 0x2E);
-        /// <summary>Vurgu renginin %10'u (seçili çip, mavi hap zemini).</summary>
-        public static readonly Color VurguZemin = Color.FromArgb(0xE8, 0xF4, 0xFA);
+        static Color R(int rgb) => Color.FromArgb(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
+
+        /// <summary>Birincil düğme, açık anahtar, seçim işareti dolgusu. Yazıda kullanılmaz (Vurgu kullanılır).</summary>
+        public static readonly Color Mavi = R(0x1C8FD0);
+        /// <summary>Mavi yazı, bağlantı, odak halkası, seçili satır çubuğu (beyazda 5,9:1).</summary>
+        public static readonly Color Vurgu = R(0x0B66A3), MaviKoyu = Vurgu;
+        /// <summary>Seçili satır ve mavi rozet zemini.</summary>
+        public static readonly Color VurguZemin = R(0xE5F0F8);
+
+        // Durum: açık olanı nokta ve dolgu, Koyu olanı yazı, Zemin olanı uyarı satırı ve rozet
+        public static readonly Color Yesil = R(0x2E9E52), YesilKoyu = R(0x1E7E3E), YesilZemin = R(0xE7F4EA);
+        public static readonly Color Turuncu = R(0xD98200), TuruncuKoyu = R(0x935600), TuruncuZemin = R(0xFDF3E0);
+        public static readonly Color Hata = R(0xC62F28), HataKoyu = R(0xB3261E), HataZemin = R(0xFCEBEA);
 
         // Logo renkleri: yalnız logoda
-        public static readonly Color Pembe = Color.FromArgb(222, 0, 122);
-        public static readonly Color PembeKoyu = Color.FromArgb(186, 0, 102);
+        public static readonly Color Pembe = R(0xDE007A), PembeKoyu = R(0xBA0066);
 
         // Zemin ve yüzeyler
-        public static readonly Color Zemin = Color.White;
-        public static readonly Color YanMenu = Color.FromArgb(0xF2, 0xF2, 0xF4);
-        public static readonly Color Yuzey = Color.White;
-        /// <summary>Çip, arama alanı, işlem kutusu zemini (#F4F4F6).</summary>
-        public static readonly Color Alan = Color.FromArgb(0xF4, 0xF4, 0xF6);
-        /// <summary>İnce çizgi: beyaz üstünde rgba(0,0,0,.08).</summary>
-        public static readonly Color Cizgi = Color.FromArgb(0xEB, 0xEB, 0xEB);
-        /// <summary>Daha belirgin çizgi (alan kenarı): rgba(0,0,0,.12).</summary>
-        public static readonly Color CizgiKoyu = Color.FromArgb(0xE0, 0xE0, 0xE0);
-        /// <summary>Üzerine gelince: rgba(0,0,0,.045).</summary>
-        public static readonly Color Hover = Color.FromArgb(0xF4, 0xF4, 0xF4);
-        /// <summary>Seçili öğe (yan menü): rgba(0,0,0,.06).</summary>
-        public static readonly Color Secili = Color.FromArgb(0xF0, 0xF0, 0xF0);
-        /// <summary>Saydam üzerine gelme / seçili rengi (renkli zeminlerde).</summary>
-        public static readonly Color HoverSaydam = Color.FromArgb(12, 0, 0, 0), SeciliSaydam = Color.FromArgb(16, 0, 0, 0);
+        public static readonly Color Zemin = Color.White, Yuzey = Color.White;
+        public static readonly Color YanMenu = R(0xF4F6F8);
+        /// <summary>Grafikte ikinci çizgi (durum bildirmez; kırmızı, turuncu, yeşil uyarıya ayrılmıştır).</summary>
+        public static readonly Color GrafikMor = R(0x7B5CB8);
+        /// <summary>Pasif düğme, rozet, tuş ve boş görüntü zemini.</summary>
+        public static readonly Color Alan = R(0xEFF2F5);
+        /// <summary>Ayraç çizgisi.</summary>
+        public static readonly Color Cizgi = R(0xE4E7EB);
+        /// <summary>Düğme ve kart kenarı.</summary>
+        public static readonly Color CizgiKoyu = R(0xD0D5DB);
+        /// <summary>Yazı alanı ve işaret kutusu kenarı.</summary>
+        public static readonly Color AlanKenar = R(0xB9C1CA);
+        public static readonly Color Hover = R(0xEFF2F5), Basili = R(0xE3E7EC);
+        /// <summary>Yan menüde seçili öğe.</summary>
+        public static readonly Color Secili = R(0xE2E7EC);
+        /// <summary>Saydam üzerine gelme / basılı rengi (renkli zeminlerde).</summary>
+        public static readonly Color HoverSaydam = Color.FromArgb(16, 16, 40, 64), SeciliSaydam = Color.FromArgb(30, 16, 40, 64);
+        public static readonly Color PencereKenari = R(0xBABEC4);
+        /// <summary>Koyu yüzey (uzak ekran, resim görüntüleyici) ve üstündeki yazı.</summary>
+        public static readonly Color Koyu = R(0x18191B), KoyuCubuk = R(0x232528), KoyuYazi = R(0xF2F3F5), KoyuYazi2 = R(0xA9ADB3);
 
         // Yazı
-        public static readonly Color Yazi = Color.FromArgb(0x1D, 0x1D, 0x1F);
-        public static readonly Color Yazi2 = Color.FromArgb(0x6E, 0x6E, 0x73);
-        public static readonly Color Yazi3 = Color.FromArgb(0xA1, 0xA1, 0xA6);
+        public static readonly Color Yazi = R(0x1A1D21), Yazi2 = R(0x535A64), Yazi3 = R(0x69717C);
+
+        /// <summary>Durum rengi yazıda kullanılacaksa okunur (koyu) karşılığı.</summary>
+        public static Color Metin(Color c) => c == Mavi ? Vurgu : c == Yesil ? YesilKoyu : c == Turuncu ? TuruncuKoyu : c == Hata ? HataKoyu : c;
 
         public static Color Acik(Color c, int alfa) => Color.FromArgb(alfa, c);
         public static Color Karistir(Color a, Color b, double t) =>
@@ -86,19 +83,21 @@ namespace Sem.Arayuz
     /// <summary>Ortak ölçüler (96 DPI piksel; kullanırken Tema.S ile ölçekleyin).</summary>
     public static class Olcu
     {
-        public const int Buton = 32, ButonKucuk = 28, Satir = 30, ListeSatiri = 36, AracCubugu = 48, YanMenu = 192, Denetci = 288,
-            AnaGenislik = 1100, AnaYukseklik = 680, Yaricap = 8, KartYaricap = 12, BuyukYaricap = 16, Ikon = 16, IkonKucuk = 13;
+        public const int Buton = 28, ButonKucuk = 26, Satir = 28, ListeSatiri = 32, AracCubugu = 46, YanMenu = 184, Denetci = 272,
+            AnaGenislik = 1040, AnaYukseklik = 620, Yaricap = 7, KartYaricap = 10, BuyukYaricap = 12, Ikon = 16, IkonKucuk = 13;
     }
 
     public static class Tema
     {
         public static readonly float Olcek;
-        static readonly string yaziAilesi, kalinAilesi;
+        static readonly string yaziAilesi, kalinAilesi, iriAilesi;
         static readonly bool kalinStil;
         static readonly float yaziKat = 1f;
 
         /// <summary>Hazır yazı boyutları (punto).</summary>
-        public static class Pt { public const float Etiket = 8.25f, Ikincil = 9f, Govde = 9.75f, Baslik = 11.25f, Buyuk = 14f; }
+        public static class Pt { public const float Etiket = 8.25f, Ikincil = 9f, Govde = 9.75f, Baslik = 11.25f, Buyuk = 14f;
+            /// <summary>Herkesin kullandığı gönderme/alma pencerelerinde biraz büyük gövde (14 px) ve ince pencere başlığı (22 px).</summary>
+            public const float Okuma = 10.5f, Iri = 16.5f; }
 
         static Tema()
         {
@@ -118,6 +117,7 @@ namespace Sem.Arayuz
             }
             kalinStil = kalinAilesi == null;
             if (kalinStil) kalinAilesi = yaziAilesi;
+            iriAilesi = mevcut.Contains("Segoe UI Semilight") ? "Segoe UI Semilight" : yaziAilesi;
         }
 
         public static int S(float x) => (int)Math.Round(x * Olcek);
@@ -128,6 +128,7 @@ namespace Sem.Arayuz
         /// <summary>Yazı ölçeği: bütün arayüz bu birkaç boyutu kullanır (11, 12, 13, 15 px). 14 punto ve üstü olduğu gibi kalır.</summary>
         public static float Basamak(float boyut)
         {
+            if (boyut == Pt.Okuma) return boyut;
             if (boyut < 8.75f) return Pt.Etiket;
             if (boyut < 9.5f) return Pt.Ikincil;
             if (boyut < 11f) return Pt.Govde;
@@ -145,6 +146,9 @@ namespace Sem.Arayuz
         }
         /// <summary>Vurgulu yazı (yarı kalın). Önbellekten gelir, Dispose edilmez.</summary>
         public static Font YaziKalin(float boyut) => Onbellek(kalinAilesi, Basamak(boyut), kalinStil ? FontStyle.Bold : FontStyle.Regular);
+
+        /// <summary>İri ve ince pencere başlığı (Sem Paylaş). Önbellekten gelir, Dispose edilmez.</summary>
+        public static Font YaziIri(float boyut) => Onbellek(iriAilesi, boyut, FontStyle.Regular);
 
         static Font Onbellek(string aile, float boyut, FontStyle stil)
         {
@@ -228,8 +232,8 @@ namespace Sem.Arayuz
         /// <summary>Renkli zeminli kare ikon (bildirim, boş durum, seçenek kartı): 32 px, köşe 8.</summary>
         public static void IkonKare(Graphics g, RectangleF r, string ikon, Color ton)
         {
-            Doldur(g, r, S(8), Renk.Ton(ton, 0.13));
-            Vektor.Ciz(g, ikon, r, (float)Math.Round(Math.Min(r.Width, r.Height) / 2f), Renk.Karistir(ton, Color.Black, 0.12));
+            Doldur(g, r, S(Olcu.Yaricap), Renk.Ton(ton, 0.12));
+            Vektor.Ciz(g, ikon, r, (float)Math.Round(Math.Min(r.Width, r.Height) / 2f), Renk.Metin(ton));
         }
 
         /// <summary>Renkli hap (ör. "RAM", "Kontrol"): x,y sol üst; genişliği döndürür.</summary>
@@ -237,8 +241,9 @@ namespace Sem.Arayuz
         {
             var f = YaziKalin(Pt.Etiket);
             float w = Olc(g, metin, f) + S(16), h = S(yukseklik);
-            Doldur(g, new RectangleF(x, y, w, h), h / 2, Renk.Ton(ton, 0.13));
-            YaziCiz(g, metin, f, Renk.Karistir(ton, Color.Black, 0.22), new RectangleF(x, y, w, h), StringAlignment.Center);
+            Doldur(g, new RectangleF(x, y, w, h), S(4), Renk.Ton(ton, 0.12));
+            var yazi = Renk.Metin(ton);
+            YaziCiz(g, metin, f, yazi == ton && ton.GetBrightness() > 0.35f ? Renk.Karistir(ton, Color.Black, 0.35) : yazi, new RectangleF(x, y, w, h), StringAlignment.Center);
             return w;
         }
 
@@ -249,12 +254,48 @@ namespace Sem.Arayuz
             if (oran > 0) Doldur(g, new RectangleF(r.X, r.Y, Math.Max(r.Height, r.Width * Math.Min(1, oran)), r.Height), r.Height / 2, renk ?? Renk.Mavi);
         }
 
+        /// <summary>Seçili liste satırı: açık mavi zemin, solda 3 px vurgu çubuğu. Yazı renkleri değişmez.</summary>
+        public static void SeciliSatir(Graphics g, RectangleF r)
+        {
+            Doldur(g, r, S(4), Renk.VurguZemin);
+            Doldur(g, new RectangleF(r.X, r.Y + S(2), S(3), r.Height - S(4)), S(1.5f), Renk.Vurgu);
+        }
+
+        /// <summary>Klavye odağı halkası (2 px, vurgu rengi). Dolgulu düğmede içeride beyaz ince çizgiyle ayrılır.</summary>
+        public static void OdakCiz(Graphics g, RectangleF r, float yaricap, bool dolgulu = false)
+        {
+            float k = Math.Max(2, S(2));
+            var d = RectangleF.Inflate(r, -k / 2f, -k / 2f);
+            using (var p = Yuvarlak(d, Math.Max(1, yaricap - k / 2f))) using (var pen = new Pen(Renk.Vurgu, k)) g.DrawPath(pen, p);
+            if (!dolgulu) return;
+            var ic = RectangleF.Inflate(r, -k - 0.5f, -k - 0.5f);
+            using (var p = Yuvarlak(ic, Math.Max(1, yaricap - k))) using (var pen = new Pen(Color.White, 1f)) g.DrawPath(pen, p);
+        }
+
+        /// <summary>İşaret kutusu (16 px).</summary>
+        public static void IsaretKutusu(Graphics g, RectangleF r, bool secili, bool etkin = true)
+        {
+            if (secili) { Doldur(g, r, S(4), etkin ? Renk.Mavi : Renk.AlanKenar); Ikon(g, Ik.Tik, r, 12, Color.White, 2.4f); }
+            else Doldur(g, new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), S(4), etkin ? Renk.Yuzey : Renk.Alan, Renk.AlanKenar);
+        }
+
+        /// <summary>Uzun dosya adını uzantısı ve sonu görünecek şekilde ortadan kısaltır: "etkinlik-fotoğ…kasım.jpg".</summary>
+        public static string OrtadanKisalt(Graphics g, string metin, Font f, float genislik, int son = 10)
+        {
+            metin = metin ?? "";
+            if (Olc(g, metin, f) <= genislik) return metin;
+            son = Math.Min(metin.Length / 2, son);
+            var kuyruk = metin.Substring(metin.Length - son);
+            int az = 1, cok = metin.Length - son;
+            while (az < cok) { int n = (az + cok + 1) / 2; if (Olc(g, metin.Substring(0, n).TrimEnd() + "…" + kuyruk, f) <= genislik) az = n; else cok = n - 1; }
+            return metin.Substring(0, az).TrimEnd() + "…" + kuyruk;
+        }
+
         /// <summary>Yatay ince ayraç çizgisi.</summary>
         public static void Ayrac(Graphics g, float x1, float x2, float y)
         {
-            var eski = g.SmoothingMode; g.SmoothingMode = SmoothingMode.None;
-            using (var pen = new Pen(Renk.Cizgi)) g.DrawLine(pen, x1, (int)y, x2, (int)y);
-            g.SmoothingMode = eski;
+            // Tam piksel satırı doldurulur: kalemle çizilen çizgi, piksel kaydırma açıkken bir üst satıra düşüyordu
+            using (var b = new SolidBrush(Renk.Cizgi)) g.FillRectangle(b, (int)x1, (int)y, (int)x2 - (int)x1, 1);
         }
 
         /// <summary>Anahtar-değer satırları (denetçi paneli): solda gri anahtar, sağda değer. Kullanılan yüksekliği döndürür.</summary>
@@ -282,6 +323,7 @@ namespace Sem.Arayuz
         {
             metin = metin ?? "";
             if (metin == "") return;
+            renk = Renk.Metin(renk);
             if (tekSatir && dikey == StringAlignment.Center)
             {
                 var (ust, satir) = OptikUst(g, f, alan.Y + alan.Height / 2f);
@@ -340,7 +382,7 @@ namespace Sem.Arayuz
             int cap = S(44);
             float y = alan.Y + Math.Max(S(24), alan.Height * 0.36f - S(56));
             var daire = new RectangleF(alan.X + (alan.Width - cap) / 2f, y, cap, cap);
-            Doldur(g, daire, S(10), Renk.Alan);
+            Doldur(g, daire, S(Olcu.KartYaricap), Renk.Alan);
             Ikon(g, ikon, daire, 20, Renk.Yazi3);
             YaziCiz(g, baslik, YaziKalin(Pt.Govde), Renk.Yazi, new RectangleF(alan.X + S(16), daire.Bottom + S(12), alan.Width - S(32), S(22)), StringAlignment.Center);
             if (!string.IsNullOrEmpty(alt))
@@ -452,7 +494,7 @@ namespace Sem.Arayuz
                 // HighQuality yarım piksel kaydırır: 0'daki çizgi kırpılırken w-1 ve h-1 iki piksele yayılır.
                 g.PixelOffsetMode = PixelOffsetMode.None;
                 g.SmoothingMode = yuvarlak ? SmoothingMode.AntiAlias : SmoothingMode.None;
-                using (var pen = new Pen(Color.FromArgb(196, 196, 200)))
+                using (var pen = new Pen(Renk.PencereKenari))
                 {
                     if (yuvarlak)
                         using (var p = Yuvarlak(new RectangleF(0, 0, w - 1, h - 1), S(Olcu.Yaricap))) g.DrawPath(pen, p);
@@ -491,9 +533,26 @@ namespace Sem.Arayuz
             catch { }
         }
 
-        /// <summary>Pencereyi kısa bir saydamlık geçişiyle açar.</summary>
-        public static void Belir(Form f, int sureMs = 140)
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SistemBilgisi(int ne, int p, ref int deger, int f);
+        /// <summary>Windows'ta "animasyonları göster" kapalıysa false: geçişler atlanır.</summary>
+        public static bool HareketVar
         {
+            get { if (Environment.OSVersion.Platform != PlatformID.Win32NT) return false; try { int v = 1; return !SistemBilgisi(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, ref v, 0) || v != 0; } catch { return true; } }
+        }
+
+        /// <summary>Çalışma alanı; önizlemede SEM_ONIZLEME_EKRAN=1092x580 ile küçük ekran denenir.</summary>
+        public static Rectangle CalismaAlani(Control c)
+        {
+            var e = Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1" ? Environment.GetEnvironmentVariable("SEM_ONIZLEME_EKRAN") ?? "" : "";
+            var p = e.Split('x');
+            if (p.Length == 2 && int.TryParse(p[0], out var w) && int.TryParse(p[1], out var h)) return new Rectangle(0, 0, S(w), S(h));
+            return Screen.FromControl(c).WorkingArea;
+        }
+
+        /// <summary>Pencereyi kısa bir saydamlık geçişiyle açar.</summary>
+        public static void Belir(Form f, int sureMs = 120)
+        {
+            if (!HareketVar) return;
             if (Environment.OSVersion.Platform != PlatformID.Win32NT || !f.TopLevel) return;
             try
             {

@@ -76,6 +76,8 @@ namespace Sem
                 return 0;
             }
 
+            if (mod == "/gelenler") { Ajan.Gelenler.Calistir(); return 0; }
+
             if (mod == "/yonetim")
             {
                 bool tepsi = args.Skip(1).Any(a => a.Equals("/tepsi", StringComparison.OrdinalIgnoreCase));

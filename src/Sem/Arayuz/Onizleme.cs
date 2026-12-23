@@ -18,15 +18,21 @@ namespace Sem.Arayuz
     {
         public static int Calistir(string[] args)
         {
+            if (args.FirstOrDefault() == "--liste") { Ortak.Yalitim.Ac(); var u = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)); foreach (var (a, _) in Sahneler()) u.WriteLine(a); u.Flush(); return 0; }
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true });
+            bool davranis = args.FirstOrDefault() == "--davranis"; if (davranis) args = args.Skip(1).ToArray();
             var klasor = args.FirstOrDefault() ?? "onizleme";
             var filtre = args.Skip(1).FirstOrDefault() ?? "";
             Directory.CreateDirectory(klasor);
+            Ortak.Yalitim.Ac(); // bundan sonra ağ, internet ve kurulu hizmet kapalı
+            Yonetici.Baglanti.OnizlemeCevap = KapaliCevap;
             Yonetici.Depo.OnizlemeKlasoru = klasor;
+            if (davranis) { int kalan = 1; try { kalan = Davranis(klasor); } finally { Environment.Exit(kalan); } }
             int n = 0;
             foreach (var (ad, uret) in Sahneler())
             {
                 // Filtre: virgülle birden çok parça; ad bunlardan biriyle başlıyor ya da onu içeriyorsa çizilir
-                if (filtre != "" && !filtre.Split(',').Any(p => p != "" && ad.IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                if (filtre != "" && !filtre.Split(',').Any(p => p != "" && (p[0] == '=' ? ad == p.Substring(1) : ad.IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0))) continue;
                 try
                 {
                     using (var bmp = uret())
@@ -78,9 +84,11 @@ namespace Sem.Arayuz
             if (!c.IsHandleCreated) { var h = c.Handle; }
             c.PerformLayout();
             Application.DoEvents();
-            var ic = new Bitmap(c.Width, c.Height, PixelFormat.Format32bppRgb);
+            // Boyutlanabilen pencerenin gizli kenarlığı resme girmesin (sağda ve altta siyah şerit kalıyordu)
+            var b = c is Form ? c.ClientSize : c.Size;
+            var ic = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppRgb);
             using (var g = Graphics.FromImage(ic)) Ciz(c, ic, g, true);
-            var dis = new Bitmap(c.Width + pay * 2, c.Height + pay * 2);
+            var dis = new Bitmap(b.Width + pay * 2, b.Height + pay * 2);
             using (var g = Graphics.FromImage(dis))
             {
                 g.Clear(pay == 0 ? Color.Transparent : Arka);
@@ -134,12 +142,18 @@ namespace Sem.Arayuz
         {
             g.IntersectClip(new Rectangle(0, 0, c.Width, c.Height));
             var pe = new PaintEventArgs(g, new Rectangle(0, 0, c.Width, c.Height));
+            // Sarılan etiketin son satırı kutuya sığmıyorsa bildir (kesilen yazı gözden kaçmasın)
+            if (c is DuzEtiket de && !de.AutoSize && !de.AutoEllipsis && de.Text.Length > 0 && c.Width > 0)
+            {
+                int gerek = TextRenderer.MeasureText(g, de.Text, de.Font, new Size(c.Width - de.Padding.Horizontal, int.MaxValue), TextFormatFlags.NoPadding | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPrefix).Height;
+                if (gerek > c.Height + Tema.S(3)) Console.WriteLine("KESIK " + gerek + "/" + c.Height + ": " + de.Text);
+            }
             if (c is TextBoxBase tb)
             {
                 using (var b = new SolidBrush(tb.BackColor)) g.FillRectangle(b, 0, 0, c.Width, c.Height);
                 var t = tb is TextBox tx && tx.UseSystemPasswordChar ? new string('•', tb.Text.Length) : tb.Text;
                 bool bos = t.Length == 0 && tb.Parent is Giris && !tb.Multiline;
-                Tema.YaziCiz(g, bos ? ((Giris)tb.Parent).Ipucu : t, tb.Font, bos ? Renk.Yazi3 : tb.ForeColor, new RectangleF(1, 0, c.Width - 2, tb.Multiline ? c.Height : c.Height), StringAlignment.Near, tb.Multiline ? StringAlignment.Near : StringAlignment.Center, !tb.Multiline);
+                Tema.YaziCiz(g, bos ? ((Giris)tb.Parent).Ipucu : t, tb.Font, bos ? Renk.Yazi3 : tb.ForeColor, new RectangleF(1, 0, c.ClientSize.Width - 2, c.Height), StringAlignment.Near, tb.Multiline ? StringAlignment.Near : StringAlignment.Center, !tb.Multiline);
             }
             else if (c is Label lbl && (lbl.Parent is Giris || lbl.Height < lbl.Font.Height + 2))
             {
@@ -154,6 +168,10 @@ namespace Sem.Arayuz
                 if (c is ListBox lb && lb.DrawMode != DrawMode.Normal)
                 {
                     using (var b = new SolidBrush(lb.BackColor)) g.FillRectangle(b, 0, 0, c.Width, c.Height);
+                    // Boş durum yazısı pencere iletisinde çizilir (WM_PAINT / WM_ERASEBKGND): burada elle
+                    if (lb.Items.Count == 0 && lb is Yonetici.CizimListesi cl) cl.OnizlemeBos(g);
+                    else if (lb.Items.Count == 0 && lb is Yonetici.DuyuruListesi dl && dl.BosBaslik != "") Tema.BosCiz(g, lb.ClientRectangle, dl.BosIkon, dl.BosBaslik, dl.BosAlt);
+                    else if (lb.Items.Count == 0 && lb is Yonetici.KayitListesi kl && kl.BosBaslik != "") Tema.BosCiz(g, lb.ClientRectangle, kl.BosIkon, kl.BosBaslik, kl.BosAlt);
                     int y = 0; // Windows'ta satır genişliği istemci alanı kadardır (çubuk hariç)
                     for (int i = lb.TopIndex; i < lb.Items.Count && y < c.Height; i++)
                     {

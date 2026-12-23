@@ -45,7 +45,7 @@ namespace Sem.Ajan
         bool kapaniyor;
         DateTime kapatmaKomutu = DateTime.MinValue;   // shutdown.exe çalıştırıldığı an (3 dk içinde kapanmazsa sıfırlanır)
         int kapatmaKodu = int.MinValue; string kapatmaCikti = "";
-        DateTime? bakimBekleme;                         // otomatik kapanma süren iş yüzünden bekletiliyor (ilk erteleme anı)
+        readonly Sem.Mantik.BakimSonrasi bakim = new Sem.Mantik.BakimSonrasi(); // otomatik kapanma süren iş yüzünden bekletiliyor
         DateTime bakimSonraki;
         string gecGelisGunu = "";                        // kapanma saatinden sonra açılış günlüğe bir kez yazılsın
 
@@ -450,10 +450,10 @@ namespace Sem.Ajan
                     }
                     return;
                 }
-                if (gun != simdi.Date) { gun = simdi.Date; erteleSayisi = 0; toplamErteleDk = 0; uyariGosterildi = false; bakimBekleme = null; }
+                if (gun != simdi.Date) { gun = simdi.Date; erteleSayisi = 0; toplamErteleDk = 0; uyariGosterildi = false; bakim.Sifirla(); }
 
                 DateTime? hedef = elleHedef ?? OtomatikHedef(simdi);
-                if (hedef == null) { bakimBekleme = null; return; }
+                if (hedef == null) { bakim.Sifirla(); return; }
                 bool elle = elleHedef != null;
                 var kalan = hedef.Value - simdi;
 
@@ -461,35 +461,38 @@ namespace Sem.Ajan
                 {
                     if (!elle)
                     {
-                        // Uzun iş (bakım, kurulum) sürüyorsa otomatik kapanma 10'ar dakika, en çok 2 saat bekler
-                        int suren = SurenIs();
-                        if (suren > 0)
+                        // Uzun iş (bakım, kurulum) sürüyorsa otomatik kapanma en çok 2 saat bekler; iş bitince uyarı süresi baştan verilir
+                        int suren = SurenIs(); bool ilk = bakim.Bekleme == null, sayiyordu = bakim.Hedef != null;
+                        var adim = bakim.Adim(simdi, suren, ayar.UyariDk);
+                        if (adim == Sem.Mantik.BakimAdimi.Bekle)
                         {
-                            if (bakimBekleme == null)
+                            if (ilk || sayiyordu)
                             {
-                                bakimBekleme = simdi; bakimSonraki = simdi.AddMinutes(10);
-                                Gunluk.Yaz("Otomatik kapanma ertelendi: " + suren + " iş sürüyor (10 dk sonra yeniden bakılacak, en çok 2 saat)");
+                                bakimSonraki = simdi.AddMinutes(10);
+                                Gunluk.Yaz("Otomatik kapanma ertelendi: " + suren + " iş sürüyor (en çok 2 saat beklenecek)");
                                 EkranaGonder("UYARI_KAPAT");
-                                EkranaGonder("BILDIRIM", "Bakım sürüyor", "Bakım sürüyor, bitince bilgisayar kapanacak.", "1");
-                                return;
+                                EkranaGonder("BILDIRIM", "Bakım sürüyor", "Bakım sürüyor. Bitince yeniden uyarılacak, sonra bilgisayar kapanacak.", "1");
                             }
-                            if ((simdi - bakimBekleme.Value).TotalHours < 2)
-                            {
-                                if (simdi >= bakimSonraki) { bakimSonraki = simdi.AddMinutes(10); Gunluk.Yaz("Otomatik kapanma: " + suren + " iş hâlâ sürüyor, 10 dk daha beklenecek"); }
-                                return;
-                            }
-                            Gunluk.Yaz("Otomatik kapanma: 2 saat beklendi, " + suren + " iş sürse de kapatılıyor");
+                            else if (simdi >= bakimSonraki) { bakimSonraki = simdi.AddMinutes(10); Gunluk.Yaz("Otomatik kapanma: " + suren + " iş hâlâ sürüyor"); }
+                            return;
                         }
-                        else if (bakimBekleme != null) Gunluk.Yaz("Bakım bitti, bilgisayar kapanıyor");
+                        if (adim == Sem.Mantik.BakimAdimi.Uyar)
+                        {
+                            if (!sayiyordu) { uyariGosterildi = false; Gunluk.Yaz((suren > 0 ? "2 saat beklendi, " + suren + " iş sürse de" : "Bakım bitti,") + " bilgisayar " + bakim.Hedef.Value.ToString("HH:mm") + " saatinde kapanacak"); }
+                            if (!uyariGosterildi && EkranaGonder("UYARI", Math.Max(1, (int)(bakim.Hedef.Value - simdi).TotalSeconds).ToString(), Math.Max(0, ayar.ErteleHak - erteleSayisi).ToString(), ayar.ErteleDk.ToString(),
+                                    suren > 0 ? "Mesai bitti, bilgisayar otomatik olarak kapanacak." : "Bakım bitti, bilgisayar otomatik olarak kapanacak.", "0"))
+                                uyariGosterildi = true;
+                            return;
+                        }
                     }
-                    bakimBekleme = null;
+                    bakim.Sifirla();
                     Gunluk.Yaz(elle ? (elleYenidenBaslat ? "Yöneticiden yeniden başlatma" : "Yöneticiden kapatma") : "Otomatik kapanma");
                     bool yeniden = elle && elleYenidenBaslat;
                     if (elle) { elleHedef = null; KapanmaDurumunuKaydet(); } // açılınca tekrar uygulanmasın
                     KapatKomutu(yeniden);
                     return;
                 }
-                bakimBekleme = null;
+                bakim.Sifirla();
                 if (!uyariGosterildi && kalan <= TimeSpan.FromMinutes(elle ? 60 : ayar.UyariDk))
                 {
                     int hak = elle ? 0 : Math.Max(0, ayar.ErteleHak - erteleSayisi);
@@ -509,7 +512,8 @@ namespace Sem.Ajan
                 var simdi = DateTime.Now;
                 if (elleHedef != null) return (elleYenidenBaslat ? "Yeniden başlatma " : "Kapatma ") + elleHedef.Value.ToString("HH:mm");
                 if (ayar.BugunKapatmaTarihi == simdi.ToString("yyyy-MM-dd")) return "Bugün kapanmayacak";
-                if (bakimBekleme != null) return "Bakım bitince (en geç " + bakimBekleme.Value.AddHours(2).ToString("HH:mm") + ")";
+                if (bakim.Hedef != null) return bakim.Hedef.Value.ToString("HH:mm");
+                if (bakim.Bekleme != null) return "Bakım bitince (en geç " + bakim.Bekleme.Value.AddHours(Sem.Mantik.BakimSonrasi.EnCokSaat).AddMinutes(Math.Max(1, ayar.UyariDk)).ToString("HH:mm") + ")";
                 var h = OtomatikHedef(simdi);
                 if (h == null) return ayar.OtomatikKapanma ? "Bugün kapanma yok" : "Kapanmaz";
                 return h.Value.ToString("HH:mm") + (erteleSayisi > 0 ? " (" + erteleSayisi + " kez ertelendi)" : "");
@@ -740,7 +744,9 @@ namespace Sem.Ajan
                     {
                         if (elleHedef == null && erteleSayisi < ayar.ErteleHak)
                         {
-                            erteleSayisi++; toplamErteleDk += ayar.ErteleDk; uyariGosterildi = false;
+                            var baz = ayar.BugunkuKapanma(DateTime.Now);
+                            toplamErteleDk = bakim.Hedef != null && baz != null ? Sem.Mantik.BakimSonrasi.ErteleToplami(baz.Value, DateTime.Now, toplamErteleDk, ayar.ErteleDk) : toplamErteleDk + ayar.ErteleDk;
+                            erteleSayisi++; uyariGosterildi = false; bakim.Sifirla();
                             KapanmaDurumunuKaydet();
                             Gunluk.Yaz("Kapanma ertelendi (" + erteleSayisi + ")");
                         }
@@ -797,7 +803,7 @@ namespace Sem.Ajan
                         lock (kilit)
                         {
                             ayar.BugunKapatmaTarihi = DateTime.Now.ToString("yyyy-MM-dd");
-                            elleHedef = null; uyariGosterildi = false; bakimBekleme = null;
+                            elleHedef = null; uyariGosterildi = false; bakim.Sifirla();
                             KapanmaDurumunuKaydet();
                         }
                         Gunluk.Yaz("Kapanma yönetici şifresiyle bugün için iptal edildi");
@@ -1155,11 +1161,11 @@ namespace Sem.Ajan
                         if (elleHedef != null) { iptal.Add(elleYenidenBaslat ? "yönetici yeniden başlatması" : "yönetici kapatması"); elleHedef = null; }
                         // Bugünkü otomatik kapanma: uyarısı çıktıysa, yaklaştıysa ya da bakım yüzünden bekliyorsa o da iptal
                         var oto = OtomatikHedef(simdi);
-                        if (oto != null && (bakimBekleme != null || (uyariGosterildi && iptal.Count == 0) || oto.Value - simdi <= TimeSpan.FromMinutes(Math.Max(15, ayar.UyariDk + 1))))
+                        if (oto != null && (bakim.Bekleme != null || (uyariGosterildi && iptal.Count == 0) || oto.Value - simdi <= TimeSpan.FromMinutes(Math.Max(15, ayar.UyariDk + 1))))
                         {
                             ayar.BugunKapatmaTarihi = simdi.ToString("yyyy-MM-dd");
                             iptal.Add("bugünkü otomatik kapanma (" + oto.Value.ToString("HH:mm") + ")");
-                            bakimBekleme = null;
+                            bakim.Sifirla();
                         }
                         uyariGosterildi = false;
                         KapanmaDurumunuKaydet();
@@ -1179,7 +1185,7 @@ namespace Sem.Ajan
                     lock (kilit)
                     {
                         ayar.BugunKapatmaTarihi = m["deger"] == "1" ? DateTime.Now.ToString("yyyy-MM-dd") : "";
-                        if (m["deger"] == "1" && m["iptal"] == "1") { elleIptal = elleHedef != null; elleHedef = null; bakimBekleme = null; }
+                        if (m["deger"] == "1" && m["iptal"] == "1") { elleIptal = elleHedef != null; elleHedef = null; bakim.Sifirla(); }
                         ayar.Yaz(); uyariGosterildi = false;
                         if (elleIptal) KapanmaDurumunuKaydet();
                     }

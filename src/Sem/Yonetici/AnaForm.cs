@@ -32,8 +32,10 @@ namespace Sem.Yonetici
 
         // Görünüm (Tasarım B): yan menü | araç çubuğu + sayfa. Bilgisayarlar sayfası: liste + denetçi (varsayılan) ya da kart ızgarası.
         readonly Panel yan, arac, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis;
-        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuEkle, menuSifre, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis;
-        readonly Label yonetimBaslik, merkezBaslik;
+        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuPaylas, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis, menuEvde;
+        readonly Label ogrenciBaslik, bakimBaslik;
+        readonly Panel menuCizgi;
+        readonly UyariSeridi serit;
         readonly Izgara izgara;
         readonly Panel izgaraKutu, listeKutu;
         readonly PcListesi liste;
@@ -47,7 +49,7 @@ namespace Sem.Yonetici
         readonly DuyuruListesi duyurular;
         readonly KartPanel tost; readonly Label tostYazi; readonly Panel tostIkon; string tostIkonAd = Ik.Bilgi; Color tostTon = Renk.Mavi;
         readonly System.Windows.Forms.Timer tostZaman, tostAnim;
-        readonly Buton tumunuSec, yenileBtn;
+        readonly Buton dahaBtn;
         readonly Segmentli gorunumSec;
         readonly Giris araKutu;
         /// <summary>Her sayfanın araç çubuğundaki başlığı, alt yazısı ve sağdaki kendi düğmeleri.</summary>
@@ -65,68 +67,65 @@ namespace Sem.Yonetici
             this.acJetonu = acJetonu ?? "";
             this.tepsiModu = tepsiModu; gorunurIzin = !tepsiModu;
             Text = "Sem Ajan";
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = Tema.S(Olcu.AnaGenislik, Olcu.AnaYukseklik); MinimumSize = Tema.S(860, 600);
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = Tema.S(Olcu.AnaGenislik, Olcu.AnaYukseklik); MinimumSize = Tema.S(820, 540);
             // Küçük ekranlarda (1366×768, %125 ölçek) pencere çalışma alanına sığsın; en küçük boyut da ekranı aşmasın
             {
                 var alan = Screen.PrimaryScreen.WorkingArea;
                 MinimumSize = new Size(Math.Min(MinimumSize.Width, alan.Width - 20), Math.Min(MinimumSize.Height, alan.Height - 20));
                 ClientSize = new Size(Math.Min(ClientSize.Width, alan.Width - 40), Math.Min(ClientSize.Height, alan.Height - 40));
             }
-            BackColor = Renk.Zemin; Font = Tema.Yazi(10f); DoubleBuffered = true;
+            BackColor = Renk.Zemin; Font = Tema.Yazi(Tema.Pt.Govde); DoubleBuffered = true;
             // Kenarlıksız, yuvarlak köşeli pencere: kendi küçült/büyüt/kapat düğmeleri, kenardan boyutlandırma
             FormBorderStyle = FormBorderStyle.None; Padding = new Padding(1);
             // Kenara yakın fare olayları (iç denetimlerin üstünde olsa bile) pencereyi boyutlandırır
             Application.AddMessageFilter(new KenarFiltresi(this, () => Tema.S(7)));
             if (ModernForm.UygulamaIkonu != null) Icon = ModernForm.UygulamaIkonu;
 
-            // ------------------------------------------------ Yan menü (192 px, #F2F2F4)
-            yan = new Panel { Dock = DockStyle.Left, Width = Tema.S(Olcu.YanMenu), BackColor = Renk.YanMenu };
-            yan.Paint += (s, e) => { using (var pen = new Pen(Color.FromArgb(0xE0, 0xE0, 0xE3))) e.Graphics.DrawLine(pen, yan.Width - 1, 0, yan.Width - 1, yan.Height); };
-            var logo = new PictureBox { Image = Tema.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = Tema.S(30, 30), Location = Tema.P(18, 20), BackColor = Renk.YanMenu };
-            var ad = Yazi.Etiket("Sem Ajan", Tema.Pt.Govde, true); ad.Location = Tema.P(56, 18); ad.BackColor = Renk.YanMenu;
-            var ad2 = Yazi.Etiket("Bilgisayar Yönetimi", Tema.Pt.Ikincil, false, Renk.Yazi2); ad2.Location = Tema.P(56, 36); ad2.BackColor = Renk.YanMenu;
+            // ------------------------------------------------ Yan menü: üstte günlük işler, altta (her zaman görünür) etkinlik, güncellemeler, ayarlar
+            yan = new CamPanel { YanMenu = true, Dock = DockStyle.Left, Width = Tema.S(Olcu.YanMenu), BackColor = Renk.YanMenu };
+            yan.Paint += (s, e) => { using (var pen = new Pen(Renk.Cizgi)) e.Graphics.DrawLine(pen, yan.Width - 1, 0, yan.Width - 1, yan.Height); };
+            var logo = new PictureBox { Image = Tema.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = Tema.S(28, 28), Location = Tema.P(14, 11), BackColor = Color.Transparent };
+            var ad = Yazi.Etiket("Sem Ajan", Tema.Pt.Govde, true); ad.Location = Tema.P(49, 9);
+            var ad2 = Yazi.Etiket("Yönetici · " + Sabitler.Surum, Tema.Pt.Ikincil, false, Renk.Yazi2); ad2.Location = Tema.P(49, 25);
             yan.Controls.AddRange(new Control[] { logo, ad, ad2 });
 
-            Func<string, string, MenuOgesi> menu = (m, ik) => { var o = new MenuOgesi(m, ik) { Width = yan.Width - Tema.S(20) - 1, Left = Tema.S(10) }; yan.Controls.Add(o); return o; };
+            Func<string, string, MenuOgesi> menu = (m, ik) => { var o = new MenuOgesi(m, ik) { Width = yan.Width - Tema.S(16) - 1, Left = Tema.S(8), TabIndex = yan.Controls.Count }; yan.Controls.Add(o); return o; };
             menuPc = menu("Bilgisayarlar", Ik.Masaustu); menuPc.Aktif = true;
             menuDuyuru = menu("Duyurular", Ik.Megafon);
-            menuKayit = menu("Etkinlik", Ik.Aktivite);
-            merkezBaslik = Yazi.Bolum("Merkez"); merkezBaslik.BackColor = Renk.YanMenu; yan.Controls.Add(merkezBaslik);
-            menuSaglik = menu("Sağlık", Ik.Kalp);
-            menuRapor = menu("Raporlar", Ik.Belge);
+            menuPaylas = menu("Sem Paylaş", Ik.Paylas);
+            ogrenciBaslik = Yazi.Bolum("Öğrenciler"); yan.Controls.Add(ogrenciBaslik);
+            menuRapor = menu("Raporlar", Ik.Belge); menuRapor.RozetUyari = true;
             menuPolis = menu("Polis Vakfı", Ik.Kitap);
+            menuEvde = menu("Evde Destek", Ik.Ev);
+            bakimBaslik = Yazi.Bolum("Bakım"); yan.Controls.Add(bakimBaslik);
+            menuSaglik = menu("Sağlık", Ik.Kalp);
             menuYazici = menu("Yazıcı", Ik.YaziciIk);
             menuAg = menu("İnternet ve ağ", Ik.Wifi);
-            menuSorun = menu("Sorunlar", Ik.Uyari);
+            menuSorun = menu("Sorunlar", Ik.Uyari); menuSorun.RozetUyari = true;
             menuLisans = menu("Lisanslar", Ik.Anahtar);
-            yonetimBaslik = Yazi.Bolum("Yönetim"); yonetimBaslik.BackColor = Renk.YanMenu; yan.Controls.Add(yonetimBaslik);
-            menuEkle = menu("Bilgisayar ekle", Ik.Ekle);
-            menuSifre = menu("Şifre değiştir", Ik.Kilit);
+            menuCizgi = new Panel { BackColor = Renk.Cizgi, Height = 1, Width = yan.Width - Tema.S(32), Left = Tema.S(16) }; yan.Controls.Add(menuCizgi);
+            menuKayit = menu("Etkinlik", Ik.Aktivite); menuKayit.RozetUyari = true;
             menuGuncelle = menu("Güncellemeler", Ik.Indir);
             menuAyar = menu("Ayarlar", Ik.Ayar);
+            yan.Resize += (s, e) => MenuyuDiz();
 
-            var surum = Yazi.Etiket("Sürüm " + Sabitler.Surum, Tema.Pt.Etiket, false, Renk.Yazi3); surum.BackColor = Renk.YanMenu;
-            yan.Controls.Add(surum);
-            yan.Resize += (s, e) => surum.Location = new Point(Tema.S(20), yan.Height - Tema.S(32));
-
-            // ------------------------------------------------ Araç çubuğu (48 px): başlık, alt yazı, arama, görünüm, yenile, pencere düğmeleri
-            arac = new Panel { Dock = DockStyle.Top, Height = Tema.S(Olcu.AracCubugu), BackColor = Renk.Zemin };
+            // ------------------------------------------------ Üst çubuk: başlık, özet, arama, görünüm, diğer işlemler, toplantı, pencere düğmeleri
+            arac = new CamPanel { Dock = DockStyle.Top, Height = Tema.S(Olcu.AracCubugu), BackColor = Renk.Zemin, Boy = Tema.S(Olcu.AracCubugu) };
             arac.Paint += (s, e) => AracCiz(e.Graphics);
-            araKutu = new Giris { Ara = true, Ipucu = "Ara", Size = Tema.S(200, 28) };
+            araKutu = new Giris { Ara = true, Ipucu = "Bilgisayar ara", Kisayol = "Ctrl F", Size = Tema.S(220, 28) };
             araKutu.TextChanged += (s, e) => ListeyiCiz();
-            araKutu.Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { araKutu.Text = ""; e.SuppressKeyPress = true; } };
+            araKutu.Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { araKutu.Text = ""; e.SuppressKeyPress = true; } else if (e.KeyCode == Keys.Down && ayarlar.Liste) { liste.Focus(); e.SuppressKeyPress = true; } };
             gorunumSec = new Segmentli(("", Ik.Kareler), ("", Ik.Liste)) { Secili = ayarlar.Liste ? 1 : 0 };
             gorunumSec.Degisti += (s, e) => GorunumDegistir(gorunumSec.Secili == 1);
-            yenileBtn = new Buton("", Ik.Yenile, ButonTuru.Sade) { Size = Tema.S(30, 28) };
-            tumunuSec = new Buton("", Ik.HepsiniSec, ButonTuru.Sade) { Size = Tema.S(30, 28) };
-            islemIpucu.SetToolTip(gorunumSec, "Kart ya da liste görünümü"); islemIpucu.SetToolTip(yenileBtn, "Yenile"); islemIpucu.SetToolTip(tumunuSec, "Tümünü seç");
+            gorunumSec.AccessibleName = "Görünüm: kart ya da liste";
+            dahaBtn = new Buton("", Ik.Daha, ButonTuru.Sade) { Size = Tema.S(28, 26) };
+            islemIpucu.SetToolTip(gorunumSec, "Kart ya da liste görünümü"); islemIpucu.SetToolTip(dahaBtn, "Bilgisayar ekle, yenile, şifre değiştir…");
             Disposed += (s, e) => islemIpucu.Dispose();
             pencereDugmeleri = new PencereDugmeleri(this);
-            arac.Controls.AddRange(new Control[] { araKutu, gorunumSec, yenileBtn, tumunuSec, pencereDugmeleri });
+            arac.Controls.AddRange(new Control[] { araKutu, gorunumSec, dahaBtn, pencereDugmeleri });
             ToplantiDugmesiKur(arac);
             arac.Resize += (s, e) => UstDugmeleriDiz();
-            tumunuSec.Click += (s, e) => TumunuSec();
-            yenileBtn.Click += (s, e) => { Yenile(); OnizlemeYenile(); };
+            dahaBtn.Click += (s, e) => ListeMenusu().Goster(dahaBtn, false);
 
             // ------------------------------------------------ Bilgisayarlar sayfası
             sayfaPc = new Panel { Dock = DockStyle.Fill, BackColor = Renk.Zemin };
@@ -142,6 +141,8 @@ namespace Sem.Yonetici
                 if (!(kartlar.TryGetValue(p.Ad, out var k) && k.Secili)) ListeTiklandi(p, Keys.None);
                 DigerMenu().ImlecteGoster(this);
             };
+            liste.MenuIstendi += p => { if (!(kartlar.TryGetValue(p.Ad, out var k) && k.Secili)) ListeTiklandi(p, Keys.None); DigerMenu().IlkiSec().NoktadaGoster(this, liste.SatirAlti(p)); };
+            liste.TumuIstendi += () => { if (AramadakiKartlar().Any(k => !k.Secili)) TumunuSec(); };
             liste.GrupTiklandi += gr => GrupSec(gr.Kod);
             liste.GrupSurukleBasladi += kod => { liste.DoDragDrop(new DataObject(GrupVerisi, kod), DragDropEffects.Move); liste.Hedef = null; };
             liste.SurukleBasladi += p => { if (kartlar.TryGetValue(p.Ad, out var k)) liste.DoDragDrop(new DataObject(typeof(PcKart).FullName, k), DragDropEffects.Move); liste.Hedef = null; };
@@ -158,13 +159,13 @@ namespace Sem.Yonetici
             izgaraKutu = InceKaydirma.Sar(izgara);
 
             // Yüzen işlem çubuğu (yalnız ızgarada, seçim varken): "2 seçili | Duyuru  Dosya gönder …"
-            islemCubugu = new KartPanel { Height = Tema.S(56), Yaricap = 12, BackColor = Renk.Zemin, Cizgisiz = true, Kirp = true, Visible = false };
+            islemCubugu = new KartPanel { Height = Tema.S(56), Yaricap = Olcu.KartYaricap, BackColor = Renk.Zemin, Cizgisiz = true, Kirp = true, Visible = false };
             secimYazi = new Label { AutoSize = false, Font = Tema.YaziKalin(Tema.Pt.Ikincil), ForeColor = Renk.Yazi, BackColor = Renk.Yuzey, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
             secimYazi.Paint += (s, e) => { using (var pen = new Pen(Renk.Cizgi)) e.Graphics.DrawLine(pen, secimYazi.Width - 1, Tema.S(6), secimYazi.Width - 1, secimYazi.Height - Tema.S(6)); };
             islemCubugu.Controls.Add(secimYazi);
 
             // Küçük bildirim (tost): beyaz kart, solda renkli ikon
-            tost = new KartPanel { Size = Tema.S(380, 64), Yaricap = 12, Visible = false, BackColor = Renk.Zemin, Cizgisiz = true, Kirp = true };
+            tost = new KartPanel { Size = Tema.S(380, 64), Yaricap = Olcu.KartYaricap, Visible = false, BackColor = Renk.Zemin, Cizgisiz = true, Kirp = true };
             tostIkon = new Panel { Size = Tema.S(32, 32), BackColor = Renk.Yuzey };
             tostIkon.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.IkonKare(e.Graphics, new RectangleF(0, 0, tostIkon.Width, tostIkon.Height), tostIkonAd, tostTon); };
             tostYazi = Yazi.Etiket("", Tema.Pt.Govde, false, Renk.Yazi, false); tostYazi.BackColor = Renk.Yuzey;
@@ -179,9 +180,10 @@ namespace Sem.Yonetici
                 tost.Top += (int)Math.Floor((hedef - tost.Top) * 0.35);
                 if (Math.Abs(tost.Top - hedef) <= 1) { tost.Top = hedef; tostAnim.Stop(); }
             };
-            tost.Click += (s, e) => SayfaGoster(2); tostYazi.Click += (s, e) => SayfaGoster(2);
+            tostIkon.Click += (s, e) => { tost.Visible = false; }; tost.Click += (s, e) => SayfaGoster(2); tostYazi.Click += (s, e) => SayfaGoster(2);
 
-            sayfaPc.Controls.Add(izgaraKutu); sayfaPc.Controls.Add(listeKutu); sayfaPc.Controls.Add(denetci);
+            serit = new UyariSeridi { Dock = DockStyle.Top, Visible = false };
+            sayfaPc.Controls.Add(izgaraKutu); sayfaPc.Controls.Add(listeKutu); sayfaPc.Controls.Add(serit); sayfaPc.Controls.Add(denetci);
             izgara.Controls.Add(bosMesaj);
             izgara.Controls.Add(altBosluk); // alttaki işlem çubuğu son sıradaki kartları örtmesin
             sayfaPc.Controls.Add(islemCubugu); islemCubugu.BringToFront();
@@ -201,8 +203,9 @@ namespace Sem.Yonetici
             sayfaDuyuru.Controls.Add(dkutu); dkutu.BringToFront();
 
             // ------------------------------------------------ Etkinlik sayfası
-            sayfaKayit = SayfaOlustur("Yapılan işlemler", "Etkinlik", "Bu oturumda gönderilen komutlar ve sonuçları", out var _);
-            kayit = new KayitListesi { Dock = DockStyle.Fill, BosBaslik = "Henüz işlem yok", BosAlt = "Bu oturumda gönderdiğiniz komutlar ve sonuçları burada listelenir." };
+            sayfaKayit = SayfaOlustur("Yapılan işlemler", "Etkinlik", "Bu oturumdaki işlemler ve olaylar", out var kbas);
+            var kayitSuz = new Segmentli(("Tümü", ""), ("Sorunlar", "")) { AccessibleName = "Süzgeç" }; kbas.Controls.Add(kayitSuz); kayitSuz.Degisti += (s, e) => kayit.YalnizSorun = kayitSuz.Secili == 1;
+            kayit = new KayitListesi { Dock = DockStyle.Fill, BosBaslik = "Henüz işlem yok", BosAlt = "Gönderdiğiniz komutlar, sonuçları ve bilgisayarlardan gelen olaylar burada listelenir." };
             // Satıra tıklayınca ayrıntı: tam metin, zaman ve varsa kimler / hangi öğrenciler
             kayit.Ac += o => MK.Bilgi(this, o.Tur == 2 ? "Etkinlik · sorun" : o.Tur == 1 ? "Etkinlik · tamamlandı" : "Etkinlik",
                 o.Zaman.ToString("d MMMM yyyy HH:mm:ss", Tr) + "\n\n" + o.Metin + (o.Detay != "" ? "\n\n" + o.Detay : ""), o.Tur == 2);
@@ -235,8 +238,8 @@ namespace Sem.Yonetici
             menuSaglik.Click += (s, e) => SayfaGoster(7);
             menuRapor.Click += (s, e) => SayfaGoster(8);
             menuPolis.Click += (s, e) => SayfaGoster(9);
-            menuEkle.Click += (s, e) => Guvenli(BilgisayarEkle);
-            menuSifre.Click += (s, e) => Guvenli(SifreDegistir);
+            menuEvde.Click += (s, e) => SayfaGoster(10);
+            menuPaylas.Click += (s, e) => PaylasAc();
             menuGuncelle.Click += (s, e) => Guvenli(Guncellemeler);
             menuAyar.Click += (s, e) => Guvenli(AyarlariAc);
 
@@ -302,7 +305,7 @@ namespace Sem.Yonetici
         Panel SayfaOlustur(string ust, string baslik, string alt, out Panel bas)
         {
             var sayfa = new Panel { Dock = DockStyle.Fill, BackColor = Renk.Zemin, Padding = Tema.Pd(16, 12, 16, 12), Visible = false };
-            bas = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Renk.Zemin, Visible = false, Margin = Padding.Empty, Padding = Padding.Empty };
+            bas = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.Transparent, Visible = false, Margin = Padding.Empty, Padding = Padding.Empty };
             arac.Controls.Add(bas);
             sayfaBilgi[sayfa] = (baslik, alt, bas);
             return sayfa;
@@ -374,7 +377,7 @@ namespace Sem.Yonetici
         void Basla()
         {
             if (basladi) return;
-            basladi = true;
+            basladi = true; PcBilgi.IlkTarama = true;
             PanelKaydi("panel başladı: " + Environment.CommandLine);
             // Panel kapalıyken (saatin yanında) güncellendiyse kendiliğinden yeni sürüme geçer; bunu açıkça söyle
             try
@@ -453,7 +456,7 @@ namespace Sem.Yonetici
             if (!Yetki()) return;
             gorunurIzin = true;
             if (!Visible) Show();
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9); // SW_RESTORE: tam ekrandan küçültüldüyse tam ekrana döner
             Activate(); BringToFront();
             Basla();
             ListeyiCiz(); OnizlemeYenile();
@@ -537,7 +540,7 @@ namespace Sem.Yonetici
             if (Padding.Left == 0) return;
             var g = e.Graphics;
             // Kenar payı: yan menünün yanı yan menü renginde, gerisi zemin renginde, kesintisiz görünsün
-            using (var b = new SolidBrush(Renk.YanMenu)) g.FillRectangle(b, 0, 0, yan.Right, Height);
+            Cam.Yan(g, new Rectangle(0, 0, yan.Right, Height));
             Tema.Kaliteli(g);
             if (dwmYuvarlak) return; // Windows 11 kenarı kendi çizer
             Tema.PencereKenari(g, ClientSize, false);
@@ -587,6 +590,13 @@ namespace Sem.Yonetici
             }
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowWindow(IntPtr pencere, int komut);
+        /// <summary>Tepsi menüsünden çıkış: panel kapalıyken nelerin duracağını söyler.</summary>
+        void CikSor()
+        {
+            if (MK.Sor(Visible ? this : null, "Sem Ajan'dan çıkılsın mı?", "Yönetici paneli kapanır. Yeniden açılana kadar sabah durumu, akşam bakımı, gece yedeği ve tekrarlayan duyurular çalışmaz. Bilgisayarların otomatik kapanması sürer.", "Çık") == true) Cik();
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (!cikiliyor && (e.CloseReason == CloseReason.UserClosing || e.CloseReason == CloseReason.None || e.CloseReason == CloseReason.TaskManagerClosing))
@@ -598,13 +608,56 @@ namespace Sem.Yonetici
             base.OnFormClosing(e);
         }
 
+        /// <summary>Sem Paylaş penceresi (kurulu Sem.exe açar; saatin yanındaki menüyle aynı yol).</summary>
+        void PaylasAc()
+        {
+            if (onizlemeModu) return;
+            try { Process.Start(AjanAyar.KurulumExe, "/paylas"); }
+            catch { if (Visible) Tost("Sem Paylaş açılamadı. Bu bilgisayarda Sem Ajan kurulu olmalı."); }
+        }
+
+        /// <summary>Üst çubuktaki "…" menüsü: listeyle ve bilgisayarların tamamıyla ilgili seyrek işler.</summary>
+        internal AcilirMenu ListeMenusu()
+        {
+            bool hepsi = AramadakiKartlar().Count > 0 && AramadakiKartlar().All(k => k.Secili);
+            return new AcilirMenu()
+                .Ekle("Yenile", Ik.Yenile, () => { Yenile(); OnizlemeYenile(); }, false, "F5")
+                .Ekle(hepsi ? "Seçimi kaldır" : "Tümünü seç", Ik.HepsiniSec, TumunuSec, false, hepsi ? "Esc" : "Ctrl A")
+                .Ayrac()
+                .Ekle("Bilgisayar ekle…", Ik.Ekle, () => Guvenli(BilgisayarEkle))
+                .Ekle("Grupları düzenle…", Ik.Etiket, () => Guvenli(GruplariDuzenle))
+                .Ekle("Şifre değiştir…", Ik.Kilit, () => Guvenli(SifreDegistir));
+        }
+
+        void SecimiKaldir()
+        {
+            secimDegisiyor = true;
+            try { foreach (var k in kartlar.Values) k.Secili = false; } finally { secimDegisiyor = false; }
+            SecimGuncelle();
+        }
+
+        // Kısayollar: Ctrl+F / Ctrl+K ara, F5 yenile, Esc seçimi kaldır
+        protected override bool ProcessCmdKey(ref Message m, Keys k)
+        {
+            if (PcSayfasi)
+            {
+                if (k == (Keys.Control | Keys.F) || k == (Keys.Control | Keys.K)) { araKutu.Focus(); araKutu.Kutu.SelectAll(); return true; }
+                if (k == Keys.F5) { Yenile(); OnizlemeYenile(); return true; }
+                if (k == Keys.Escape && !araKutu.Kutu.Focused && !(ActiveControl is TextBox) && kartlar.Values.Any(x => x.Secili)) { SecimiKaldir(); return true; }
+            }
+            else if (aktifSayfa == sayfaRapor && sayfaRapor.Controls.Cast<Control>().SelectMany(c => c.Controls.Cast<Control>()).OfType<RaporlarForm>().FirstOrDefault() is RaporlarForm rf && rf.Gorunum.AraKisayolu(k)) return true;
+            else if (aktifSayfa == sayfaPolis && PolisSayfasi is PolisVakfiForm pf && pf.Kisayol(k)) return true;
+            return base.ProcessCmdKey(ref m, k);
+        }
+
         internal AcilirMenu YonetimTepsiMenusu() =>
             new AcilirMenu().Ekle("Paneli aç", Ik.Ac, () => Guvenli(PaneliAc))
                 .Ekle("Sabah durumu", Ik.Gunes, () => Guvenli(() => SabahKarti(true)))
                 .Ekle(ToplantiAcik ? "Toplantı modunu bitir (" + ToplantiSaati + ")" : "Toplantı modu…", Ik.Duraklat, () => Guvenli(ToplantiDegistir))
-                .Ekle("Dosya gönder…", Ik.Paylas, () => { try { Process.Start(AjanAyar.KurulumExe, "/paylas"); } catch { } })
+                .Ekle("Dosya gönder…", Ik.Paylas, PaylasAc)
                 .Ekle("Sem Dosyalar klasörü", Ik.Klasor, () => { try { Process.Start("explorer.exe", "\"" + Sem.Ajan.Klasorler.Kok + "\""); } catch { } })
-                .Ayrac().Ekle("Sem Ajan'dan çık", Ik.Kapat, Cik);
+                .Ekle("Gelenler", Ik.Indir, Sem.Ajan.Gelenler.Ac)
+                .Ayrac().Ekle("Sem Ajan'dan çık…", Ik.Kapat, CikSor);
 
         void TepsiPaneli() => TepsiPaneliOlustur().Show();
 
@@ -687,7 +740,7 @@ namespace Sem.Yonetici
         void SurumKartiGoster(string yeni)
         {
             if (surumKarti != null) { surumKarti.Visible = true; surumKarti.BringToFront(); Yerlestir(); return; }
-            surumKarti = new KartPanel { Size = Tema.S(360, 104), Yaricap = 12, BackColor = Renk.Zemin, Cizgisiz = true, Kirp = true };
+            surumKarti = new KartPanel { Size = Tema.S(360, 104), Yaricap = Olcu.KartYaricap, BackColor = Renk.Zemin, Cizgisiz = true, Kirp = true };
             var b1 = Yazi.Etiket("Yeni sürüm hazır" + (yeni != "" ? " · " + yeni : ""), Tema.Pt.Govde, true, Renk.Yazi, false);
             b1.BackColor = Renk.Yuzey; b1.SetBounds(Tema.S(20), Tema.S(14), surumKarti.Width - Tema.S(40), Tema.S(20));
             var b2 = Yazi.Etiket("Panel yeniden açılınca yeni sürüm kullanılır.", Tema.Pt.Ikincil, false, Renk.Yazi2, false);
@@ -709,6 +762,7 @@ namespace Sem.Yonetici
         {
             if (i == 1 && !ayarlar.Duyurular) i = 0;
             if (i == 3 && !ayarlar.Yazici) i = 0;
+            bool evde = i == 10; if (evde) i = 9; // Polis Vakfı ve Evde Destek aynı sayfanın iki bölümüdür: aralarında geçince veriler yeniden okunmaz
             var sayfalar = new[] { sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis };
             var menuler = new[] { menuPc, menuDuyuru, menuKayit, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis };
             for (int k = 0; k < sayfalar.Length; k++)
@@ -717,10 +771,12 @@ namespace Sem.Yonetici
                 if (k >= 3 && k != i) SayfaIcerigi(sayfalar[k], null);
                 sayfalar[k].Visible = k == i; menuler[k].Aktif = k == i;
             }
+            menuPolis.Aktif = i == 9 && !evde; menuEvde.Aktif = evde;
             aktifSayfa = sayfalar[i];
             // Görünen sayfa en önde: Fill en son yerleşir, başlık şeridinin altına girmez
             aktifSayfa.BringToFront(); tost.BringToFront(); surumKarti?.BringToFront(); PerformLayout();
             UstDugmeleriDiz(); arac.Invalidate();
+            if (i == 9 && PolisSayfasi is PolisVakfiForm acik) { acik.Bolum(evde); PolisUstu(acik); return; }
             if (i == 1) DuyurulariCiz();
             if (i == 2) { menuKayit.Rozet = ""; menuKayit.Invalidate(); }
             if (i >= 3) Guvenli(() =>
@@ -732,12 +788,50 @@ namespace Sem.Yonetici
                 else if (i == 5) f = new SorunlarForm { Degisti = SorunRozeti, Kaydet = (m, t) => Kaydet(m, t), PcBul = ad => { lock (pcKilit) return pcler.FirstOrDefault(p => p.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase)); } };
                 else if (i == 7) f = new SaglikForm(h, (s, t) => Kaydet(s, t), SaglikRozeti);
                 else if (i == 8) f = new RaporlarForm(h, ayarlar, (s, t) => Kaydet(s, t));
-                else if (i == 9) f = new PolisVakfiForm((s, t) => Kaydet(s, t), () => { lock (pcKilit) return pcler.ToList(); }, () => ayarlar.RaporPc);
-                else f = new LisansForm(h.Where(p => p.Acik).ToList());
+                else if (i == 9) f = new PolisVakfiForm((s, t) => Kaydet(s, t), () => { lock (pcKilit) return pcler.ToList(); }, () => ayarlar.RaporPc, evde);
+                else f = new LisansForm(h);
                 SayfaIcerigi(sayfalar[i], f);
+                if (f is RaporlarForm rf) RaporUstu(rf);
+                if (f is IUstluSayfa us) SayfaUstu(sayfalar[i], us);
+                if (f is PolisVakfiForm pf) { pf.BaslikDegisti += () => PolisBasligi(pf); PolisUstu(pf); }
                 if (i == 5) SorunRozeti();
             });
         }
+
+        /// <summary>Merkez sayfasının düğmeleri üst şeritte, kısa özeti başlığın yanında durur; gövde sayfayı kenarına kadar doldurur.</summary>
+        void SayfaUstu(Panel sayfa, IUstluSayfa f)
+        {
+            var (_, _, bas) = sayfaBilgi[sayfa];
+            foreach (Control c in bas.Controls.Cast<Control>().ToList()) { bas.Controls.Remove(c); c.Dispose(); }
+            foreach (var c in f.UstDenetimler) bas.Controls.Add(c);
+            sayfa.Padding = Padding.Empty;
+            void Yaz() { var (b, _, e) = sayfaBilgi[sayfa]; sayfaBilgi[sayfa] = (b, f.BaslikBilgi, e); if (aktifSayfa == sayfa) { UstDugmeleriDiz(); arac.Invalidate(); } }
+            f.BaslikDegisti += Yaz; Yaz();
+        }
+
+        /// <summary>Raporlar sayfasının araması ve sayısı üst şeritte durur (Bilgisayarlar sayfasıyla aynı yerde).</summary>
+        void RaporUstu(RaporlarForm f)
+        {
+            var g = f.Gorunum; var (_, _, bas) = sayfaBilgi[sayfaRapor];
+            foreach (Control c in bas.Controls.Cast<Control>().ToList()) bas.Controls.Remove(c);
+            bas.Controls.Add(g.AraKutusu);
+            void Yaz() { var (b, _, e) = sayfaBilgi[sayfaRapor]; sayfaBilgi[sayfaRapor] = (b, g.BaslikBilgi != "" ? g.BaslikBilgi : "ÇÖZGER ve RAM raporları", e); if (aktifSayfa == sayfaRapor) arac.Invalidate(); }
+            sayfaRapor.Padding = Padding.Empty; // liste ve ayrıntı paneli sayfayı kenarına kadar doldurur
+            g.BaslikDegisti += Yaz; Yaz(); UstDugmeleriDiz();
+        }
+
+        PolisVakfiForm PolisSayfasi => sayfaPolis.Controls.Cast<Control>().SelectMany(c => c.Controls.Cast<Control>()).OfType<PolisVakfiForm>().FirstOrDefault();
+
+        /// <summary>Polis Vakfı / Evde Destek: arama ve ekleme düğmeleri üst şeritte, başlık açık bölümün adı.</summary>
+        void PolisUstu(PolisVakfiForm f)
+        {
+            var (_, _, bas) = sayfaBilgi[sayfaPolis];
+            foreach (Control c in bas.Controls.Cast<Control>().ToList()) bas.Controls.Remove(c);
+            foreach (var c in f.UstDenetimler) { c.Margin = new Padding(Tema.S(8), 0, 0, 0); bas.Controls.Add(c); }
+            sayfaPolis.Padding = Padding.Empty;
+            PolisBasligi(f); UstDugmeleriDiz();
+        }
+        void PolisBasligi(PolisVakfiForm f) { var (_, _, e) = sayfaBilgi[sayfaPolis]; sayfaBilgi[sayfaPolis] = (f.BolumAdi, f.BaslikBilgi, e); if (aktifSayfa == sayfaPolis) arac.Invalidate(); }
 
         /// <summary>Bir merkez sayfasının gövdesini değiştirir (eski pencere içeriği kapatılır).</summary>
         void SayfaIcerigi(Panel sayfa, ModernForm f)
@@ -909,25 +1003,8 @@ namespace Sem.Yonetici
         /// <summary>Ayarlarda kapatılan özellikleri menülerden kaldırır, yan menüyü ve işlem çubuğunu yeniden dizer.</summary>
         void OzellikleriUygula()
         {
-            int y = Tema.S(66), satir = Tema.S(Olcu.Satir) + Tema.S(2);
-            foreach (var m in new[] { menuPc, menuDuyuru, menuKayit })
-            {
-                bool gorunsun = m != menuDuyuru || ayarlar.Duyurular;
-                m.Visible = gorunsun;
-                if (gorunsun) { m.Top = y; y += satir; }
-            }
-            y += Tema.S(14);
-            merkezBaslik.Location = new Point(Tema.S(20), y); y += Tema.S(20);
-            foreach (var m in new[] { menuSaglik, menuRapor, menuPolis, menuYazici, menuAg, menuSorun, menuLisans })
-            {
-                bool gorunsun = m != menuYazici || ayarlar.Yazici;
-                m.Visible = gorunsun;
-                if (gorunsun) { m.Top = y; y += satir; }
-            }
+            MenuyuDiz();
             if (!ayarlar.Yazici && sayfaYazici.Visible) SayfaGoster(0);
-            y += Tema.S(14);
-            yonetimBaslik.Location = new Point(Tema.S(20), y); y += Tema.S(20);
-            foreach (var m in new[] { menuEkle, menuSifre, menuGuncelle, menuAyar }) { m.Top = y; y += satir; }
             if (!ayarlar.Duyurular && sayfaDuyuru.Visible) SayfaGoster(0);
 
             // Yüzen işlem çubuğu düğmeleri (ızgara görünümü)
@@ -956,7 +1033,40 @@ namespace Sem.Yonetici
             Yerlestir();
         }
 
-        void TutUyarisi(string metin) => Tost("Yanlışlıkla olmasın diye: \"" + metin + "\" dolana kadar basılı tutun.");
+        /// <summary>Yan menü: üstteki bölümler yukarıdan, etkinlik/güncellemeler/ayarlar alttan dizilir. Kısa pencerede satır aralığı daralır, hiçbir öğe dışarıda kalmaz.</summary>
+        void MenuyuDiz()
+        {
+            if (menuAyar == null) return;
+            var ust = new List<MenuOgesi> { menuPc }; if (ayarlar.Duyurular) ust.Add(menuDuyuru); ust.Add(menuPaylas);
+            var ogrenci = new[] { menuRapor, menuPolis, menuEvde };
+            var bakim = new List<MenuOgesi> { menuSaglik }; if (ayarlar.Yazici) bakim.Add(menuYazici); bakim.AddRange(new[] { menuAg, menuSorun, menuLisans });
+            var alt = new[] { menuKayit, menuGuncelle, menuAyar };
+            menuDuyuru.Visible = ayarlar.Duyurular; menuYazici.Visible = ayarlar.Yazici;
+            int adet = ust.Count + ogrenci.Length + bakim.Count + alt.Length, tepe = Tema.S(60);
+            int sabit = tepe + 2 * Tema.S(30) + Tema.S(9 + 8);
+            int satir = Math.Max(Tema.S(24), Math.Min(Tema.S(Olcu.Satir + 2), (yan.Height - sabit) / Math.Max(1, adet)));
+            int h = Math.Min(Tema.S(Olcu.Satir), satir), y = tepe;
+            void Koy(IEnumerable<MenuOgesi> l) { foreach (var m in l) { m.Height = h; m.Top = y; y += satir; } }
+            Koy(ust);
+            ogrenciBaslik.Location = new Point(Tema.S(20), y + Tema.S(10)); y += Tema.S(30); Koy(ogrenci);
+            bakimBaslik.Location = new Point(Tema.S(20), y + Tema.S(10)); y += Tema.S(30); Koy(bakim);
+            y = Math.Max(y + Tema.S(9), yan.Height - Tema.S(8) - alt.Length * satir);
+            menuCizgi.Top = y - Tema.S(5); Koy(alt);
+        }
+
+        /// <summary>Listenin üstündeki tek uyarı satırı: toplantı modu, şifre uyuşmazlığı ya da sağlık sorunu. Sorun yoksa görünmez.</summary>
+        void SeridiGuncelle(List<Pc> l)
+        {
+            var sifre = l.Where(PcBilgi.SifreHata).ToList();
+            var saglik = l.Where(p => PcBilgi.Saglik(p) != "").ToList();
+            Func<List<Pc>, string> adlar = x => string.Join(", ", x.Take(3).Select(p => p.Baslik)) + (x.Count > 3 ? " ve " + (x.Count - 3) + " bilgisayar daha" : "");
+            if (ToplantiAcik) serit.Ayarla(Ik.Duraklat, "Toplantı modu açık, bitiş " + ToplantiSaati + ". Otomatik kapanma, duyurular ve dosya bildirimleri bekliyor.", "Şimdi bitir", () => Guvenli(ToplantiDegistir));
+            else if (sifre.Count > 0) serit.Ayarla(Ik.Kilit, (sifre.Count == 1 ? sifre[0].Baslik + ": yönetici şifresi farklı, yönetilemiyor" : sifre.Count + " bilgisayarda yönetici şifresi farklı: " + adlar(sifre)), "Göster", () => { foreach (var x in kartlar.Values) if (x.Secili && !sifre.Contains(x.Pc)) x.Secili = false; ListeTiklandi(sifre[0], Keys.None); if (ayarlar.Liste) liste.Gorunur(sifre[0]); });
+            else if (saglik.Count > 0) serit.Ayarla(Ik.Uyari, saglik.Count == 1 ? saglik[0].Baslik + ": " + PcBilgi.Saglik(saglik[0]) : saglik.Count + " bilgisayarda sorun var: " + adlar(saglik), "Sağlık'ta aç", () => SayfaGoster(7));
+            else serit.Ayarla("", "", "", null);
+        }
+
+        void TutUyarisi(string metin) => Tost("Yanlışlıkla olmasın diye \"" + metin + "\" dolana kadar basılı tutun.");
 
         /// <summary>Seçili bilgisayarlar için işlemler (yüzen çubuk ve denetçi aynı listeyi kullanır). Eylem null ise "Diğer" menüsü.</summary>
         List<(string metin, string ikon, Action is_, Color renk, bool tut)> IslemListesi(bool duyuruDahil)
@@ -969,7 +1079,7 @@ namespace Sem.Yonetici
                 l.Add(("Dosyalar", Ik.Klasor, DosyaAl, Color.Empty, false));
             }
             l.Add(("Kilitle", Ik.Kilit, Kilitle, Color.Empty, false));
-            l.Add(("Yeniden başlat", Ik.Geri, () => Kapat(true, 60), Renk.Turuncu, true));
+            l.Add(("Yeniden başlat", Ik.Geri, () => Kapat(true, 60), Renk.Hata, true));
             l.Add(("Kapat", Ik.Guc, () => Kapat(false, 60), Renk.Hata, true));
             l.Add(("Diğer", Ik.Daha, null, Color.Empty, false));
             return l;
@@ -1001,9 +1111,9 @@ namespace Sem.Yonetici
             if (arac == null || pencereDugmeleri == null) return;
             int h = arac.Height, x = arac.Width - Tema.S(12);
             Func<Control, int, int> koy = (c, bosluk) => { x -= c.Width; c.Location = new Point(x, (h - c.Height) / 2); x -= bosluk; return x; };
-            koy(pencereDugmeleri, Tema.S(14));
+            koy(pencereDugmeleri, Tema.S(12));
             bool pc = PcSayfasi;
-            araKutu.Visible = gorunumSec.Visible = yenileBtn.Visible = tumunuSec.Visible = pc;
+            araKutu.Visible = gorunumSec.Visible = dahaBtn.Visible = pc;
             // Dar pencerede toplantı düğmesi yalnız ikon olur; arama kutusu başlığın üstüne binmez
             int baslikSonu;
             using (var g = arac.CreateGraphics())
@@ -1015,7 +1125,7 @@ namespace Sem.Yonetici
             if (toplantiBtn != null)
             {
                 toplantiBtn.Height = Tema.S(Olcu.ButonKucuk);
-                int gerekli = (pc ? Tema.S(160 + 10 + 64 + 8 + 28 + 2 + 28) : Tema.S(200)) + toplantiBtn.Width + Tema.S(6);
+                int gerekli = (pc ? Tema.S(200 + 10 + 64 + 6 + 30) : Tema.S(200)) + toplantiBtn.Width + Tema.S(6);
                 bool dar = x - baslikSonu < gerekli;
                 if (dar != (toplantiBtn.Text == "")) { toplantiDar = dar; ToplantiYazisi(); }
                 koy(toplantiBtn, Tema.S(6));
@@ -1023,9 +1133,9 @@ namespace Sem.Yonetici
             foreach (var b in sayfaBilgi.Values) if (b.eylem != null) b.eylem.Visible = false;
             if (pc)
             {
-                koy(yenileBtn, Tema.S(2)); koy(tumunuSec, Tema.S(8)); koy(gorunumSec, Tema.S(10));
+                koy(dahaBtn, Tema.S(6)); koy(gorunumSec, Tema.S(10));
                 int bos = x - Math.Max(baslikSonu, Math.Min(aracYaziSonu, x - Tema.S(200)));
-                araKutu.Width = Math.Max(Tema.S(110), Math.Min(Tema.S(164), bos));
+                araKutu.Width = Math.Max(Tema.S(110), Math.Min(Tema.S(240), bos));
                 koy(araKutu, 0);
                 arac.Invalidate();
             }
@@ -1044,7 +1154,7 @@ namespace Sem.Yonetici
             var (baslik, alt, _) = aktifSayfa != null && sayfaBilgi.TryGetValue(aktifSayfa, out var b) ? b : sayfaBilgi[sayfaPc];
             if (PcSayfasi) alt = pcAlt;
             var fb = Tema.YaziKalin(Tema.Pt.Baslik);
-            float x = Tema.S(16), bw = Tema.Olc(g, baslik, fb);
+            float x = Tema.S(20), bw = Tema.Olc(g, baslik, fb);
             Tema.YaziCiz(g, baslik, fb, Renk.Yazi, new RectangleF(x, 0, bw + Tema.S(4), arac.Height));
             var fa = Tema.Yazi(Tema.Pt.Ikincil + 0.4f);
             int sinir = arac.Controls.Cast<Control>().Where(c => Tema.KendiGorunur(c)).Select(c => c.Left).DefaultIfEmpty(arac.Width).Min();
@@ -1059,7 +1169,7 @@ namespace Sem.Yonetici
                 }
             }
             float aw = Math.Min(Tema.Olc(g, alt, fa), bos);
-            if (aw > Tema.S(90)) Tema.YaziCiz(g, alt, fa, Renk.Yazi2, new RectangleF(x + bw + Tema.S(12), 0, aw, arac.Height));
+            if (aw > Tema.S(90) || aw >= Tema.Olc(g, alt, fa)) Tema.YaziCiz(g, alt, fa, Renk.Yazi2, new RectangleF(x + bw + Tema.S(12), 0, aw, arac.Height));
             aracYaziSonu = (int)(x + bw + Tema.S(12) + Math.Min(Tema.S(160), Math.Max(0, aw)));
             Tema.Ayrac(g, 0, arac.Width, arac.Height - 1);
         }
@@ -1070,8 +1180,8 @@ namespace Sem.Yonetici
         readonly ToolTip islemIpucu = new ToolTip();
 
         /// <summary>
-        /// Yüzen işlem çubuğu sığmazsa önce soldaki "x seçili" yazısı gizlenir, yine sığmazsa düğmeler yalnız simge olur.
-        /// Böylece pencere daraltılınca "Kapat" ve "Diğer" hiçbir zaman dışarıda kalmaz.
+        /// Yüzen işlem çubuğu sığmazsa önce Duyuru ve Kapat dışındaki yazılar, yine sığmazsa hepsi simgeye iner.
+        /// "x seçili" her zaman yazar; "Kapat" ve "Diğer" hiçbir zaman dışarıda kalmaz.
         /// </summary>
         void IslemCubuguSigdir(int gen)
         {
@@ -1079,16 +1189,12 @@ namespace Sem.Yonetici
             int ust = (islemCubugu.Height - Tema.S(8) - Tema.S(Olcu.Buton)) / 2 + Tema.S(2);
             for (int kip = 1; kip <= 3; kip++)
             {
-                int bx = Tema.S(12);
-                if (kip == 1)
-                {
-                    using (var g = secimYazi.CreateGraphics()) secimYazi.Width = (int)Tema.Olc(g, secimYazi.Text, secimYazi.Font) + Tema.S(22);
-                    secimYazi.SetBounds(Tema.S(14), ust, secimYazi.Width, Tema.S(Olcu.Buton));
-                    bx = secimYazi.Right + Tema.S(6);
-                }
+                using (var g = secimYazi.CreateGraphics()) secimYazi.Width = (int)Tema.Olc(g, secimYazi.Text, secimYazi.Font) + Tema.S(22);
+                secimYazi.SetBounds(Tema.S(14), ust, secimYazi.Width, Tema.S(Olcu.Buton));
+                int bx = secimYazi.Right + Tema.S(6);
                 foreach (var b in islemDugmeleri)
                 {
-                    if (kip == 3) { b.Text = ""; b.Size = Tema.S(Olcu.Buton + 2, Olcu.Buton); }
+                    if (kip == 3 || kip == 2 && (string)b.Tag != "Duyuru" && (string)b.Tag != "Kapat") { b.AccessibleName = (string)b.Tag; b.Text = ""; b.Size = Tema.S(Olcu.Buton + 2, Olcu.Buton); }
                     else { b.Text = (string)b.Tag; b.BoyutAyarla(); b.Height = Tema.S(Olcu.Buton); }
                     b.Location = new Point(bx, ust); bx += b.Width + Tema.S(2);
                 }
@@ -1096,7 +1202,6 @@ namespace Sem.Yonetici
                 if (w <= gen || kip == 3)
                 {
                     islemCubugu.Width = w;
-                    secimYazi.Visible = kip == 1;
                     foreach (var b in islemDugmeleri) b.Invalidate();
                     break;
                 }
@@ -1108,7 +1213,8 @@ namespace Sem.Yonetici
             int gen = sayfaPc.ClientSize.Width - Tema.S(48);
             IslemCubuguSigdir(gen);
             islemCubugu.Location = new Point(Math.Max(0, (sayfaPc.ClientSize.Width - islemCubugu.Width) / 2), sayfaPc.ClientSize.Height - islemCubugu.Height - Tema.S(14));
-            tost.Left = ClientSize.Width - tost.Width - Tema.S(18);
+            // Liste görünümünde bildirim ayrıntı panelini örtmesin: liste alanına ortalanır
+            tost.Left = PcSayfasi && ayarlar.Liste && listeKutu.Width > tost.Width + Tema.S(24) ? yan.Width + (listeKutu.Width - tost.Width) / 2 : ClientSize.Width - tost.Width - Tema.S(18);
             if (surumKarti != null) surumKarti.Location = new Point(ClientSize.Width - surumKarti.Width - Tema.S(18), AltKenar - surumKarti.Height - Tema.S(8));
             if (!tostAnim.Enabled) tost.Top = TostHedefY();
             bosMesaj.Margin = new Padding(Math.Max(0, (izgara.ClientSize.Width - bosMesaj.Width) / 2), Tema.S(60), 0, 0);
@@ -1147,7 +1253,7 @@ namespace Sem.Yonetici
             {
                 var p = secili[0];
                 m.Bolum(p.Baslik);
-                if (ayarlar.Onizleme) m.Ekle("Ekranı göster", Ik.Kamera, () => Guvenli(() => EkranGoster(p)))
+                if (ayarlar.Onizleme) m.Ekle("Ekranı gör", Ik.Goz, () => Guvenli(() => EkranGoster(p)))
                                        .Ekle("Uzaktan kontrol", Ik.Masaustu, () => Guvenli(() => UzakKontrol(p)));
                 m.Ekle("Bilgiler", Ik.Bilgi, () => Guvenli(() => Bilgiler(p)));
                 m.Ekle("Teşhis ve hızlandır", Ik.Kalp, () => Guvenli(() => { if (!p.Acik) { MK.Bilgi(this, "Bilgisayar kapalı", p.Baslik + " kapalı. Teşhis için bilgisayar açık olmalı; \"Uyandır\" ile açmayı deneyebilirsiniz.", true); return; } List<Pc> h; lock (pcKilit) h = pcler.ToList(); using (var f = new TeshisForm(p, h, (s, t) => Kaydet(s, t))) f.ShowDialog(this); }));
@@ -1244,6 +1350,7 @@ namespace Sem.Yonetici
                 return false;
             }
             // Saklı anahtar yoksa şifre bu bilgisayardaki hizmete sorularak doğrulanır
+            // Hizmet cevap vermiyorsa bu "şifre yanlış" değildir: istisna giriş penceresine çıkar, orada ayrı yazılır
             byte[] dogrulanan = null;
             Func<string, bool> dogrula = s =>
             {
@@ -1255,7 +1362,7 @@ namespace Sem.Yonetici
                 else
                 {
                     try { if (!Ag.Gonder("127.0.0.1", k, new Mesaj("DURUM"), 5000).Tamam) return false; }
-                    catch { return false; }
+                    catch (Exception e) when (!(e is TimeoutException || e is System.Net.Sockets.SocketException)) { return false; }
                 }
                 dogrulanan = k;
                 return true;
@@ -1415,6 +1522,7 @@ namespace Sem.Yonetici
                 }
                 finally
                 {
+                    PcBilgi.IlkTarama = false;
                     Interlocked.Exchange(ref yenileniyor, 0);
                     try
                     {
@@ -1519,13 +1627,25 @@ namespace Sem.Yonetici
             });
         }
 
+        /// <summary>Bilgisayar arama kutusundaki yazıyla eşleşiyor mu (kutu boşsa hepsi eşleşir).</summary>
+        bool AramayaUyar(Pc p)
+        {
+            var ara = araKutu.Text.Trim();
+            return ara == "" || new[] { p.Baslik, p.Ad, p.Ip, Gruplar.Ad(p.Grup) }.Any(x => (x ?? "").IndexOf(ara, StringComparison.CurrentCultureIgnoreCase) >= 0);
+        }
+
+        /// <summary>Aramada görünen kartlar. "Tümünü seç" ve grup seçimi yalnız bunlara işler.</summary>
+        List<PcKart> AramadakiKartlar(string grup = null) =>
+            kartlar.Values.Where(k => AramayaUyar(k.Pc) && (grup == null || Gruplar.Liste[Gruplar.Sira(k.Pc.Grup)].Kod == grup)).ToList();
+
         void ListeyiCiz()
         {
             List<Pc> kopya;
             lock (pcKilit) kopya = pcler.OrderBy(p => Gruplar.Sira(p.Grup)).ThenByDescending(p => p.Acik).ThenBy(p => p.Baslik, StringComparer.CurrentCultureIgnoreCase).ToList();
             int toplam = kopya.Count, acik = kopya.Count(p => p.Acik);
             var ara = araKutu.Text.Trim();
-            Func<Pc, bool> uyar = p => ara == "" || new[] { p.Baslik, p.Ad, p.Ip, Gruplar.Ad(p.Grup) }.Any(x => (x ?? "").IndexOf(ara, StringComparison.CurrentCultureIgnoreCase) >= 0);
+            Func<Pc, bool> uyar = AramayaUyar;
+            bool secimDustu = false;
             bool gruplu = kopya.Any(p => p.Grup != Gruplar.Varsayilan);
             izgara.SuspendLayout();
             foreach (var p in kopya)
@@ -1555,6 +1675,8 @@ namespace Sem.Yonetici
                     kartlar[p.Ad] = k; izgara.Controls.Add(k);
                 }
                 k.Pc = p; k.Visible = uyar(p); k.Invalidate();
+                // Aramada görünmeyen bilgisayar seçili kalmaz: komut ekranda görünmeyen bir bilgisayara gitmesin
+                if (k.Secili && !uyar(p)) { bool onceki = secimDegisiyor; secimDegisiyor = true; try { k.Secili = false; } finally { secimDegisiyor = onceki; } secimDustu = true; }
             }
             foreach (var ad in kartlar.Keys.ToList())
                 if (!kopya.Any(p => p.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase))) { izgara.Controls.Remove(kartlar[ad]); kartlar[ad].Dispose(); kartlar.Remove(ad); }
@@ -1568,7 +1690,7 @@ namespace Sem.Yonetici
                 var uyeler = grup.ToList();
                 var gorunen = uyeler.Where(uyar).ToList();
                 int acikSayi = uyeler.Count(p => p.Acik);
-                var bilgi = uyeler.Count + " bilgisayar" + (acikSayi > 0 ? " · " + acikSayi + " açık" : "");
+                var bilgi = acikSayi + "/" + uyeler.Count + " açık";
                 if (gorunen.Count > 0) listeGruplari.Add(new PcListesi.Grup { Kod = grup.Key, Ad = Gruplar.Ad(grup.Key), Bilgi = bilgi, Uyeler = gorunen });
                 if (gruplu)
                 {
@@ -1594,7 +1716,8 @@ namespace Sem.Yonetici
             foreach (var kod in basliklar.Keys.ToList())
                 if (!kullanilan.Contains(kod)) { izgara.Controls.Remove(basliklar[kod]); basliklar[kod].Dispose(); basliklar.Remove(kod); }
             izgara.Controls.SetChildIndex(altBosluk, i);
-            bosMesaj.Visible = kopya.Count == 0;
+            bosMesaj.Visible = !kopya.Any(uyar);
+            bosMesaj.Text = toplam == 0 ? "Bilgisayarlar aranıyor.\nDiğer bilgisayarlarda Sem Ajan kurulu ve açık olmalı. Birkaç saniye içinde burada görünürler." : "Eşleşen bilgisayar yok.\n\"" + ara + "\" için sonuç bulunamadı.";
             GenislikleriAyarla();
             izgara.ResumeLayout();
             liste.BosBaslik = toplam == 0 ? "Bilgisayarlar aranıyor" : "Eşleşen bilgisayar yok";
@@ -1605,21 +1728,23 @@ namespace Sem.Yonetici
             var saatler = kopya.Where(p => p.Acik && p.SonDurum != null && p.SonDurum["otomatik"] != "0").Select(p => p.SonDurum["kapanma"]).Where(s => s.Length >= 5 && char.IsDigit(s[0])).Select(s => s.Substring(0, 5)).ToList();
             bugunKapanma = saatler.Count == 0 ? "Plan yok" : saatler.GroupBy(s => s).OrderByDescending(gr => gr.Count()).First().Key;
             pcAlt = toplam == 0 ? "Bilgisayarlar aranıyor…" :
-                acik == 0 ? $"{toplam} bilgisayar · hepsi kapalı" :
-                $"{toplam} bilgisayar · {acik} açık" + (saatler.Count == 0 ? "" : " · " + bugunKapanma + (saatler.Distinct().Count() > 1 ? " civarı" : "") + " kapanır");
-            if (ToplantiAcik) pcAlt += " · toplantı " + ToplantiSaati + "'e kadar";
-            menuPc.Rozet = toplam > 0 ? toplam.ToString() : ""; menuPc.Invalidate();
+                PcBilgi.IlkTarama && acik == 0 ? "Kontrol ediliyor…" :
+                acik == 0 ? "Hepsi kapalı" :
+                acik + " açık" + (toplam > acik ? ", " + (toplam - acik) + " kapalı" : "") + (saatler.Count == 0 || ToplantiAcik ? "" : " · " + bugunKapanma + (saatler.Distinct().Count() > 1 ? " civarı" : "") + " kapanır");
+            menuPc.Rozet = toplam > 0 ? acik + "/" + toplam : ""; menuPc.Invalidate();
+            SeridiGuncelle(kopya);
             arac.Invalidate();
             tepsi.Text = "Sem Ajan  ·  " + acik + " / " + toplam + " açık" + (ToplantiAcik ? " · toplantı" : "");
             DenetciGuncelle();
             Yerlestir();
             sonListeImza = ListeImzasi();
             sonCizim = DateTime.Now;
+            if (secimDustu) SecimGuncelle();
         }
 
         void GrupSec(string kod)
         {
-            var uyeler = kartlar.Values.Where(k => Gruplar.Liste[Gruplar.Sira(k.Pc.Grup)].Kod == kod).ToList();
+            var uyeler = AramadakiKartlar(kod);
             bool hepsi = uyeler.All(k => k.Secili);
             secimDegisiyor = true;
             try { foreach (var k in uyeler) k.Secili = !hepsi; } finally { secimDegisiyor = false; }
@@ -1630,7 +1755,7 @@ namespace Sem.Yonetici
         {
             foreach (var b in basliklar.Values)
             {
-                var uyeler = kartlar.Values.Where(k => Gruplar.Liste[Gruplar.Sira(k.Pc.Grup)].Kod == b.Kod).ToList();
+                var uyeler = AramadakiKartlar(b.Kod);
                 bool t = uyeler.Count > 0 && uyeler.All(k => k.Secili);
                 if (t != b.TumuSecili) { b.TumuSecili = t; b.Invalidate(); }
             }
@@ -1641,7 +1766,7 @@ namespace Sem.Yonetici
             if (secimDegisiyor) return;
             var n = kartlar.Values.Count(k => k.Secili);
             secimYazi.Text = n + " seçili";
-            foreach (var b in islemDugmeleri) b.Enabled = n > 0 && !surenIslemler.Contains((string)b.Tag);
+            foreach (var b in islemDugmeleri) b.Enabled = n > 0 && !surenIslemler.Contains((string)b.Tag) && ((string)b.Tag != "Dosyalar" || n == 1);
             // Yüzen işlem çubuğu yalnız ızgara görünümünde, seçim varken; görünürken son kart sırası altında kalmasın diye ızgaraya alt boşluk
             bool goster = n > 0 && !ayarlar.Liste;
             if (islemCubugu.Visible != goster)
@@ -1649,7 +1774,6 @@ namespace Sem.Yonetici
                 islemCubugu.Visible = goster;
                 altBosluk.Height = goster ? islemCubugu.Height + Tema.S(24) : Tema.S(8);
             }
-            islemIpucu.SetToolTip(tumunuSec, kartlar.Count > 0 && kartlar.Values.All(k => k.Secili) ? "Seçimi kaldır" : "Tümünü seç");
             GrupSecimleriniGuncelle();
             liste.Invalidate();
             DenetciGuncelle();
@@ -1685,7 +1809,7 @@ namespace Sem.Yonetici
             if (InvokeRequired) { BeginInvoke((Action)(() => Tost(s))); return; }
             if (!Visible && !onizlemeModu) { try { tepsi.ShowBalloonTip(4000, "Sem Ajan", s, ToolTipIcon.None); } catch { } return; }
             bool yeni = !tost.Visible;
-            bool hata = s.StartsWith("Hata") || s.Contains("başarısız") || s.Contains("yapılamadı") || s.Contains("açılamadı");
+            bool hata = s.StartsWith("Hata") || s.Contains("başarısız") || System.Text.RegularExpressions.Regex.IsMatch(s, "(ama|eme)d[ıi]");
             bool uyari = !hata && (s.StartsWith("Yanlışlıkla") || s.Contains("kapalı") || s.Contains("yok."));
             bool basari = !hata && !uyari && new[] { "gönderildi", "tamamlandı", "kaydedildi", "eklendi", "güncellendi", "açıldı", "başladı", "kuruldu", "ulaştı" }.Any(k => s.IndexOf(k, StringComparison.CurrentCultureIgnoreCase) >= 0);
             tostIkonAd = hata ? Ik.Uyari : basari ? Ik.TikDaire : Ik.Bilgi; tostTon = hata ? Renk.Hata : uyari ? Renk.Turuncu : basari ? Renk.Yesil : Renk.Mavi;
@@ -1699,24 +1823,29 @@ namespace Sem.Yonetici
             tostIkon.Location = new Point(Tema.S(19), Tema.S(2) + (ic - tostIkon.Height) / 2);
             tostYazi.SetBounds(Tema.S(62), Tema.S(2) + (ic - yh) / 2, yw, yh + Tema.S(2));
             tostIkon.Invalidate();
-            tost.Visible = true; tost.BringToFront(); tostZaman.Stop(); tostZaman.Start();
-            if (yeni) { tost.Top = TostHedefY() + Tema.S(18); tostAnim.Start(); }
+            tost.Visible = true; tost.BringToFront(); tostZaman.Stop(); tostZaman.Interval = hata ? 12000 : 5000; tostZaman.Start();
+            tost.AccessibleName = s;
+            if (yeni) { tost.Top = TostHedefY() + (Tema.HareketVar ? Tema.S(12) : 0); tostAnim.Start(); }
         }
 
         void Kaydet(string s, int tur = 0, string detay = "")
         {
             if (InvokeRequired) { BeginInvoke((Action)(() => Kaydet(s, tur, detay))); return; }
-            kayit.Items.Insert(0, new KayitListesi.Oge { Zaman = DateTime.Now, Metin = s, Tur = tur, Detay = detay ?? "" });
-            // En çok 500 kayıt: eskiler sondan atılır (uzun açık kalan panelde liste şişmesin)
-            if (kayit.Items.Count > 500) { kayit.BeginUpdate(); while (kayit.Items.Count > 450) kayit.Items.RemoveAt(kayit.Items.Count - 1); kayit.EndUpdate(); }
+            kayit.Ekle(new KayitListesi.Oge { Zaman = DateTime.Now, Metin = s, Tur = tur, Detay = detay ?? "" });
             if (!sayfaKayit.Visible && tur == 2) { menuKayit.Rozet = "!"; menuKayit.Invalidate(); }
         }
 
         List<Pc> Hedefler(bool sadeceAcik = true, bool tekBilgisayar = false)
         {
             var l = kartlar.Values.Where(k => k.Secili).Select(k => k.Pc).ToList();
-            if (l.Count == 0) { MK.Bilgi(this, "Bilgisayar seçin", "Önce işlem yapmak istediğiniz bilgisayarların kartına tıklayın.", true); return null; }
+            if (l.Count == 0) { MK.Bilgi(this, "Bilgisayar seçin", "Önce listeden işlem yapmak istediğiniz bilgisayarları seçin.", true); return null; }
             if (tekBilgisayar && l.Count != 1) { MK.Bilgi(this, "Tek bilgisayar seçin", "Bu işlem için yalnızca bir bilgisayar seçin.", true); return null; }
+            return HedefAyir(l, sadeceAcik);
+        }
+
+        /// <summary>Verilen bilgisayarlardan kapalı olanları ayırır; hepsi kapalıysa söyler ve null döner.</summary>
+        List<Pc> HedefAyir(List<Pc> l, bool sadeceAcik = true)
+        {
             if (sadeceAcik)
             {
                 var kapali = l.Where(p => !p.Acik).ToList();
@@ -1779,9 +1908,10 @@ namespace Sem.Yonetici
         // ------------------------------------------------------------------ İşlemler
         void TumunuSec()
         {
-            bool hepsi = kartlar.Values.All(k => k.Secili);
+            var gorunenler = AramadakiKartlar();
+            bool hepsi = gorunenler.All(k => k.Secili);
             secimDegisiyor = true;
-            try { foreach (var k in kartlar.Values) k.Secili = !hepsi; } finally { secimDegisiyor = false; }
+            try { foreach (var k in gorunenler) k.Secili = !hepsi; } finally { secimDegisiyor = false; }
             SecimGuncelle();
         }
 
@@ -1791,10 +1921,11 @@ namespace Sem.Yonetici
             var atlanan = Atlananlar(h);
             // Kapalı bilgisayarlara açılınca (geçerlilik süresi içinde) gönderilir; geçmiş kapalıysa bekletilemez
             var ekNot = atlanan.Count == 0 ? "" : ayarlar.Duyurular ? atlanan.Count + " kapalı bilgisayara açılınca (" + DuyuruGecerlilikMetni + " içinde) gönderilecek." : atlanan.Count + " kapalı bilgisayara gitmeyecek (duyuru geçmişi kapalı).";
-            using (var f = new DuyuruYazForm(h.Count, ekNot, h.Select(p => p.Baslik)))
+            using (var f = new DuyuruYazForm(h.Count, ekNot, h.Select(p => p.Baslik), oturumAcik))
             {
                 if (!Visible) { f.StartPosition = FormStartPosition.CenterScreen; f.TopMost = true; f.ShowInTaskbar = true; }
                 if ((Visible ? f.ShowDialog(this) : f.ShowDialog()) != DialogResult.OK) return;
+                if (f.Tekrar != null) { TekrarEkle(f); Tost("Tekrarlayan duyuru eklendi. \"Tekrarlayan\" düğmesinden görebilirsiniz."); return; }
                 var k = new DuyuruKaydi { Baslik = f.Baslik, Metin = f.Metin };
                 k.Hedef = h.Concat(atlanan).Select(p => p.Ad).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (ayarlar.Duyurular) DuyuruGecmisi.Ekle(k);
@@ -1857,9 +1988,9 @@ namespace Sem.Yonetici
 
         /// <summary>Dosya ve klasör gönderir. Dosyalar sırayla gider (bir anda tek dosya bellekte; Müdür bilgisayarı zayıf),
         /// her dosya en çok 4 bilgisayara aynı anda; bilgisayarda yalnız son dosyada tek bildirim kartı çıkar.</summary>
-        void DosyaGonder(string[] dosyalar)
+        void DosyaGonder(string[] dosyalar, List<Pc> hedef = null)
         {
-            var h = Hedefler(); if (h == null) return;
+            var h = hedef == null ? Hedefler() : HedefAyir(hedef); if (h == null) return;
             var atlanan = Atlananlar(h);
             if (dosyalar == null)
             {
@@ -1901,7 +2032,8 @@ namespace Sem.Yonetici
             var buyuk = liste.Where(x => new FileInfo(x.Yol).Length > Sabitler.MaxCerceve - 1024 * 1024).ToList();
             var klasorAdlari = liste.Where(x => x.Alt != "").Select(x => x.Alt.Split('\\')[0]).Distinct().ToList();
             var ozet = liste.Count + " dosya (" + (toplamBoyut / (1024.0 * 1024.0)).ToString("0.#") + " MB)" + (klasorAdlari.Count > 0 ? ", klasör: " + string.Join(", ", klasorAdlari) : "");
-            if (MK.Sor(this, "Dosya gönderilsin mi?", ozet + "\n" + h.Count + " bilgisayarın masaüstündeki \"Sem Dosyalar\" klasörüne gönderilecek." + AtlananNotu(atlanan.Count) +
+            var kime = string.Join(", ", h.Take(6).Select(p => p.Baslik)) + (h.Count > 6 ? " ve " + (h.Count - 6) + " bilgisayar daha" : "");
+            if (MK.Sor(this, "Dosya gönderilsin mi?", ozet + "\n\nKime: " + kime + AtlananNotu(atlanan.Count) + "\nYeri: masaüstündeki \"Sem Dosyalar\" klasörü" +
                 "\n\n" + string.Join("\n", liste.Take(5).Select(x => Path.Combine(x.Alt, Path.GetFileName(x.Yol)))) + (liste.Count > 5 ? "\n…" : "") +
                 (buyuk.Count > 0 ? "\n\n" + buyuk.Count + " dosya 400 MB'tan büyük olduğu için gönderilmeyecek." : ""), "Gönder") != true) return;
             foreach (var b in buyuk) Kaydet(Path.GetFileName(b.Yol) + ": çok büyük (en fazla 400 MB)", 2);
@@ -2237,13 +2369,10 @@ namespace Sem.Yonetici
 
         void YaziciKurElle(List<Pc> h)
         {
-            using (var f = new YaziciForm())
+            using (var f = new YaziciForm(h.Count))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
-                var tmp = Path.Combine(Path.GetTempPath(), "sem_yazici_" + Guid.NewGuid().ToString("N") + ".zip");
-                ZipFile.CreateFromDirectory(f.Klasor, tmp, CompressionLevel.Optimal, false);
-                var veri = File.ReadAllBytes(tmp);
-                File.Delete(tmp);
+                var veri = f.Paket;
                 string ip = f.Ip, ad = f.Ad, surucu = f.Surucu;
                 Uygula("Yazıcı kur", h, p => { var m = new Mesaj("YAZICI_KUR") { Veri = veri }; m["ip"] = ip; m["ad"] = ad; m["surucu"] = surucu; return m; }, 180000);
             }
@@ -2316,15 +2445,15 @@ namespace Sem.Yonetici
             var acik = tum.Where(p => p.Acik).ToList();
             using (var f = new GuncellemeForm(tum))
             {
-                if (f.ShowDialog(this) != DialogResult.OK) return;
-                if (f.OtoGuncelle != null)
+                f.OtoUygula = ac =>
                 {
                     // Seçilen değer saklanır: farklı olan açık bilgisayarlara şimdi, kapalı olanlara açılınca uygulanır
-                    var v = f.OtoGuncelle.Value ? "1" : "0";
+                    var v = ac ? "1" : "0";
                     ayarlar.OtoGuncelle = v; ayarlar.Yaz();
                     var fark = acik.Where(p => p.SonDurum?["oto_guncelle"] != v).ToList();
-                    if (fark.Count > 0) Uygula(f.OtoGuncelle.Value ? "Otomatik güncelleme açıldı" : "Otomatik güncelleme kapatıldı", fark, p => { var m = new Mesaj("AYAR"); m["oto_guncelle"] = v; return m; });
-                }
+                    if (fark.Count > 0) Uygula(ac ? "Otomatik güncelleme açıldı" : "Otomatik güncelleme kapatıldı", fark, p => { var m = new Mesaj("AYAR"); m["oto_guncelle"] = v; return m; });
+                };
+                if (f.ShowDialog(this) != DialogResult.OK) return;
                 if (f.DosyadanSec) { SemGuncelle(); return; }
                 if (f.EskileriGuncelle)
                 {
@@ -2444,10 +2573,8 @@ namespace Sem.Yonetici
 
         void BilgisayarEkle()
         {
-            var ip = Diyalog.Metin(this, "Bilgisayar ekle", "Liste kendiliğinden dolar. Bir bilgisayar görünmüyorsa IP adresini yazın (ör. 192.168.1.25).", "", "Ekle");
-            if (string.IsNullOrWhiteSpace(ip)) return;
-            ip = ip.Trim();
-            Task.Run(() =>
+            // Pencere, bilgisayar bulunana kadar açık kalır: yazılan adres kaybolmaz, neden eklenemediği alanın altında yazar
+            using (var f = new BilgisayarEkleForm(ip =>
             {
                 try
                 {
@@ -2461,9 +2588,14 @@ namespace Sem.Yonetici
                     }
                     Kaydet(d["ad"] + " eklendi", 1); Tost("" + d["ad"] + " eklendi");
                     BeginInvoke((Action)ListeyiCiz);
+                    return "";
                 }
-                catch (Exception e) { Kaydet(ip + ": eklenemedi (" + e.Message + ")", 2); Tost(ip + " eklenemedi. Sem kurulu ve bilgisayar açık mı?"); }
-            });
+                catch (Exception e)
+                {
+                    Kaydet(ip + ": eklenemedi (" + e.Message + ")", 2);
+                    return e.Message.StartsWith("Şifre") ? "Bu bilgisayarın yönetici şifresi farklı." : "Ulaşılamadı. Bilgisayar açık ve Sem Ajan kurulu olmalı.";
+                }
+            })) f.ShowDialog(this);
         }
 
         void ListedenCikar()
@@ -2486,26 +2618,32 @@ namespace Sem.Yonetici
                 Kaydet("Şifre değiştiriliyor");
                 Task.Run(() =>
                 {
-                    bool buPc = false;
-                    Parallel.ForEach(hepsi.Where(p => p.Acik), p =>
+                    // Önce bu bilgisayar: burada değişmezse hiçbir şey değiştirilmez
+                    bool Bu(Pc p) => p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+                    var bu = hepsi.FirstOrDefault(Bu); var buIp = bu != null && !string.IsNullOrEmpty(bu.Ip) ? bu.Ip : "127.0.0.1";
+                    var neden = Sem.Mantik.SifreGecisi.BuBilgisayar(yokla =>
+                    {
+                        var c = Ag.Gonder(buIp, yokla ? yeni : eskiAnahtar, yokla ? new Mesaj("DURUM") : new Mesaj("SIFRE") { Veri = yeni }, 8000);
+                        return c.Tamam ? null : c["aciklama"];
+                    });
+                    if (neden != null) { Kaydet("Şifre değiştirilmedi, bu bilgisayar kabul etmedi: " + neden, 2); Tost("Şifre değiştirilmedi. Bu bilgisayar yeni şifreyi kabul etmedi, eski şifre geçerli. Ayrıntı Etkinlik sayfasında."); return; }
+                    // Eski anahtar saklanır: ulaşılamayan bilgisayarlar açılınca Baglanti.Gonder onları kendiliğinden yeni şifreye geçirir
+                    Depo.EskiAnahtarEkle(eskiAnahtar); Baglanti.Anahtar = yeni; AjanAyar.PanelAnahtariSakla(yeni);
+                    if (!AjanAyar.SifreyiUnut()) Kaydet("Eski şifre kaydı silinemedi.", 2);
+                    Kaydet((bu?.Ad ?? Environment.MachineName) + ": şifre güncellendi", 1);
+                    var olmayan = new List<string>();
+                    Parallel.ForEach(hepsi.Where(p => p.Acik && !Bu(p)), p =>
                     {
                         try
                         {
                             var c = Baglanti.Gonder(p.Ip, new Mesaj("SIFRE") { Veri = yeni });
                             Kaydet(p.Ad + ": " + (c.Tamam ? "şifre güncellendi" : c["aciklama"]), c.Tamam ? 1 : 2);
-                            if (c.Tamam && p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) buPc = true;
+                            if (!c.Tamam) lock (olmayan) olmayan.Add(p.Baslik);
                         }
-                        catch (Exception e) { Kaydet(p.Ad + ": " + e.Message, 2); }
+                        catch (Exception e) { Kaydet(p.Ad + ": " + e.Message, 2); lock (olmayan) olmayan.Add(p.Baslik); }
                     });
-                    Depo.EskiAnahtarEkle(eskiAnahtar);
-                    Baglanti.Anahtar = yeni;
-                    if (buPc)
-                    {
-                        AjanAyar.PanelAnahtariSakla(yeni);
-                        if (!AjanAyar.SifreyiUnut()) Kaydet("Eski şifre kaydı silinemedi.", 2);
-                    }
-                    Tost(buPc ? "Yeni şifre geçerli. Kapalı bilgisayarlar açılınca otomatik güncellenir."
-                              : "Dikkat: bu bilgisayarın şifresi değiştirilemedi. Ayrıntı Etkinlik sayfasında.");
+                    Tost(olmayan.Count > 0 ? "Yeni şifre geçerli, ama şu bilgisayarlarda henüz değişmedi: " + string.Join(", ", olmayan) + ". Bağlanınca kendiliğinden güncellenir."
+                              : "Yeni şifre geçerli. Kapalı bilgisayarlar açılınca otomatik güncellenir.");
                 });
             }
         }
@@ -2577,7 +2715,7 @@ namespace Sem.Yonetici
             c.AllowDrop = true;
             c.DragEnter += (s, e) => SurukleUzerinde(e);
             c.DragOver += (s, e) => SurukleUzerinde(e);
-            c.DragLeave += (s, e) => HedefGrupVurgula(null);
+            c.DragLeave += (s, e) => { HedefGrupVurgula(null); DosyaHedefiVurgula(null); };
             c.DragDrop += (s, e) => Guvenli(() => Birak(e));
         }
 
@@ -2597,7 +2735,37 @@ namespace Sem.Yonetici
                 HedefGrupVurgula(kod);
                 e.Effect = kod != null ? DragDropEffects.Move : DragDropEffects.None;
             }
-            else e.Effect = ayarlar.Dosya && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+            else if (ayarlar.Dosya && e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                var h = DosyaHedefi(e.X, e.Y);
+                bool olur = h.Any(p => p.Acik);
+                DosyaHedefiVurgula(olur ? h : null);
+                e.Effect = olur ? DragDropEffects.Copy : DragDropEffects.None;
+            }
+            else e.Effect = DragDropEffects.None;
+        }
+
+        /// <summary>Bırakılan dosya kime gider: imlecin altındaki bilgisayara; o bilgisayar seçiliyse bütün seçime. Boş yere bırakılırsa seçime.</summary>
+        List<Pc> DosyaHedefi(int ekranX, int ekranY)
+        {
+            var p = BilgisayarNoktada(new Point(ekranX, ekranY));
+            var secili = kartlar.Values.Where(k => k.Secili).Select(k => k.Pc).ToList();
+            return p == null || secili.Contains(p) ? secili : new List<Pc> { p };
+        }
+
+        /// <summary>Ekran noktasındaki bilgisayar (liste satırı ya da kart); yoksa null.</summary>
+        Pc BilgisayarNoktada(Point ekran)
+        {
+            if (ayarlar.Liste) return liste.PcNoktada(ekran);
+            var n = izgara.PointToClient(ekran);
+            return kartlar.Values.FirstOrDefault(k => Tema.KendiGorunur(k) && k.Bounds.Contains(n))?.Pc;
+        }
+
+        /// <summary>Dosya sürüklenirken bırakılınca gideceği bilgisayarları belirginleştirir.</summary>
+        void DosyaHedefiVurgula(List<Pc> h)
+        {
+            foreach (var k in kartlar.Values) k.BirakmaHedefi = h != null && !ayarlar.Liste && h.Contains(k.Pc);
+            liste.DosyaHedefi = ayarlar.Liste ? h : null;
         }
 
         /// <summary>Sürüklerken imleç listenin üst ya da alt kenarına yaklaşınca liste o yöne kayar (kenara yaklaştıkça hızlanır).</summary>
@@ -2641,7 +2809,7 @@ namespace Sem.Yonetici
 
         void Birak(DragEventArgs e)
         {
-            HedefGrupVurgula(null);
+            HedefGrupVurgula(null); DosyaHedefiVurgula(null);
             if (e.Data.GetDataPresent(GrupVerisi))
             {
                 var tasinan = e.Data.GetData(GrupVerisi) as string; var kod = HedefGrup(e.X, e.Y);
@@ -2664,7 +2832,11 @@ namespace Sem.Yonetici
                 Tost((tasinan.Count == 1 ? tasinan[0].Baslik : tasinan.Count + " bilgisayar") + " şimdi " + Gruplar.Ad(kod) + " grubunda");
                 return;
             }
-            if (ayarlar.Dosya && e.Data.GetDataPresent(DataFormats.FileDrop)) DosyaGonder((string[])e.Data.GetData(DataFormats.FileDrop));
+            if (!ayarlar.Dosya || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            var yollar = (string[])e.Data.GetData(DataFormats.FileDrop);
+            var hedef = DosyaHedefi(e.X, e.Y);
+            if (hedef.Count == 0) { Tost("Dosyaları göndermek istediğiniz bilgisayarın üzerine bırakın."); return; }
+            BeginInvoke((Action)(() => Guvenli(() => DosyaGonder(yollar, hedef)))); // soru açıkken dosyanın geldiği pencere (Gezgin) kilitli kalmasın
         }
 
         void GrupAdiDegistir(string kod, string ad)
@@ -2710,6 +2882,7 @@ namespace Sem.Yonetici
                 y.Onizleme = a.Onizleme; y.Dosya = a.Dosya; y.Yazici = a.Yazici; y.Program = a.Program; y.Duvar = a.Duvar; y.Duyurular = a.Duyurular; y.MesajYanit = a.MesajYanit; y.KlasikMenu = a.KlasikMenu; y.TusGosterge = a.TusGosterge;
                 ayarlar = y; ayarlar.Yaz();
                 OzellikleriUygula();
+                if (f.Paylasim == eskiPay && f.Telefon == eskiTel) Tost("Ayarlar kaydedildi."); // paylaşım değiştiyse gönderim sonucu yazılır
                 if (ayarlar.Onizleme) OnizlemeYenile();
             }
         }

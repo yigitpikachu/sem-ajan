@@ -291,8 +291,9 @@ namespace Sem.Ajan
                     bool yoneticiden = m["yonetici"] == "1";
                     var dosyalar = (m["dosyalar"] ?? "").Split('\n').Select(x => x.Split('|')).Where(x => x.Length == 2 && x[0] != "")
                         .Select(x => { long b; long.TryParse(x[1], out b); return (ad: x[0], boyut: b); }).ToList();
-                    if (m["metin"] != "") servis.EkranaGonder("METIN", kimden, m["metin"], ip != "" ? "sem:" + ip : "", Ayar.MesajYanit ? "1" : "0");
-                    if (dosyalar.Count == 0) return Mesaj.Basari("Mesaj iletildi");
+                    // Kimse oturum açmamışken mesaj kaybolmasın: gönderen bilsin
+                    bool mesajGitti = m["metin"] == "" || servis.EkranaGonder("METIN", kimden, m["metin"], ip != "" ? "sem:" + ip : "", Ayar.MesajYanit ? "1" : "0");
+                    if (dosyalar.Count == 0) return mesajGitti ? Mesaj.Basari("Mesaj iletildi") : Mesaj.Hata("Ekranda açık oturum yok, mesaj gösterilemedi. Oturum açılınca yeniden gönderin.");
                     if (!yoneticiden)
                     {
                         int c = Sor("dosya", kimden + " dosya gönderiyor", DosyaOzeti(dosyalar));
@@ -301,7 +302,7 @@ namespace Sem.Ajan
                     }
                     var o = OturumAc(kimden, false);
                     o.Kalan = dosyalar.Count;
-                    var r = Mesaj.Basari(); r["oturum"] = o.Id;
+                    var r = Mesaj.Basari(); r["oturum"] = o.Id; r["mesaj"] = mesajGitti ? "1" : "0";
                     return r;
                 }
                 case "PAYLAS_DOSYA":
@@ -1012,10 +1013,11 @@ namespace Sem.Ajan
             try
             {
                 if (fl.Count == 0 && metin == "") throw new KullaniciHatasi("Gönderilecek dosya yok");
-                if (hedef.StartsWith("sem:")) ad = SemGonder(hedef.Substring(4), fl, metin, (y) => gonder(new[] { "ILERLEME", hedef, y.ToString() }));
+                bool mesajKaldi = false;
+                if (hedef.StartsWith("sem:")) ad = SemGonder(hedef.Substring(4), fl, metin, (y) => gonder(new[] { "ILERLEME", hedef, y.ToString() }), out mesajKaldi);
                 else if (hedef.StartsWith("ls:")) ad = TelefonaGonder(hedef.Substring(3), fl, metin, (y) => gonder(new[] { "ILERLEME", hedef, y.ToString() }));
                 else throw new Exception("Bilinmeyen hedef");
-                gonder(new[] { "BITTI", hedef, "1", fl.Count == 0 ? "Mesaj iletildi" : fl.Count + " dosya gönderildi" });
+                gonder(new[] { "BITTI", hedef, "1", fl.Count == 0 ? "Mesaj iletildi" : fl.Count + " dosya gönderildi" + (mesajKaldi ? ", mesaj gösterilemedi (oturum açık değil)" : "") });
                 Gunluk.Yaz("Gönderildi: " + ad + ", " + fl.Count + " dosya");
             }
             catch (Exception e)
@@ -1037,8 +1039,9 @@ namespace Sem.Ajan
             return string.Join(": ", l);
         }
 
-        string SemGonder(string ip, List<Kaynak> fl, string metin, Action<int> ilerleme)
+        string SemGonder(string ip, List<Kaynak> fl, string metin, Action<int> ilerleme, out bool mesajKaldi)
         {
+            mesajKaldi = false;
             if (Ayar.Anahtar == null) throw new Exception("Sem Ajan kurulu değil");
             var buyuk = fl.FirstOrDefault(f => f.Length > Sabitler.MaxCerceve - 2 * 1024 * 1024);
             if (buyuk != null) throw new Exception(buyuk.Name + " çok büyük (en fazla 400 MB)");
@@ -1050,7 +1053,9 @@ namespace Sem.Ajan
             ilerleme(0);
             var c = Ag.Gonder(ip, Ayar.Anahtar, sor, 100000);
             if (!c.Tamam) throw new Exception(c["aciklama"]);
+            mesajKaldi = c["mesaj"] == "0"; // eski sürüm bu alanı göndermez
             if (fl.Count == 0) return ad;
+            ilerleme(1); // kabul edildi: pencere "onay bekleniyor" yerine "gönderiliyor" yazar
             long toplam = Math.Max(1, fl.Sum(f => f.Length)), giden = 0;
             try
             {

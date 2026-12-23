@@ -118,6 +118,7 @@ namespace Sem
         /// </summary>
         public static string Iste(string yontem, string url, string icerikTuru, Stream govde, long uzunluk, int zamanAsimi, out int kod, Action<long> yazildi = null)
         {
+            Ortak.Yalitim.Denetle("http");
             var u = new Uri(url);
             using (var tcp = new TcpClient())
             {

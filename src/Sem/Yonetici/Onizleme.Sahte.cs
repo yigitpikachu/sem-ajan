@@ -1,4 +1,4 @@
-// Önizleme: bilgisayarlardan gelecek cevapların sahtesi (ağa çıkılmaz). Pencereler kendi yükleme kodlarıyla dolar.
+﻿// Önizleme: bilgisayarlardan gelecek cevapların sahtesi (ağa çıkılmaz). Pencereler kendi yükleme kodlarıyla dolar.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -26,11 +26,22 @@ namespace Sem.Arayuz
 
         static string Z(DateTime d, bool sn = false) => d.ToString(sn ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm");
 
+        /// <summary>Sahte cevap verilmeyen sahnelerde: ağa çıkmadan "ulaşılamadı".</summary>
+        internal static Mesaj KapaliCevap(string ip, Mesaj m) => throw new TimeoutException("Bilgisayara ulaşılamadı");
+
+        /// <summary>Sahnenin durumu: "" sorunsuz, "bulgu", "suruyor", "hata" (ağ), "eski" (komutu tanımıyor), "gecmis", "bos".</summary>
+        internal static string Senaryo = "";
+        /// <summary>Gönderilen komutlar (davranış denetimi sayar).</summary>
+        internal static readonly List<Mesaj> Gonderilen = new List<Mesaj>();
+
         /// <summary>Komuta göre sahte cevap.</summary>
         static Mesaj SahteCevap(string ip, Mesaj m)
         {
             Thread.Sleep(5);
             var bugun = DateTime.Today;
+            lock (Gonderilen) Gonderilen.Add(m);
+            if (Senaryo == "hata") throw new TimeoutException("Bilgisayar yanıt vermedi");
+            if (Senaryo == "eski") return Mesaj.Hata("Bilinmeyen komut");
             switch (m.Komut)
             {
                 case "ENVANTER":
@@ -54,10 +65,26 @@ namespace Sem.Arayuz
                     return Tamam(c =>
                     {
                         c["islemci"] = "Intel Core i5-10400T"; c["disk_tur"] = "SSD"; c["ram_detay"] = "16 GB (2 tarak)"; c["acilis"] = "38";
-                        c["acilis_liste"] = "OneDrive;Microsoft Teams;Zoom"; c["sn_cpu_sicaklik"] = "51"; c["sn_fanlar"] = "CPU:1240";
+                        c["acilis_liste"] = Senaryo == "bos" ? "" : "OneDrive;Microsoft Teams;Zoom"; c["sn_cpu_sicaklik"] = "51"; c["sn_fanlar"] = "CPU:1240";
+                        if (Senaryo == "bulgu")
+                        {
+                            c["smart_uyari"] = "1"; c["disk_saat"] = "38120"; c["disk_yeniden_atanan"] = "24"; c["disk_bos_gb"] = "18.2"; c["disk_yuzde"] = "8"; c["guc"] = "381b4222 (Dengeli)";
+                            c["olay_disk"] = "6"; c["olay_disk_gun"] = "3"; c["olay_disk_detay"] = bugun.AddDays(-1).ToString("yyyy-MM-dd") + " 10:12,7;" + bugun.AddDays(-2).ToString("yyyy-MM-dd") + " 15:40,51";
+                        }
                     }, sb.ToString());
                 }
+                case "PERF_COZ": return Tamam(c => c["id"] = "y1");
+                case "ISLEM_DETAY":
+                    return Tamam(null, "# Sonuç\nVirüs: Hızlı tarama temiz, tehdit bulunmadı.\nDisk: Diskte hata bulunmadı.\nSistem dosyaları: Bozuk sistem dosyaları bulundu ve onarıldı. Yeniden başlatınca tam geçerli olur.\n\n# Onarılan dosyalar\n- C:\\Windows\\System32\\DriverStore\\FileRepository\\prnms003.inf_amd64_4f8c2a1be03cd1aa\\Amd64\\PrintConfig.dll\n- C:\\Windows\\System32\\opencl.dll\n\n# Disk\nDosya sistemi NTFS, 476 GB, 198 GB boş.\n");
                 case "ISLEMLER":
+                    if (Senaryo == "bos") return Tamam(null, "");
+                    if (Senaryo == "suruyor") return Tamam(null, "s1|" + Z(DateTime.Now.AddMinutes(-12), true) + "|" + Z(DateTime.Now.AddMinutes(-12), true) + "|checkup||s|40|2/3 · Disk taranıyor|Virüs: temiz|\n" + "a1|" + Z(bugun.AddDays(-1).AddHours(16), true) + "|" + Z(bugun.AddDays(-1).AddHours(16).AddMinutes(4), true) + "|temp||t|100||6,1 GB temizlendi|\n");
+                    if (Senaryo == "gecmis") return Tamam(null,
+                        "g1|" + Z(bugun.AddHours(9), true) + "|" + Z(bugun.AddHours(9).AddMinutes(48), true) + "|checkup||t|100||Virüs: Hızlı tarama temiz, tehdit bulunmadı / Disk: Diskte hatalı kayıtlar var, açılışta onarım gerekiyor / Sistem dosyaları: Bozuk sistem dosyaları bulundu ve onarıldı. Yeniden başlatınca tam geçerli olur.|diskonar\n" +
+                        "g2|" + Z(bugun.AddDays(-1).AddHours(15), true) + "|" + Z(bugun.AddDays(-1).AddHours(15).AddMinutes(1), true) + "|guc||t|100||Güç ayarı Yüksek performans yapıldı|geri\n" +
+                        "g3|" + Z(bugun.AddDays(-2).AddHours(11), true) + "|" + Z(bugun.AddDays(-2).AddHours(11).AddMinutes(9), true) + "|dism||h|100||Windows bileşenleri onarılamadı, internet bağlantısı kesildi|\n" +
+                        "g4|" + Z(bugun.AddDays(-3).AddHours(17), true) + "|" + Z(bugun.AddDays(-3).AddHours(17).AddMinutes(20), true) + "|tamvirus||y|60||Bilgisayar kapandı, tarama yarıda kaldı|\n" +
+                        "g5|" + Z(bugun.AddDays(-4).AddHours(10), true) + "|" + Z(bugun.AddDays(-4).AddHours(10).AddMinutes(1), true) + "|acilis|Spotify|t|100||Spotify açılıştan çıkarıldı|gerialindi\n");
                     return Tamam(null, "a1|" + Z(bugun.AddDays(-1).AddHours(16), true) + "|" + Z(bugun.AddDays(-1).AddHours(16).AddMinutes(4), true) + "|temp||t|100||6,1 GB temizlendi|\n" +
                                        "a2|" + Z(bugun.AddDays(-3).AddHours(10), true) + "|" + Z(bugun.AddDays(-3).AddHours(10).AddMinutes(1), true) + "|saat||t|100||Saat eşitlendi|\n");
                 case "PROGRAM_DURUM":
@@ -71,19 +98,34 @@ namespace Sem.Arayuz
                     });
                 }
                 case "MASAUSTU_TARA":
+                    if (Senaryo == "duzenli") return Tamam(c => c["plan"] = @"K|C:\Users\Ogretmen\Desktop\Google Chrome.lnk|2000|Kısayol|");
+                    if (ip.EndsWith(".103")) throw new TimeoutException("Bilgisayar yanıt vermedi");
                     return Tamam(c => c["plan"] = string.Join("\n", new[]
                     {
-                        @"T|C:\Users\Ogretmen\Desktop\fotograf-1.jpg|2400000|Resim|Resimler",
-                        @"T|C:\Users\Ogretmen\Desktop\veli-izin.pdf|240000|Belge|Belgeler",
-                        @"T|C:\Users\Ogretmen\Desktop\ders-plani.docx|88000|Belge|Belgeler",
+                        @"T|C:\Users\Ogretmen\Desktop\fotograf-1.jpg|2400000|Resim|Materyaller\Resimler",
+                        @"T|C:\Users\Ogretmen\Desktop\veli-izin.pdf|240000|Belge|Materyaller\Belgeler",
+                        @"T|C:\Users\Ogretmen\Desktop\2026-2027 bireysel eğitim planı taslağı, düzeltilmiş son hâli (2).docx|88000|Belge|Materyaller\Belgeler",
+                        @"T|C:\Users\Ogretmen\Desktop\ses-kaydi.mp3|5400000|Ses|Materyaller\Ses ve video",
                         @"S|C:\Users\Ogretmen\Desktop\Yeni Kısayol.lnk|1200|Bozuk kısayol|",
+                        @"S|C:\Users\Ogretmen\Desktop\ZoomInstaller (1).exe|62400000|Kurulum dosyası|",
                         @"K|C:\Users\Ogretmen\Desktop\Google Chrome.lnk|2000|Kısayol|",
+                        @"K|C:\Users\Ogretmen\Desktop\Sınıf listeleri|0|Klasör|",
+                        @"K|C:\Users\Ogretmen\Desktop\bugünkü etkinlik.docx|46000|Yeni açıldı|",
                     }));
+                case "MASAUSTU_DUZENLE":
+                {
+                    int t = m["plan"].Split('\n').Count(x => x.StartsWith("T")), s = m["plan"].Split('\n').Length - t; bool eksik = Senaryo == "eksik";
+                    return Tamam(c => { c["aciklama"] = t + " dosya toplandı, " + s + " dosya silindi" + (eksik ? ", 1 dosya taşınamadı" : ""); c["hata"] = eksik ? "1" : "0"; c["hatalar"] = eksik ? "veli-izin.pdf: Dosya başka bir programda açık" : ""; });
+                }
+                case "DOSYA_AL": if (m["yol"].Contains("ders-plani")) return Mesaj.Hata("Dosya başka bir programda açık"); return Tamam(c => c["ad"] = Path.GetFileName(m["yol"]), null, new byte[] { 1, 2, 3 });
+                case "DOSYA_GONDER": return Mesaj.Basari("kondu");
+                case "UZAK_BITTI": case "UZAK_GIRDI": return Mesaj.Basari();
                 case "DOSYA_LISTE":
+                    if (Senaryo == "bos" && m["yol"] != "") return Tamam(c => c["liste"] = "");
                     return Tamam(c => c["liste"] = m["yol"] == ""
                         ? @"D|C:\Users\Ogretmen\Desktop" + "\n" + @"D|C:\Users\Ogretmen\Documents" + "\n" + @"D|C:\Users\Ogretmen\Downloads" + "\n" + @"D|C:\Users\Public\Desktop" + "\n" + @"D|C:\"
                         : string.Join("\n", new[] { @"D|C:\x\Sınıf listeleri||" + Z(bugun.AddDays(-2)), @"F|C:\x\veli-izin.pdf|245760|" + Z(bugun.AddHours(9)), @"F|C:\x\ders-plani.docx|90112|" + Z(bugun.AddDays(-1)), @"F|C:\x\fotograf-1.jpg|2400000|" + Z(bugun.AddDays(-5)) }));
-                case "EKRAN_RESMI":
+                case "UZAK_KARE": case "EKRAN_RESMI":
                     using (var b = SahteMasaustu(1280, 720)) using (var ms = new MemoryStream()) { b.Save(ms, ImageFormat.Jpeg); return Tamam(null, null, ms.ToArray()); }
                 case "TONER_DURUM":
                     return Tamam(c => { c["model"] = "Canon LBP6030 / LBP6030w"; c["sayac"] = "18432"; c["gunluk"] = "42.5"; c["ulasti"] = "1"; c["yuzde"] = "38"; c["degisim"] = Z(bugun.AddDays(-41)); c["basilan"] = "1720"; c["kalan_sayfa"] = "980"; c["kalan_gun"] = "23"; c["verim_ogrenildi"] = "1"; c["verim"] = "2700"; });
@@ -117,7 +159,7 @@ namespace Sem.Arayuz
         static readonly MethodInfo gosterildi = typeof(Form).GetMethod("OnShown", BindingFlags.Instance | BindingFlags.NonPublic);
 
         /// <summary>Pencereyi sahte cevaplarla "açar": Shown çalışır, arka plan işleri bitene kadar ileti döngüsü döner.</summary>
-        static Bitmap Canli(Form f, int ms = 1500)
+        static Bitmap Canli(Form f, int ms = 1500, Action sonra = null)
         {
             Baglanti.OnizlemeCevap = SahteCevap;
             try
@@ -125,10 +167,14 @@ namespace Sem.Arayuz
                 if (f is ModernForm mf) mf.OnizlemeHazirla();
                 if (!f.IsHandleCreated) { var h = f.Handle; }
                 gosterildi.Invoke(f, new object[] { EventArgs.Empty });
-                Pompala(ms);
+                // Çizim sırasında ikinci kez "gösterildi" gelmesin: pencere yeniden yüklenmeye başlıyordu
+                var anahtar = typeof(Form).GetField("EVENT_SHOWN", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                var olaylar = (System.ComponentModel.EventHandlerList)typeof(System.ComponentModel.Component).GetProperty("Events", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(f);
+                if (olaylar[anahtar] != null) olaylar.RemoveHandler(anahtar, olaylar[anahtar]);
+                Pompala(ms); sonra?.Invoke();
                 return Pencere(f);
             }
-            finally { Baglanti.OnizlemeCevap = null; }
+            finally { Baglanti.OnizlemeCevap = KapaliCevap; Senaryo = ""; }
         }
 
         static void Pompala(int ms)
@@ -138,23 +184,23 @@ namespace Sem.Arayuz
         }
 
         /// <summary>Ana pencerede sayfa, sahte cevaplarla dolmuş hâliyle.</summary>
-        static Bitmap CanliSayfa(int sayfa)
+        static Bitmap CanliSayfa(int sayfa, string senaryo = "", Action<List<Pc>> once = null, Action<AnaForm> sonra = null, int en = Olcu.AnaGenislik, int boy = Olcu.AnaYukseklik)
         {
             Baglanti.OnizlemeCevap = SahteCevap;
             try
             {
-                var pl = SahtePcler();
+                Senaryo = senaryo; var pl = SahtePcler();
                 var mudur = pl.First(p => p.Ad == "MUDUR");
-                mudur.SonDurum["yonetici"] = "1"; mudur.SonDurum["internet_olcum"] = Z(DateTime.Now.AddMinutes(-2));
-                var f = AnaForm.OnizlemeKur(pl, true, new string[0], Olcu.AnaGenislik, Olcu.AnaYukseklik, null);
+                mudur.SonDurum["yonetici"] = "1"; mudur.SonDurum["internet_olcum"] = Z(DateTime.Now.AddMinutes(-2)); once?.Invoke(pl);
+                var f = AnaForm.OnizlemeKur(pl, true, new string[0], en, boy, null);
                 f.CreateControl(); { var h = f.Handle; }
                 f.OnizlemeSayfa(sayfa);
                 void Kollar(Control c) { foreach (Control k in c.Controls) { if (!k.IsHandleCreated) { var h2 = k.Handle; } Kollar(k); } }
                 Kollar(f);
-                Pompala(1500);
+                Pompala(1500); sonra?.Invoke(f);
                 return Pencere(f);
             }
-            finally { Baglanti.OnizlemeCevap = null; }
+            finally { Baglanti.OnizlemeCevap = KapaliCevap; Senaryo = ""; }
         }
     }
 }

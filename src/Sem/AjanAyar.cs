@@ -79,7 +79,7 @@ namespace Sem.Ajan
         public static AjanAyar Oku()
         {
             var a = new AjanAyar();
-            if (!File.Exists(Dosya)) return a;
+            if (Ortak.Yalitim.Etkin || !File.Exists(Dosya)) return a;
             var d = new Dictionary<string, string>();
             foreach (var s in File.ReadAllLines(Dosya, Encoding.UTF8))
             {

@@ -1,4 +1,4 @@
-// Bir bakım işleminin ayrıntılı raporu: SFC'nin onardığı dosyalar, bulunan virüsler, disk taraması özeti.
+﻿// Bir bakım işleminin ayrıntılı raporu: SFC'nin onardığı dosyalar, bulunan virüsler, disk taraması özeti.
 // Ajan "# Başlık" / "- madde" / düz satır biçiminde metin döndürür; burada okunur ve yazdırılabilir.
 using System;
 using System.Collections.Generic;
@@ -18,34 +18,49 @@ namespace Sem.Yonetici
     class IslemDetayForm : ModernForm
     {
         readonly SatirListesi liste = new SatirListesi();
-        readonly Label durum;
+        readonly RaporAlt alt = new RaporAlt { Yan = 0 };
+        readonly SonucBasligi ust = new SonucBasligi();
+        readonly BosDurum bos = new BosDurum();
         readonly Buton yazdir;
-        readonly string pcAd, baslik, tarih;
+        readonly Pc pc; readonly IslemKaydi islem; readonly string pcAd, baslik, tarih;
         string metin = "";
 
-        public IslemDetayForm(Pc pc, IslemKaydi x, string baslik) : base("Ayrıntılar", 596, 456)
+        public IslemDetayForm(Pc pc, IslemKaydi x, string baslik) : base("İşlem ayrıntısı", 540, 440)
         {
-            SabitBoyut = true; this.baslik = baslik; pcAd = pc.Baslik;
+            SabitBoyut = true; this.pc = pc; islem = x; this.baslik = baslik; pcAd = pc.Baslik;
             tarih = x.Bas.ToString("d MMMM yyyy HH:mm", new System.Globalization.CultureInfo("tr-TR"));
-            int g = Icerik.Width;
-            var t = Yazi.Etiket(baslik + " · " + pcAd, 10.5f, true, Renk.Yazi, false); t.SetBounds(0, 0, g - Tema.S(130), Tema.S(24)); t.AutoEllipsis = true;
-            var a = Yazi.Etiket(tarih + (x.Bit > x.Bas ? " · " + IslemKaydi.Sure(x.Bit - x.Bas) + " sürdü" : ""), 9f, false, Renk.Yazi2, false); a.SetBounds(0, Tema.S(24), g - Tema.S(130), Tema.S(20));
-            yazdir = new Buton("Yazdır", Ik.Belge, ButonTuru.Ikincil) { Enabled = false }; yazdir.Location = new Point(g - yazdir.Width, 0); yazdir.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            liste.Kutu.SetBounds(0, Tema.S(54), g, Icerik.Height - Tema.S(54) - Tema.S(30));
-            liste.Kutu.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            durum = Yazi.Etiket("Yükleniyor…", 9f, false, Renk.Yazi2, false); durum.SetBounds(0, Icerik.Height - Tema.S(26), g, Tema.S(24)); durum.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            Icerik.Controls.AddRange(new Control[] { t, a, yazdir, liste.Kutu, durum });
+            ust.Kur(baslik, pcAd + ", " + tarih + (x.Bit > x.Bas ? ", " + IslemKaydi.Sure(x.Bit - x.Bas) + " sürdü" : ""), x.Suruyor ? 3 : x.Durum == "t" ? 0 : x.Durum == "y" ? 1 : 2);
+            yazdir = new Buton("Yazdır", Ik.Yazdir, ButonTuru.Ikincil) { Enabled = false };
+            Icerik.Controls.AddRange(new Control[] { ust, yazdir, liste.Kutu, alt, bos });
+            Icerik.Resize += (s, e) => Diz(); Diz();
             yazdir.Click += (s, e) => Yazdir();
-            Shown += (s, e) => Task.Run(() =>
+            bos.Dugme.Click += (s, e) => { bos.Kur(Ik.Belge, "Ayrıntılar alınıyor…", "", "", true); Yukle(); };
+            Shown += (s, e) => { if (!OnizlemeBekle) Yukle(); };
+            bos.Kur(Ik.Belge, "Ayrıntılar alınıyor…", "", "", true); bos.BringToFront();
+        }
+
+        void Diz()
+        {
+            int w = Icerik.ClientSize.Width, h = Icerik.ClientSize.Height, y = Tema.S(54), ah = Tema.S(32);
+            yazdir.Location = new Point(w - yazdir.Width, Tema.S(4)); ust.SetBounds(0, 0, yazdir.Left - Tema.S(16), Tema.S(44));
+            liste.Kutu.SetBounds(0, y, w, h - y - ah); alt.SetBounds(0, h - ah, w, ah); bos.SetBounds(0, y, w, h - y);
+        }
+
+        /// <summary>Yalnız önizleme: yükleme durumunda bekler, bilgisayara sormaz.</summary>
+        internal bool OnizlemeBekle;
+
+        void Yukle()
+        {
+            Task.Run(() =>
             {
                 try
                 {
-                    var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEM_DETAY") { ["id"] = x.Id }, 60000);
-                    if (!r.Tamam) { Ui(() => durum.Text = r["aciklama"].Contains("Bilinmeyen") ? "Bu bilgisayardaki Sem güncellenmeli." : r["aciklama"]); return; }
+                    var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEM_DETAY") { ["id"] = islem.Id }, 60000);
+                    if (!r.Tamam) { bool eski = r["aciklama"].Contains("Bilinmeyen"); Ui(() => bos.Kur(eski ? Ik.Indir : Ik.Uyari, eski ? "Bu bilgisayardaki Sem eski" : "Ayrıntılar okunamadı", eski ? "Güncellemeler sayfasından güncelledikten sonra yeniden deneyin." : r["aciklama"], "Yeniden dene", false)); return; }
                     var m = Encoding.UTF8.GetString(r.Veri ?? new byte[0]);
-                    Ui(() => { metin = m; Ciz(); durum.Text = "Yazdır ile tarayıcıda açılır; oradan yazdırabilir ya da PDF kaydedebilirsiniz."; yazdir.Enabled = true; });
+                    Ui(() => { metin = m; Ciz(); bos.Visible = false; alt.Durum("Yazdır, ayrıntıyı tarayıcıda açar; oradan PDF olarak da kaydedebilirsiniz.", Color.Empty, Renk.Yazi2, ""); yazdir.Enabled = true; });
                 }
-                catch (Exception ex) { Ui(() => durum.Text = "Bilgisayara ulaşılamadı: " + ex.Message); }
+                catch (Exception ex) { Ui(() => bos.Kur(Ik.Kopuk, "Bilgisayara ulaşılamadı", ex.Message == "Bilgisayara ulaşılamadı" ? "Kapalı olabilir ya da ağ bağlantısı kesilmiştir." : ex.Message, "Yeniden dene", false)); }
             });
         }
 
@@ -54,22 +69,23 @@ namespace Sem.Yonetici
         void Ciz()
         {
             liste.Temizle();
-            int w = liste.Genislik;
+            int w = liste.Genislik; var f = Tema.Yazi(Tema.Pt.Govde);
             using (var gr = CreateGraphics())
                 foreach (var ham in metin.Replace("\r", "").Split('\n'))
                 {
                     var s = ham.TrimEnd();
                     if (s.StartsWith("# ")) { liste.Baslik(s.Substring(2)); continue; }
                     if (s == "") { liste.Bosluk(4); continue; }
-                    bool madde = s.StartsWith("- ");
-                    var yazi = madde ? "-  " + s.Substring(2) : s;
-                    var l = Yazi.Etiket(yazi, 9.5f, false, Renk.Yazi, false);
-                    int girinti = madde ? Tema.S(6) : 0;
-                    int h = (int)Math.Ceiling(gr.MeasureString(yazi, l.Font, w - girinti).Height) + Tema.S(2);
-                    l.Size = new Size(w - girinti, h); l.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-                    var kap = new Panel { Size = new Size(w, h + Tema.S(3)), BackColor = Renk.Zemin, Anchor = l.Anchor };
-                    l.Location = new Point(girinti, 0); kap.Controls.Add(l);
-                    liste.EklePx(kap);
+                    bool madde = s.StartsWith("- "); var yazi = madde ? s.Substring(2) : s; int sol = madde ? Tema.S(16) : 0;
+                    bool yol = madde && yazi.IndexOf(":\\", StringComparison.Ordinal) == 1; // dosya yolu: ad görünsün, ortası kısalsın
+                    int h = yol ? f.Height + Tema.S(5) : Tema.OlcYukseklik(gr, yazi, f, w - sol) + Tema.S(5);
+                    var p = new CizPaneli { Size = new Size(w, h), BackColor = Renk.Zemin, AccessibleName = yazi };
+                    p.Ciz = g =>
+                    {
+                        if (madde) Tema.Nokta(g, Tema.S(6), Tema.S(10), Renk.Yazi3, 4);
+                        Tema.YaziCiz(g, yol ? Tema.OrtadanKisalt(g, yazi, f, p.Width - sol, Math.Min(40, yazi.Length - yazi.LastIndexOf('\\'))) : yazi, f, Renk.Yazi, new RectangleF(sol, 0, p.Width - sol, h), StringAlignment.Near, StringAlignment.Near, yol);
+                    };
+                    liste.EklePx(p);
                 }
             liste.Bitir();
         }
@@ -100,7 +116,7 @@ namespace Sem.Yonetici
                 File.WriteAllText(yol, sb.ToString(), new UTF8Encoding(true));
                 Process.Start(new ProcessStartInfo(yol) { UseShellExecute = true });
             }
-            catch (Exception ex) { durum.Text = "Açılamadı: " + ex.Message; }
+            catch (Exception ex) { alt.Mesaj("Açılamadı: " + ex.Message, true); }
         }
     }
 }

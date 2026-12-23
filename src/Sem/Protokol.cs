@@ -199,6 +199,7 @@ namespace Sem.Ortak
 
         static TcpClient Baglan(string ip, int zamanAsimiMs)
         {
+            Yalitim.Denetle("tcp");
             var c = new TcpClient();
             try
             {
@@ -310,6 +311,7 @@ namespace Sem.Ortak
         public static List<KesifSonucu> Sor(int beklemeMs = 1200)
         {
             var sonuc = new Dictionary<string, KesifSonucu>();
+            if (Yalitim.Etkin) return new List<KesifSonucu>();
             using (var u = new UdpClient(0))
             {
                 u.EnableBroadcast = true;
@@ -347,6 +349,7 @@ namespace Sem.Ortak
     {
         public static void Gonder(string mac)
         {
+            Yalitim.Denetle("uyandirma");
             var m = (mac ?? "").Split('-', ':').Where(x => x != "").Select(x => Convert.ToByte(x, 16)).ToArray();
             if (m.Length != 6) throw new Exception("MAC adresi bilinmiyor");
             var paket = new byte[102];

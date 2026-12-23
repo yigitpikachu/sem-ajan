@@ -18,7 +18,7 @@ namespace Sem.PolisVakfi
             var k = ad.ToLowerInvariant();
             if (k == "") return false;
             if (k.StartsWith("~$") || k == "thumbs.db" || k == "desktop.ini") return false;
-            if (k.EndsWith(".tmp") || k.EndsWith(".onceki")) return false;
+            if (k.EndsWith(".tmp") || k.EndsWith(".onceki") || k.EndsWith(".yukleniyor")) return false;
             return true;
         }
 

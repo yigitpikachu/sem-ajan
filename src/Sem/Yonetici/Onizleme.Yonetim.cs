@@ -32,6 +32,8 @@ namespace Sem.Arayuz
             l.Add(("06-tepsi-paneli", () => Pencere(new TepsiPanel(6, 7, "17:00", 1, () => { }, () => { }, () => { }, () => { }, () => { }))));
             l.Add(("07-ana-pencere-dar-izgara", () => AnaPencere(false, new[] { "IDARE-ELA", "MUCAHIT", "MUDUR" }, null, 900, 640)));
             l.Add(("08-ana-pencere-dar-liste", () => AnaPencere(true, new[] { "IDARE-ELA" }, null, 860, 600)));
+            ZorSahneler(l);
+            l.Add(("08b-ana-pencere-kucuk-ekran", () => AnaPencere(true, new[] { "IDARE-SUMEYYE" }, null, 1072, 530)));
             RaporSahneleri(l);
             SaglikSahneleri(l);
             DiyalogSahneleri(l);
@@ -141,6 +143,7 @@ namespace Sem.Yonetici
         }
 
         internal Sem.Arayuz.AcilirMenu OnizlemeMenu() => DigerMenu();
+        internal PolisVakfiForm OnizlemePolis => PolisSayfasi;
         internal void OnizlemeSayfa(int i) { SayfaGoster(i); PerformLayout(); Yerlestir(); }
     }
 }

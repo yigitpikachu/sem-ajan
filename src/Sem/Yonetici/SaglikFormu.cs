@@ -16,10 +16,20 @@ using MK = Sem.Arayuz.MesajKutusu;
 
 namespace Sem.Yonetici
 {
+    /// <summary>Arama kutusunu ve düğmelerini ana pencerenin üst şeridine veren sayfa (gövde sayfayı kenarına kadar doldurur).</summary>
+    interface IUstluSayfa
+    {
+        IEnumerable<Control> UstDenetimler { get; }
+        string BaslikBilgi { get; }
+        event Action BaslikDegisti;
+    }
+
     class SaglikDurumu
     {
         /// <summary>Son taramadaki son ölçüm (işlemci, bellek, disk); ayrıntı panelinde gösterilir.</summary>
         public PerfOlcum Olcum;
+        /// <summary>Bilgilerin gerçekten okunduğu son tarama; okuma başarısız olunca değişmez.</summary>
+        public DateTime SonOkuma;
         public DateTime Zaman; public List<Bulgu> Bulgular = new List<Bulgu>(); public List<IslemKaydi> Islemler = new List<IslemKaydi>(); public string Hata = "";
         /// <summary>Kural kimliği → bu taramada bulunan seviye (Ham) ve rozete yansıyan, iki taramada doğrulanmış seviye (Etkin).</summary>
         public Dictionary<string, int> Ham = new Dictionary<string, int>(), Etkin = new Dictionary<string, int>();
@@ -57,9 +67,9 @@ namespace Sem.Yonetici
             if (d.Hata != "" && once != null)
             {
                 // Okunamadıysa önceki sonuç korunur (tek başarısız okuma rozeti değiştirmez)
-                d.Bulgular = once.Bulgular; d.Olcum = once.Olcum; d.Ham = once.Ham; d.Etkin = once.Etkin; d.KayitliOzet = once.KayitliOzet;
+                d.Bulgular = once.Bulgular; d.Olcum = once.Olcum; d.Ham = once.Ham; d.Etkin = once.Etkin; d.KayitliOzet = once.KayitliOzet; d.SonOkuma = once.SonOkuma;
             }
-            else if (d.Hata == "") Dogrula(d, once);
+            else if (d.Hata == "") { d.SonOkuma = d.Zaman; Dogrula(d, once); }
             Son[p.Ad] = d;
             Kaydet();
             return d;
@@ -118,7 +128,7 @@ namespace Sem.Yonetici
             {
                 var a = x.Split('\t'); if (a.Length < 4) continue;
                 DateTime z; if (!DateTime.TryParse(a[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out z)) continue;
-                var d = new SaglikDurumu { Zaman = z, KayitliOzet = a[2] };
+                var d = new SaglikDurumu { Zaman = z, SonOkuma = z, KayitliOzet = a[2] };
                 foreach (var g in a[3].Split(';'))
                 {
                     var p = g.Split(','); int i = p[0].LastIndexOf('=');
@@ -180,39 +190,65 @@ namespace Sem.Yonetici
     }
 
     /// <summary>
-    /// Merkez > Sağlık (B05): solda bilgisayar listesi (Ad · Durum · Son işlem), sağda seçilenin ayrıntısı: bulgu kutusu, çözüm düğmeleri,
-    /// ölçümler ve diğer onarımlar. Ctrl/Shift ile birden çok bilgisayar seçilir; onarımlar seçilenlerin hepsine uygulanır.
+    /// Merkez > Sağlık: solda bilgisayarlar (sorunlular üstte), sağda seçilenin durumu, bulgusu, ölçümleri ve onarımlar.
+    /// Ctrl/Shift ile birden çok bilgisayar seçilir; onarımlar seçilen açık bilgisayarların hepsine uygulanır.
     /// </summary>
-    class SaglikForm : ModernForm
+    class SaglikForm : ModernForm, IUstluSayfa
     {
         readonly List<Pc> pcler; readonly Action<string, int> kaydet; readonly Action degisti;
         readonly HashSet<string> secili = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> taraniyor = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        readonly Label durum;
-        readonly SaglikListesi liste; readonly Panel listeKutu; readonly TabloBasligi baslik;
-        readonly SaglikDenetci denetci;
+        readonly SaglikListesi liste; readonly Panel listeKutu; readonly TabloBaslik baslik;
+        readonly RaporAlt alt = new RaporAlt();
+        readonly Denetci denetci = new Denetci();
+        readonly Buton taraDugme;
         readonly System.Windows.Forms.Timer canli = new System.Windows.Forms.Timer { Interval = 5000 };
+        const int SAd = 0, SDurum = 1, SAciklama = 2, SSon = 3;
+        int siraSutun = -1; bool siraTers, dolduruluyor;
 
-        public SaglikForm(List<Pc> pcler, Action<string, int> kaydet, Action degisti) : base("Bilgisayar sağlığı", 1000, 600)
+        public IEnumerable<Control> UstDenetimler => new Control[] { taraDugme };
+        public string BaslikBilgi { get; private set; } = "";
+        public event Action BaslikDegisti;
+
+        public SaglikForm(List<Pc> pcler, Action<string, int> kaydet, Action degisti) : base("Bilgisayar sağlığı", 880, 540)
         {
-            SabitBoyut = true; this.pcler = pcler.OrderBy(p => p.Acik ? 0 : 1).ThenBy(p => p.Baslik).ToList(); this.kaydet = kaydet; this.degisti = degisti;
-            durum = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); durum.AutoEllipsis = true; durum.TextAlign = ContentAlignment.MiddleLeft;
-            taraDugme = new Buton("Hepsini yeniden tara", Ik.Yenile, ButonTuru.Ikincil);
+            SabitBoyut = true; this.pcler = pcler.ToList(); this.kaydet = kaydet; this.degisti = degisti;
+            taraDugme = new Buton("Yeniden tara", Ik.Yenile, ButonTuru.Ikincil) { Height = Tema.S(Olcu.ButonKucuk) };
             taraDugme.Click += (s, e) => Yenile(true);
-            baslik = new TabloBasligi(("Ad", 0.38f), ("Durum", 0.42f), ("Son işlem", 0.20f)) { Sol = Tema.S(64) };
+            baslik = new TabloBaslik { Sutunlar = Sutunlar, KendiSirasi = SDurum };
+            baslik.Tikla += k =>
+            {
+                if (k == SAciklama) k = SDurum;
+                if (siraSutun == k) { if (siraTers) { siraSutun = -1; siraTers = false; } else siraTers = true; } else { siraSutun = k; siraTers = false; }
+                baslik.SiraSutun = siraSutun; baslik.SiraTers = siraTers; baslik.Invalidate(); Sirala();
+            };
             liste = new SaglikListesi(this);
             listeKutu = InceKaydirma.Sar(liste);
-            liste.SelectedIndexChanged += (s, e) => { secili.Clear(); foreach (Pc p in liste.SelectedItems) secili.Add(p.Ad); DenetciGuncelle(); };
-            liste.DoubleClick += (s, e) => { if (liste.SelectedItem is Pc p) TeshisAc(p); };
-            liste.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && liste.SelectedItem is Pc p) TeshisAc(p); };
-            denetci = new SaglikDenetci();
-            denetci.Teshis += TeshisAc;
-            denetci.Islem += (islem, ad) => Toplu(islem, ad);
-            foreach (var p in this.pcler) liste.Items.Add(p);
-            Icerik.Controls.AddRange(new Control[] { durum, taraDugme, baslik, listeKutu, denetci });
+            liste.SelectedIndexChanged += (s, e) => { if (dolduruluyor) return; secili.Clear(); foreach (Pc p in liste.SelectedItems) secili.Add(p.Ad); DenetciGuncelle(); };
+            liste.DoubleClick += (s, e) => { int i = liste.IndexFromPoint(liste.PointToClient(Cursor.Position)); if (i >= 0 && i < liste.Items.Count) TeshisAc((Pc)liste.Items[i]); };
+            liste.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter && liste.SelectedItem is Pc p) { TeshisAc(p); e.Handled = true; }
+                else if (e.Control && e.KeyCode == Keys.A) { dolduruluyor = true; for (int i = 0; i < liste.Items.Count; i++) liste.SetSelected(i, true); dolduruluyor = false; foreach (var q in this.pcler) secili.Add(q.Ad); DenetciGuncelle(); e.Handled = e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.F5) { Yenile(true); e.Handled = true; }
+                else if ((e.KeyCode == Keys.Apps || e.KeyCode == Keys.F10 && e.Shift) && liste.SelectedIndex >= 0)
+                { var r = liste.GetItemRectangle(liste.SelectedIndex); Menu(liste.PointToScreen(new Point(Tema.S(28), r.Bottom))); e.Handled = true; }
+            };
+            liste.MouseUp += (s, e) =>
+            {
+                if (e.Button != MouseButtons.Right) return;
+                int i = liste.IndexFromPoint(e.Location); if (i < 0 || i >= liste.Items.Count) return;
+                if (!liste.GetSelected(i)) { liste.ClearSelected(); liste.SetSelected(i, true); }
+                Menu(liste.PointToScreen(e.Location));
+            };
+            Icerik.Controls.AddRange(new Control[] { baslik, listeKutu, alt, denetci });
             Icerik.Resize += (s, e) => Diz();
-            Diz();
-            Shown += (s, e) => { Ciz(); if (liste.Items.Count > 0 && liste.SelectedIndex < 0) liste.SelectedIndex = IlkSorunlu(); Yenile(false); };
+            Diz(); Sirala(); BaslikYaz(); AltYaz();
+            Shown += (s, e) =>
+            {
+                Sirala(); if (liste.Items.Count > 0 && liste.SelectedIndex < 0) liste.SelectedIndex = 0;
+                Yenile(false);
+            };
             // Süren işlem varken satırlar 5 sn'de bir güncellenir
             canli.Tick += (s, e) => { if (!Gorunurluk.Gizli(this)) CanliGuncelle(); }; canli.Start(); FormClosed += (s, e) => canli.Dispose();
         }
@@ -220,51 +256,93 @@ namespace Sem.Yonetici
         internal void OnizlemeSec(params string[] adlar)
         {
             liste.ClearSelected();
-            for (int i = 0; i < pcler.Count; i++) if (adlar.Contains(pcler[i].Ad)) liste.SetSelected(i, true);
+            for (int i = 0; i < liste.Items.Count; i++) if (adlar.Contains(((Pc)liste.Items[i]).Ad)) liste.SetSelected(i, true);
         }
+        internal void OnizlemeTaraniyor(params string[] adlar) { foreach (var a in adlar) taraniyor.Add(a); yenileSuruyor = true; taraDugme.Enabled = false; Ciz(); AltYaz(); }
 
-        int IlkSorunlu()
+        internal static List<(int kod, string ad, RectangleF alan)> Sutunlar(int genislik)
         {
-            for (int i = 0; i < pcler.Count; i++) if (pcler[i].Acik && SaglikTarama.Son.TryGetValue(pcler[i].Ad, out var d) && d.Seviye >= 1) return i;
-            return 0;
+            float x = Tema.S(28), w = genislik - x - Tema.S(12);
+            var r = new List<(int, string, RectangleF)>();
+            foreach (var (kod, ad, oran) in new[] { (SAd, "Bilgisayar", .23f), (SDurum, "Durum", .16f), (SAciklama, "Açıklama", .44f), (SSon, "Son işlem", .17f) }) { r.Add((kod, ad, new RectangleF(x, 0, w * oran - Tema.S(8), 0))); x += w * oran; }
+            return r;
         }
 
         void Diz()
         {
-            int w = Icerik.ClientSize.Width, h = Icerik.ClientSize.Height;
-            int ustH = Tema.S(Olcu.Buton);
-            taraDugme.Location = new Point(w - taraDugme.Width, 0);
-            int dw = w >= Tema.S(760) ? Tema.S(Olcu.Denetci + 20) : 0;
-            int lw = w - dw - (dw > 0 ? Tema.S(20) : 0);
-            durum.SetBounds(0, 0, Math.Max(0, taraDugme.Left - Tema.S(12)), ustH);
-            int y = ustH + Tema.S(10);
-            baslik.SetBounds(0, y, lw, Tema.S(30)); y += Tema.S(32);
-            listeKutu.SetBounds(0, y, lw, Math.Max(Tema.S(40), h - y));
-            if (dw > 0) denetci.SetBounds(w - dw, ustH + Tema.S(10), dw, h - ustH - Tema.S(10)); else denetci.SetBounds(-Tema.S(3000), 0, Tema.S(300), Tema.S(100));
+            int w = Icerik.ClientSize.Width, h = Icerik.ClientSize.Height, pay = Tema.S(16);
+            int dw = w >= Tema.S(760) ? Tema.S(Olcu.Denetci) : 0, lw = w - dw, altH = Tema.S(36);
+            int y = Tema.S(6);
+            baslik.SetBounds(pay, y, Math.Max(0, lw - pay - Tema.S(16)), Tema.S(30)); y += Tema.S(30);
+            listeKutu.SetBounds(pay, y, Math.Max(0, lw - pay - Tema.S(4)), Math.Max(Tema.S(40), h - y - altH));
+            alt.SetBounds(0, h - altH, lw, altH);
+            // Dar pencerede ayrıntı paneli kalkar; Teşhis ve onarımlar sağ tık menüsündedir
+            Tema.KendiGorunur(denetci); denetci.Visible = dw > 0;
+            if (dw > 0) denetci.SetBounds(w - dw, 0, dw, h);
         }
 
         void Ui(Action a) { try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); } catch { } }
 
+        void Sirala()
+        {
+            var l = pcler.OrderBy(p => 0);
+            switch (siraSutun)
+            {
+                case SAd: l = siraTers ? pcler.OrderByDescending(p => p.Baslik, StringComparer.CurrentCulture) : pcler.OrderBy(p => p.Baslik, StringComparer.CurrentCulture); break;
+                case SSon: l = siraTers ? pcler.OrderBy(SonIslemZamani) : pcler.OrderByDescending(SonIslemZamani); break;
+                default: l = siraTers ? pcler.OrderByDescending(Sira) : pcler.OrderBy(Sira); break;
+            }
+            var yeni = l.ThenBy(p => p.Baslik, StringComparer.CurrentCulture).ToList();
+            if (liste.Items.Count == yeni.Count && yeni.SequenceEqual(liste.Items.Cast<Pc>())) { liste.Invalidate(); return; }
+            dolduruluyor = true; liste.BeginUpdate(); int ust = liste.TopIndex;
+            liste.Items.Clear(); foreach (var p in yeni) liste.Items.Add(p);
+            for (int i = 0; i < yeni.Count; i++) if (secili.Contains(yeni[i].Ad)) liste.SetSelected(i, true);
+            if (ust >= 0 && ust < yeni.Count) liste.TopIndex = ust;
+            liste.EndUpdate(); dolduruluyor = false; liste.Invalidate();
+        }
+
+        /// <summary>Kendi sırası: sorunlular, dikkat isteyenler, okunamayanlar, taranmayanlar, iyiler, kapalılar.</summary>
+        static int Sira(Pc p)
+        {
+            if (!p.Acik) return 9;
+            SaglikTarama.Son.TryGetValue(p.Ad, out var d);
+            if (d == null || d.Zaman == DateTime.MinValue) return 3;
+            return d.Seviye == 2 ? 0 : d.Seviye == 1 ? 1 : d.Hata != "" ? 2 : 4;
+        }
+        static DateTime SonIslemZamani(Pc p) => SaglikTarama.Son.TryGetValue(p.Ad, out var d) ? d.Islemler.Select(i => i.Suruyor ? DateTime.MaxValue : i.Bit).DefaultIfEmpty(DateTime.MinValue).Max() : DateTime.MinValue;
+
         void TeshisAc(Pc p)
         {
-            if (!p.Acik) { durum.Text = p.Baslik + " kapalı; teşhis için açık olmalı."; return; }
+            if (!p.Acik) { alt.Mesaj(p.Baslik + " kapalı. Teşhis için açık olmalı.", true); return; }
             using (var f = new TeshisForm(p, pcler, kaydet)) f.ShowDialog(Sahip);
             Task.Run(() => { SaglikTarama.Tara(p); Ui(() => { Guncelle(p); degisti?.Invoke(); }); });
         }
 
-        void Toplu(string islem) => Toplu(islem, "");
-        Buton taraDugme;
+        static readonly (string islem, string ikon, string ipucu)[] onarimlar =
+        { ("temp", Ik.Sil, ""), ("defender", Ik.Kalkan, ""), ("saat", Ik.Saat, ""), ("sicaklik", Ik.Aktivite, "sürücü kurar"), ("checkup", Ik.Kalp, "uzun sürer") };
+
+        void Menu(Point ekran)
+        {
+            var l = SeciliPcler(); if (l.Count == 0) return;
+            var m = new AcilirMenu();
+            if (l.Count == 1) { var p = l[0]; m.Ekle("Teşhis", Ik.Kalp, () => TeshisAc(p)); m.Ayrac(); }
+            if (l.Any(p => p.Acik)) foreach (var o in onarimlar) { var isl = o.islem; m.Ekle(IslemKaydi.Adi(isl, ""), o.ikon, () => Toplu(isl, ""), false, o.ipucu); }
+            m.Ayrac(); m.Ekle("Hepsini yeniden tara", Ik.Yenile, () => Yenile(true), false, "F5");
+            m.NoktadaGoster(this, ekran);
+        }
+
         bool topluSuruyor, yenileSuruyor; // aynı işlem cevap gelmeden ikinci kez başlatılmaz
 
         void Toplu(string islem, string ad)
         {
-            if (topluSuruyor) { durum.Text = "Önceki işlem başlatılıyor, biraz bekleyin…"; return; }
+            if (topluSuruyor) { alt.Mesaj("Önceki işlem başlatılıyor, biraz bekleyin."); return; }
             var hedef = pcler.Where(p => p.Acik && secili.Contains(p.Ad)).ToList();
+            int kapali = secili.Count - hedef.Count;
             if (hedef.Count == 0) { MK.Bilgi(this, "Açık bilgisayar seçin", "Listeden bir ya da daha fazla açık bilgisayar seçin (Ctrl ile birden çok)."); return; }
-            string metin; TeshisForm.Onayli.TryGetValue(islem, out metin);
-            if (islem == "sicaklik") metin = "Seçilen bilgisayarlara açık kaynaklı LibreHardwareMonitor'un imzalı sürücüsü (PawnIO) kurulur; işlemci sıcaklığı ve fan devri ölçülmeye başlar. Her bilgisayarda Geri al ile kaldırılabilir.";
-            if (MK.Sor(this, IslemKaydi.Adi(islem, ad) + " · " + (hedef.Count == 1 ? hedef[0].Baslik : hedef.Count + " bilgisayar"), (metin ?? "İşlem seçilen bilgisayarlarda başlatılır.") + "\n\nİlerleme bu listede ve bilgisayarın Teşhis'inde görünür.", "Başlat") != true) return;
-            durum.Text = hedef.Count + " bilgisayarda başlatılıyor…";
+            if (hedef.Count == 1 && Suruyor(hedef[0], islem, ad)) { alt.Mesaj(IslemKaydi.Adi(islem, ad) + " bu bilgisayarda zaten sürüyor."); return; }
+            string metin = TeshisForm.OnayMetni(islem, ad) + (kapali > 0 ? "\n\nSeçilen " + kapali + " kapalı bilgisayar atlanır." : "") + "\n\nPencereyi kapatabilirsiniz, iş bilgisayarda sürer.";
+            if (MK.Sor(this, IslemKaydi.Adi(islem, ad) + ", " + (hedef.Count == 1 ? hedef[0].Baslik : hedef.Count + " bilgisayar"), metin, "Başlat") != true) return;
+            alt.Mesaj(hedef.Count == 1 ? hedef[0].Baslik + ": başlatılıyor…" : hedef.Count + " bilgisayarda başlatılıyor…");
             topluSuruyor = true;
             Task.Run(() =>
             {
@@ -282,7 +360,8 @@ namespace Sem.Yonetici
                 Ui(() =>
                 {
                     topluSuruyor = false;
-                    durum.Text = ok + " bilgisayarda başladı" + (hatalar.Count > 0 ? " · olmayanlar: " + string.Join(", ", hatalar) : "") + ".";
+                    var ne = IslemKaydi.Adi(islem, ad);
+                    alt.Mesaj((ok == 0 ? ne + " başlatılamadı" : hedef.Count == 1 ? hedef[0].Baslik + ": " + ne + " başladı" : ne + " " + ok + " bilgisayarda başladı") + (hatalar.Count > 0 ? ". Olmayanlar: " + string.Join(", ", hatalar) : ""), hatalar.Count > 0);
                     Ciz();
                 });
             });
@@ -325,304 +404,177 @@ namespace Sem.Yonetici
         void Yenile(bool hepsi)
         {
             var hedef = pcler.Where(p => p.Acik && (hepsi || !SaglikTarama.Son.TryGetValue(p.Ad, out var d) || (DateTime.Now - d.Zaman).TotalMinutes > 30)).ToList();
-            if (hedef.Count == 0) { durum.Text = SonTaramaMetni(); return; }
-            if (yenileSuruyor) { durum.Text = "Tarama sürüyor, bitmesini bekleyin…"; return; }
-            yenileSuruyor = true; if (taraDugme != null) taraDugme.Enabled = false;
+            if (hedef.Count == 0) { if (hepsi) alt.Mesaj("Açık bilgisayar yok.", true); else AltYaz(); return; }
+            if (yenileSuruyor) return;
+            yenileSuruyor = true; taraDugme.Enabled = false; alt.Mesaj("");
             foreach (var p in hedef) taraniyor.Add(p.Ad);
-            Ciz();
-            durum.Text = hedef.Count + " bilgisayar taranıyor…";
+            Ciz(); AltYaz();
             Task.Run(() =>
             {
                 Parallel.ForEach(hedef, new ParallelOptions { MaxDegreeOfParallelism = 3 }, p =>
                 {
                     var d = SaglikTarama.Tara(p);
                     foreach (var b in SaglikTarama.YeniCiddi(p, d)) kaydet?.Invoke(p.Baslik + ": " + b, 2);
-                    Ui(() => { taraniyor.Remove(p.Ad); Guncelle(p); });
+                    Ui(() => { taraniyor.Remove(p.Ad); Guncelle(p); AltYaz(); });
                 });
-                Ui(() => { yenileSuruyor = false; if (taraDugme != null) taraDugme.Enabled = true; durum.Text = SonTaramaMetni(); degisti?.Invoke(); });
+                Ui(() => { yenileSuruyor = false; taraDugme.Enabled = true; Sirala(); AltYaz(); degisti?.Invoke(); });
             });
         }
 
-        string SonTaramaMetni()
+        void AltYaz()
         {
-            var z = SaglikTarama.Son.Values.Where(d => d.Zaman > DateTime.MinValue).Select(d => d.Zaman).DefaultIfEmpty(DateTime.MinValue).Max();
-            return z == DateTime.MinValue ? "" : "Son tarama " + z.ToString("HH:mm") + " · açık bilgisayarlar 6 saatte bir taranır, ciddi sorun Etkinlik'e düşer";
+            int acik = pcler.Count(p => p.Acik);
+            alt.Sag = acik + " açık" + (acik < pcler.Count ? ", " + (pcler.Count - acik) + " kapalı" : "");
+            if (taraniyor.Count > 0) { alt.Durum("Taranıyor, " + taraniyor.Count + " bilgisayar kaldı", Renk.Mavi, Renk.Yazi2, ""); return; }
+            var z = SaglikTarama.Son.Values.Select(d => d.SonOkuma).DefaultIfEmpty(DateTime.MinValue).Max();
+            alt.Durum(z == DateTime.MinValue ? "Henüz tarama yapılmadı" : "Son tarama " + Zaman(z) + ". Açık bilgisayarlar 6 saatte bir taranır.", Color.Empty, Renk.Yazi2, "Yeni bir ciddi sorun çıkarsa Etkinlik sayfasına da yazılır.");
         }
 
-        void Ciz()
+        void BaslikYaz()
         {
-            foreach (var p in pcler) Guncelle(p);
+            int sorun = pcler.Count(p => Sira(p) == 0), dikkat = pcler.Count(p => Sira(p) == 1);
+            var y = sorun > 0 ? sorun + " bilgisayarda sorun var" + (dikkat > 0 ? ", " + dikkat + " dikkat istiyor" : "") : dikkat > 0 ? dikkat + " bilgisayar dikkat istiyor" : pcler.Any(p => Sira(p) == 4) ? "Sorun görünmüyor" : "Bilgisayarların durumu ve bakımı";
+            if (y == BaslikBilgi) return;
+            BaslikBilgi = y; AltBaslik = y; BaslikDegisti?.Invoke();
         }
 
-        void Guncelle(Pc p)
-        {
-            liste.Invalidate();
-            if (secili.Contains(p.Ad)) DenetciGuncelle();
-            int sorun = pcler.Count(x => x.Acik && SaglikTarama.Son.TryGetValue(x.Ad, out var d) && d.Seviye >= 1);
-            var z = SaglikTarama.Son.Values.Where(d => d.Zaman > DateTime.MinValue).Select(d => d.Zaman).DefaultIfEmpty(DateTime.MinValue).Max();
-            AltBaslik = (sorun > 0 ? sorun + " sorun" : "Sorun yok") + (z > DateTime.MinValue ? " · son tarama " + z.ToString("HH:mm") : "");
-        }
+        void Ciz() { liste.Invalidate(); DenetciGuncelle(); BaslikYaz(); }
+        void Guncelle(Pc p) { liste.Invalidate(); if (secili.Contains(p.Ad)) DenetciGuncelle(); BaslikYaz(); }
+
+        List<Pc> SeciliPcler() => liste.Items.Cast<Pc>().Where(p => secili.Contains(p.Ad)).ToList();
+        static bool Suruyor(Pc p, string islem, string ad) => SaglikTarama.Son.TryGetValue(p.Ad, out var d) && d.Islemler.Any(i => i.Suruyor && i.Islem == islem && (ad == "" || i.Ad == ad));
+
+        /// <summary>"bugün 16:40", "dün 09:05", "18 Ara 10:20".</summary>
+        internal static string Zaman(DateTime z) => (z.Date == DateTime.Today ? "bugün " : z.Date == DateTime.Today.AddDays(-1) ? "dün " : z.ToString("d MMM ", new CultureInfo("tr-TR"))) + z.ToString("HH:mm");
+        static string Bas(string s) => s == "" ? "" : char.ToUpper(s[0], new CultureInfo("tr-TR")) + s.Substring(1);
 
         void DenetciGuncelle()
         {
-            var l = pcler.Where(p => secili.Contains(p.Ad)).ToList();
-            if (l.Count == 1) { var p = l[0]; var (renk, _, durumYazi, _) = Satir(p); SaglikTarama.Son.TryGetValue(p.Ad, out var d); denetci.Goster(p, d, renk, durumYazi, taraniyor.Contains(p.Ad)); }
-            else denetci.Coklu(l);
+            var l = SeciliPcler(); var ic = new DenetciIcerik();
+            if (l.Count == 0) { ic.Baslik = pcler.Count == 0 ? "Bilgisayar yok" : "Bilgisayar seçin"; ic.Aciklama = pcler.Count == 0 ? "Bilgisayarlar sayfasından ekleyin." : "Durumu, bulunan sorun ve onarımlar burada görünür."; ic.Imza = "bos"; denetci.Kur(ic); return; }
+            if (l.Count > 1)
+            {
+                int kapali = l.Count(p => !p.Acik);
+                ic.Baslik = l.Count + " bilgisayar seçili"; ic.Liste = l;
+                ic.Aciklama = kapali == l.Count ? "Hepsi kapalı. Onarım için açık olmalılar." : kapali > 0 ? "İşlemler açık olan " + (l.Count - kapali) + " bilgisayarda yapılır." : "";
+                if (kapali < l.Count) Onarimlar(ic, null, "");
+                ic.Imza = "cok" + (kapali < l.Count);
+                denetci.Kur(ic); return;
+            }
+            var pc = l[0]; SaglikTarama.Son.TryGetValue(pc.Ad, out var d); var s = Satir(pc);
+            bool tar = taraniyor.Contains(pc.Ad), okundu = d != null && d.SonOkuma > DateTime.MinValue;
+            var en = d?.EnOnemli; int adet = d?.Bulgular.Count(b => b.Olasilik >= 1) ?? 0;
+            var sur = pc.Acik ? d?.Islemler.FirstOrDefault(i => i.Suruyor) : null;
+            ic.Baslik = pc.Baslik; ic.DurumRenk = s.renk == Renk.Yazi3 ? Renk.Yazi2 : Renk.Metin(s.renk);
+            ic.Durum = (!pc.Acik ? "Kapalı" : s.seviye == "İyi" ? "Sorun görünmüyor" : s.seviye + (adet > 1 ? ", " + adet + " konu" : "")) + (tar && s.seviye != "Taranıyor" ? ", yeniden taranıyor" : "");
+            if (sur != null) ic.Not = new DenetciNotu { Baslik = IslemKaydi.Adi(sur.Islem, sur.Ad) + " sürüyor" + (sur.Ilerleme >= 0 ? ", %" + sur.Ilerleme : ""), Metin = (sur.Asama != "" ? sur.Asama + ". " : "") + "Pencereyi kapatabilirsiniz, iş sürer.", Renk = Renk.Vurgu, Zemin = Renk.VurguZemin, Ikon = Ik.Yenile, Ilerleme = sur.Ilerleme };
+            else if (pc.Acik && !tar && d != null && d.Hata != "") ic.Not = new DenetciNotu { Baslik = "Şimdi okunamadı", Metin = (d.Hata.StartsWith("Ulaşılamadı: ") ? d.Hata.Substring(13) : d.Hata).TrimEnd('.') + "." + (okundu ? " Aşağıdakiler " + Zaman(d.SonOkuma) + " taramasından." : ""), Renk = Renk.TuruncuKoyu, Zemin = Renk.TuruncuZemin, Ikon = Ik.Kopuk };
+            else if (en != null) ic.Not = new DenetciNotu
+            {
+                Baslik = en.Baslik, Metin = (en.Kanit + (en.Yeni ? " İlk kez görüldü, sonraki taramada doğrulanır." : "")).Trim(), Ikon = Ik.Uyari,
+                Renk = en.Olasilik >= 2 ? Renk.HataKoyu : Renk.TuruncuKoyu, Zemin = en.Olasilik >= 2 ? Renk.Ton(Renk.Hata, 0.08) : Renk.TuruncuZemin
+            };
+            // Süren iş ya da okuma hatası kutuyu aldıysa bulgu bilgilerde kalır
+            if (en != null && ic.Not != null && ic.Not.Baslik != en.Baslik) ic.Bilgiler.Add((pc.Acik ? "Bulgu" : "Son bulgu", en.Baslik, null));
+            if (!pc.Acik && PcBilgi.SonGorulme(pc) != "") ic.Bilgiler.Add(("Son görülme", Bas(PcBilgi.SonGorulme(pc)), null));
+            var o = d?.Olcum;
+            if (o != null && pc.Acik)
+            {
+                ic.Bilgiler.Add(("İşlemci", "%" + o.Cpu + (o.Sicaklik > 0 ? ", " + o.Sicaklik + " °C" : ""), null));
+                ic.Bilgiler.Add(("Bellek", "%" + o.Ram + (o.RamMb > 0 ? ", " + (o.RamMb / 1024.0).ToString("0.0", new CultureInfo("tr-TR")) + " GB kullanılıyor" : ""), null));
+                ic.Bilgiler.Add(("Disk etkinliği", "%" + o.Disk, null));
+            }
+            if (okundu) ic.Bilgiler.Add(("Son tarama", Bas(Zaman(d.SonOkuma)), null));
+            var bit = d?.Islemler.FirstOrDefault(i => !i.Suruyor);
+            if (bit != null) ic.Bilgiler.Add(("Son işlem", IslemKaydi.Adi(bit.Islem, bit.Ad), null));
+            string coz = "", cozAd = "";
+            if (pc.Acik)
+            {
+                if (en != null && en.Coz != "" && sur == null) { coz = en.Coz; cozAd = en.CozAd; var m = en.CozMetin != "" && en.CozMetin != "Çöz" ? en.CozMetin : IslemKaydi.Adi(coz, cozAd); ic.Birincil = (m, "", () => Toplu(coz, cozAd)); ic.Ikincil = ("Teşhisi aç", Ik.Kalp, () => TeshisAc(pc)); }
+                else ic.Birincil = ("Teşhisi aç", Ik.Kalp, () => TeshisAc(pc));
+                Onarimlar(ic, pc, coz);
+            }
+            else ic.Aciklama = "Teşhis ve onarım için bilgisayar açık olmalı.";
+            ic.Imza = "tek|" + pc.Ad + "|" + pc.Acik + "|" + coz + "|" + cozAd + "|" + string.Join(",", d?.Islemler.Where(i => i.Suruyor).Select(i => i.Islem) ?? new string[0]);
+            denetci.Kur(ic);
         }
 
-        /// <summary>Satırın renk, durum ve son işlem yazıları (liste ve ayrıntı aynı hesabı kullanır).</summary>
-        internal (Color renk, string seviye, string durum, string son) Satir(Pc p)
+        /// <summary>Onarım satırları; ana düğmede olan ayrıca yazılmaz, süren iş "sürüyor" görünür.</summary>
+        void Onarimlar(DenetciIcerik ic, Pc tek, string haric)
+        {
+            foreach (var o in onarimlar.Where(x => x.islem != haric))
+            {
+                var isl = o.islem; bool sur = tek != null && Suruyor(tek, isl, "");
+                ic.Islemler.Add((IslemKaydi.Adi(isl, ""), o.ikon, () => Toplu(isl, ""), sur ? "sürüyor" : o.ipucu, false, false));
+            }
+        }
+
+        /// <summary>Satırın renk, durum, açıklama ve son işlem yazıları (liste ve ayrıntı aynı hesabı kullanır).</summary>
+        internal (Color renk, string seviye, string aciklama, string son) Satir(Pc p)
         {
             SaglikTarama.Son.TryGetValue(p.Ad, out var d);
-            var tr = new CultureInfo("tr-TR");
-            bool tar = taraniyor.Contains(p.Ad);
-            int sv = d == null || d.Zaman == DateTime.MinValue ? -2 : d.Seviye;
+            bool tar = taraniyor.Contains(p.Ad), hic = d == null || d.Zaman == DateTime.MinValue;
+            int sv = hic ? -2 : d.Seviye;
             Color renk; string seviye;
             if (!p.Acik) { renk = Renk.Yazi3; seviye = "Kapalı"; }
-            else if (tar) { renk = Renk.Mavi; seviye = "Taranıyor"; }
-            else if (d != null && d.Hata != "" && sv < 1) { renk = Renk.Yazi3; seviye = "Okunamadı"; }
-            else if (sv == 2) { renk = Renk.Hata; seviye = "Sorun var"; }
+            else if (tar && (hic || d.SonOkuma == DateTime.MinValue)) { renk = Renk.Mavi; seviye = "Taranıyor"; }
+            else if (sv == 2) { renk = Renk.Hata; seviye = "Sorun"; }
             else if (sv == 1) { renk = Renk.Turuncu; seviye = "Dikkat"; }
-            else if (d != null && d.Zaman > DateTime.MinValue) { renk = Renk.Yesil; seviye = "İyi"; }
+            else if (!hic && d.Hata != "") { renk = Renk.Yazi3; seviye = "Okunamadı"; }
+            else if (!hic) { renk = Renk.Yesil; seviye = "İyi"; }
             else { renk = Renk.Yazi3; seviye = "Taranmadı"; }
-            string yazi;
+            string yazi, enBaslik = d?.EnOnemli?.Baslik ?? d?.KayitliOzet ?? "";
             // Kapalı bilgisayarın işlemi "sürüyor" görünmez (bilgisayar açılınca yarıda kaldı olarak işaretlenir)
             var sur = p.Acik ? d?.Islemler.FirstOrDefault(i => i.Suruyor) : null;
-            if (sur != null) yazi = IslemKaydi.Adi(sur.Islem, sur.Ad) + " sürüyor" + (sur.Ilerleme >= 0 ? " · %" + sur.Ilerleme : "") + (sur.Asama != "" ? " · " + sur.Asama : "");
-            else if (!p.Acik) yazi = "Kapalı" + (d != null && d.Zaman > DateTime.MinValue && sv >= 1 ? " · son durum: " + (d.EnOnemli?.Baslik ?? d.KayitliOzet) : "");
-            else if (tar) yazi = "Bilgiler alınıyor…";
-            else if (d == null || d.Zaman == DateTime.MinValue) yazi = "Henüz taranmadı";
-            else if (d.Hata != "") yazi = d.Hata;
+            if (sur != null) yazi = IslemKaydi.Adi(sur.Islem, sur.Ad) + " sürüyor" + (sur.Ilerleme >= 0 ? ", %" + sur.Ilerleme : "");
+            else if (!p.Acik) yazi = sv >= 1 && enBaslik != "" ? "Son bulgu: " + enBaslik : PcBilgi.SonGorulme(p) == "" ? "" : "Son görülme " + PcBilgi.SonGorulme(p);
+            else if (seviye == "Taranıyor") yazi = "Bilgiler alınıyor…";
+            else if (hic) yazi = "Henüz taranmadı";
+            else if (d.Hata != "") yazi = sv >= 1 && enBaslik != "" ? enBaslik + " (şimdi okunamadı)" : d.Hata.StartsWith("Ulaşılamadı") ? "Bilgisayara ulaşılamadı" : d.Hata;
             else
             {
-                var en = d.EnOnemli; int adet = d.Bulgular.Count(b => b.Olasilik >= 1);
-                yazi = en == null ? (sv >= 1 ? "Önceki sorun bu taramada görünmüyor" : "Belirgin bir sorun görünmüyor") : en.Baslik + (adet > 1 ? " · ve " + (adet - 1) + " konu daha" : "");
+                int adet = d.Bulgular.Count(b => b.Olasilik >= 1);
+                yazi = d.EnOnemli == null ? (sv >= 1 ? "Önceki sorun bu taramada görünmüyor" : "Sorun görünmüyor") : enBaslik + (adet > 1 ? ", " + (adet - 1) + " konu daha" : "");
             }
-            string son = "—";
-            if (sur != null) son = IslemKaydi.Adi(sur.Islem, sur.Ad);
-            else
-            {
-                var bit = d?.Islemler.FirstOrDefault(i => !i.Suruyor);
-                if (bit != null)
-                    son = (bit.Bit.Date == DateTime.Today ? "Bugün " + bit.Bit.ToString("HH:mm") : bit.Bit.Date == DateTime.Today.AddDays(-1) ? "Dün " + bit.Bit.ToString("HH:mm") : bit.Bit.ToString("dd.MM", tr))
-                          + (bit.Durum == "t" ? "" : bit.Durum == "y" ? " · yarıda" : " · sorunlu");
-            }
+            string son = "";
+            if (sur != null) son = "Sürüyor";
+            else if (d?.Islemler.FirstOrDefault(i => !i.Suruyor) is IslemKaydi bit) son = Bas(Zaman(bit.Bit)) + (bit.Durum == "t" ? "" : bit.Durum == "y" ? ", yarıda" : ", olmadı");
             return (renk, seviye, yazi, son);
         }
 
-        /// <summary>Bilgisayar satırları (40 px): ikon, durum noktası, ad · durum · son işlem. Seçili satır vurgu rengiyle dolar.</summary>
+        /// <summary>Bilgisayar satırları: durum noktası, ad, durum sözcüğü, açıklama, son işlem. Seçili satır açık mavi, solunda vurgu çubuğu.</summary>
         class SaglikListesi : CizimListesi
         {
-            readonly SaglikForm f; int uzerinde => Uzerinde;
-            public SaglikListesi(SaglikForm f)
-            {
-                this.f = f;
-                ItemHeight = Tema.S(Olcu.ListeSatiri + 2); SelectionMode = SelectionMode.MultiExtended;
-            }
+            readonly SaglikForm f;
+            public SaglikListesi(SaglikForm f) { this.f = f; ItemHeight = Tema.S(Olcu.ListeSatiri); SelectionMode = SelectionMode.MultiExtended; AccessibleName = "Bilgisayarlar"; }
+            int Gen => Math.Min(Width, Parent?.Width ?? Width) - Tema.S(12);
+            protected override void BosCiz(Graphics g) { Tema.Kaliteli(g); Tema.BosCiz(g, new Rectangle(0, 0, Gen, ClientSize.Height), Ik.Masaustu, "Bilgisayar yok", "Bilgisayarlar sayfasından ekleyin."); }
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
             protected override void OnDrawItem(DrawItemEventArgs e)
             {
                 if (e.Index < 0 || e.Index >= Items.Count) return;
-                var p = (Pc)Items[e.Index]; var g = e.Graphics; Tema.Kaliteli(g);
-                var b = e.Bounds;
-                using (var z = new SolidBrush(Renk.Zemin)) g.FillRectangle(z, b);
-                b.Width = Math.Min(b.Width, Parent?.Width ?? b.Width); // başlıkla aynı sütunlar
-                bool sec = (e.State & DrawItemState.Selected) != 0;
-                var sat = new RectangleF(b.X, b.Y + Tema.S(1), b.Width - Tema.S(12), b.Height - Tema.S(2)); // sağ köşeler ince kaydırma çubuğunun altında kesilmesin
-                if (sec) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Renk.Mavi);
-                else if (e.Index == uzerinde) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Renk.Hover);
-                else if (e.Index % 2 == 1) Tema.Doldur(g, sat, Tema.S(Olcu.Yaricap), Color.FromArgb(0xF7, 0xF7, 0xF8));
-                var (renk, _, durumYazi, son) = f.Satir(p);
-                var s = TabloBasligi.Sutunlar(b.Width, Tema.S(64), new[] { 0.38f, 0.42f, 0.20f });
-                var ana = sec ? Color.White : p.Acik ? Renk.Yazi : Renk.Yazi2;
-                var ikinci = sec ? Renk.Karistir(Color.White, Renk.Mavi, 0.14) : Renk.Yazi2;
-                Tema.Ikon(g, Ik.Ekran, new RectangleF(b.X + Tema.S(12), b.Y, Tema.S(18), b.Height), 16, sec ? Color.White : Renk.Yazi2);
-                Tema.Nokta(g, b.X + Tema.S(46), b.Y + b.Height / 2f, renk, 8, sec && renk != Renk.Yazi3 ? (Color?)Color.White : null);
-                Tema.YaziCiz(g, p.Baslik, Tema.Yazi(Tema.Pt.Govde), ana, new RectangleF(s[0].X, b.Y, s[0].Width, b.Height));
-                Tema.YaziCiz(g, durumYazi, Tema.Yazi(Tema.Pt.Ikincil + 0.4f), ikinci, new RectangleF(s[1].X, b.Y, s[1].Width, b.Height));
-                Tema.YaziCiz(g, son, Tema.Yazi(Tema.Pt.Ikincil + 0.4f), ikinci, new RectangleF(s[2].X, b.Y, s[2].Width, b.Height));
+                if (Tema.Mono) { SatirCiz(e); return; }
+                using (var bg = BufferedGraphicsManager.Current.Allocate(e.Graphics, e.Bounds)) { SatirCiz(new DrawItemEventArgs(bg.Graphics, e.Font, e.Bounds, e.Index, e.State, e.ForeColor, e.BackColor)); bg.Render(e.Graphics); }
             }
-        }
-    }
-
-    /// <summary>Sağlık ayrıntı paneli: ad + durum noktası, bulgu kutusu, çözüm / Teşhis düğmeleri, ölçümler, diğer onarımlar.</summary>
-    class SaglikDenetci : Control
-    {
-        Pc pc; SaglikDurumu d; Color renk; string durumYazi = ""; bool taraniyor; List<Pc> coklu; int dugmeH;
-        readonly Buton birincil, ikincil;
-        readonly KutuListesi onarimlar = new KutuListesi();
-        public event Action<Pc> Teshis;
-        public event Action<string, string> Islem; // (işlem, ad) seçilenlere
-        string birincilIslem = "", birincilAd = "";
-        float onarimY;
-
-        public SaglikDenetci()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = Renk.Zemin;
-            birincil = new Buton("", "", ButonTuru.Birincil); ikincil = new Buton("", "", ButonTuru.Ikincil);
-            birincil.Click += (s, e) => { if (birincilIslem != "") Islem?.Invoke(birincilIslem, birincilAd); else if (pc != null) Teshis?.Invoke(pc); };
-            ikincil.Click += (s, e) => { if (birincilIslem != "" && pc != null) Teshis?.Invoke(pc); else Islem?.Invoke("checkup", ""); };
-            foreach (var (islem, metin, ikon, ipucu) in new[] { ("defender", "Virüs taraması", Ik.Kalkan, ""), ("temp", "Geçici dosyaları temizle", Ik.Sil, ""), ("saat", "Saati eşitle", Ik.Saat, ""), ("sicaklik", "Sıcaklık ölçümü", Ik.Aktivite, "sürücü kurar"), ("checkup", "Check-up", Ik.Kalp, "uzun sürer") })
-            { var isl = islem; onarimlar.Ekle(metin, ikon, () => Islem?.Invoke(isl, ""), ipucu); }
-            Controls.Add(birincil); Controls.Add(ikincil); Controls.Add(onarimlar);
-            Goster(null, null, Renk.Yazi3, "", false);
-        }
-
-        public void Goster(Pc p, SaglikDurumu d, Color renk, string durumYazi, bool taraniyor)
-        {
-            pc = p; this.d = d; this.renk = renk; this.durumYazi = durumYazi; this.taraniyor = taraniyor; coklu = null;
-            var en = d?.EnOnemli;
-            if (p != null && p.Acik && en != null && en.Coz != "") { birincilIslem = en.Coz; birincilAd = en.CozAd; birincil.Text = en.CozMetin != "" && en.CozMetin != "Çöz" ? en.CozMetin : IslemKaydi.Adi(en.Coz, en.CozAd); birincil.Ikon = Ik.IngilizAnahtari; ikincil.Text = "Teşhis"; ikincil.Ikon = Ik.Kalp; }
-            else { birincilIslem = ""; birincil.Text = "Teşhis"; birincil.Ikon = Ik.Kalp; ikincil.Text = "Check-up"; ikincil.Ikon = Ik.Kalp; }
-            birincil.Enabled = ikincil.Enabled = p != null && p.Acik;
-            for (int i = 0; i < 5; i++) onarimlar.Etkin(i, p != null && p.Acik);
-            Duzen(null); Invalidate();
-        }
-
-        public void Coklu(List<Pc> l)
-        {
-            coklu = l; pc = null; d = null;
-            for (int i = 0; i < 5; i++) onarimlar.Etkin(i, l.Any(p => p.Acik));
-            Duzen(null); Invalidate();
-        }
-
-        protected override void OnResize(EventArgs e) { base.OnResize(e); Duzen(null); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics; Tema.Kaliteli(g);
-            using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, 0, 0, 0, Height);
-            if (pc == null && (coklu == null || coklu.Count == 0)) { Tema.BosCiz(g, ClientRectangle, Ik.Kalp, "Bilgisayar seçin", "Durumu, bulunan sorun ve onarımlar burada görünür."); return; }
-            Duzen(g);
-        }
-
-        void Duzen(Graphics g)
-        {
-            bool ciz = g != null;
-            float pay = Tema.S(20), x = pay, w = Width - pay * 2, y = Tema.S(4);
-            if (pc == null && (coklu == null || coklu.Count == 0)) { if (!ciz) birincil.Visible = ikincil.Visible = onarimlar.Visible = false; return; }
-            var olc = g ?? CreateGraphics();
-            try
+            void SatirCiz(DrawItemEventArgs e)
             {
-                if (coklu != null)
-                {
-                    if (!ciz) birincil.Visible = ikincil.Visible = false;
-                    if (ciz)
-                    {
-                        Tema.YaziCiz(g, coklu.Count + " bilgisayar seçili", Tema.YaziKalin(Tema.Pt.Baslik), Renk.Yazi, new RectangleF(x, y, w, Tema.S(28)));
-                        Tema.YaziCiz(g, string.Join(", ", coklu.Select(p => p.Baslik)), Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(x, y + Tema.S(32), w, Tema.S(36)), StringAlignment.Near, StringAlignment.Near, false);
-                    }
-                    y += Tema.S(80);
-                    Onarimlar(g, x, w, ref y, "Seçilenlere uygula");
-                    return;
-                }
-                // Başlık + durum noktası
-                var fb = Tema.YaziKalin(Tema.Pt.Baslik);
-                float bw = Math.Min(Tema.Olc(olc, pc.Baslik, fb) + Tema.S(2), w - Tema.S(20));
-                if (ciz) { Tema.YaziCiz(g, pc.Baslik, fb, Renk.Yazi, new RectangleF(x, y, bw, Tema.S(28))); Tema.Nokta(g, x + bw + Tema.S(10), y + Tema.S(14), renk, 8); }
-                y += Tema.S(38);
-
-                // Bulgu kutusu
-                var en = d?.EnOnemli;
-                if (en != null || (d != null && d.Hata != "") || taraniyor)
-                {
-                    string bb = taraniyor ? "Taranıyor" : en != null ? en.Baslik : "Okunamadı";
-                    string ba = taraniyor ? "Bilgiler alınıyor…" : en != null ? (en.Kanit + (en.Yeni ? " İlk kez görüldü; sonraki taramada doğrulanır." : "")).Trim() : d.Hata;
-                    var ton = taraniyor ? Renk.Mavi : en == null ? Renk.Yazi3 : en.Olasilik >= 2 ? Renk.Hata : Renk.Turuncu;
-                    var fa = Tema.Yazi(Tema.Pt.Ikincil + 0.4f);
-                    float th = ba == "" ? 0 : (float)Math.Ceiling(olc.MeasureString(ba, fa, (int)(w - Tema.S(52))).Height);
-                    float kh = Tema.S(12) + Tema.S(20) + (th > 0 ? th + Tema.S(4) : 0) + Tema.S(12);
-                    if (ciz)
-                    {
-                        Tema.Doldur(g, new RectangleF(x, y, w, kh), Tema.S(Olcu.KartYaricap), Renk.Ton(ton, 0.10));
-                        var koyu = Renk.Karistir(ton, Color.Black, 0.25);
-                        Tema.Ikon(g, taraniyor ? Ik.Yenile : Ik.Uyari, new RectangleF(x + Tema.S(12), y + Tema.S(12), Tema.S(20), Tema.S(20)), 16, koyu);
-                        Tema.YaziCiz(g, bb, Tema.YaziKalin(Tema.Pt.Govde), koyu, new RectangleF(x + Tema.S(40), y + Tema.S(12), w - Tema.S(52), Tema.S(20)));
-                        if (th > 0) Tema.YaziCiz(g, ba, fa, koyu, new RectangleF(x + Tema.S(40), y + Tema.S(34), w - Tema.S(52), th + Tema.S(2)), StringAlignment.Near, StringAlignment.Near, false);
-                    }
-                    y += kh + Tema.S(14);
-                }
-                else if (d != null && d.Zaman > DateTime.MinValue && pc.Acik)
-                {
-                    if (ciz) Tema.YaziCiz(g, durumYazi, Tema.Yazi(Tema.Pt.Govde), durumYazi.Contains("sürüyor") ? Renk.MaviKoyu : Renk.YesilKoyu, new RectangleF(x, y, w, Tema.S(20)));
-                    y += Tema.S(30);
-                }
-
-                // Düğmeler: yalnız yerleşimde taşınır. Çizim sırasında taşımak (BoyutAyarla + SetBounds) yeniden çizim
-                // isteyip sonsuz döngüye sokuyordu: pencere "yanıt veriyor" görünür ama donar (1.9.4 Sağlık donması).
-                if (!ciz) { birincil.Visible = ikincil.Visible = true; dugmeH = IkiDugme(birincil, ikincil, x, y, w); }
-                y += dugmeH + Tema.S(22);
-
-                // Durum: ölçümler
-                var o = d?.Olcum;
-                var kv = new List<(string, string, Color?)>();
-                if (!pc.Acik) kv.Add(("Durum", "Kapalı" + (pc.SonGorulme > DateTime.MinValue ? " · son görülme " + pc.SonGorulme.ToString("dd.MM HH:mm") : ""), Renk.Yazi2));
-                if (o != null)
-                {
-                    kv.Add(("İşlemci", "%" + o.Cpu + (o.Sicaklik > 0 ? " · " + o.Sicaklik + " °C" : ""), null));
-                    kv.Add(("Bellek", "%" + o.Ram + (o.RamMb > 0 ? " · " + (o.RamMb / 1024.0).ToString("0.0", new CultureInfo("tr-TR")) + " GB kullanılıyor" : ""), null));
-                    kv.Add(("Disk", "%" + o.Disk + " meşgul", null));
-                }
-                if (d != null && d.Zaman > DateTime.MinValue) kv.Add(("Son tarama", d.Zaman.ToString(d.Zaman.Date == DateTime.Today ? "'Bugün' HH:mm" : "dd.MM HH:mm"), null));
-                if (d != null) { int n = d.Bulgular.Count(b => b.Olasilik >= 1); if (d.Zaman > DateTime.MinValue) kv.Add(("Bulgular", n == 0 ? "Yok" : n + " konu", null)); }
-                var sur = d?.Islemler.FirstOrDefault(i => i.Suruyor);
-                if (sur != null && pc.Acik) kv.Add(("Sürüyor", IslemKaydi.Adi(sur.Islem, sur.Ad) + (sur.Ilerleme >= 0 ? " · %" + sur.Ilerleme : ""), Renk.MaviKoyu));
-                if (kv.Count > 0)
-                {
-                    if (ciz) Tema.YaziCiz(g, "Durum", Tema.YaziKalin(Tema.Pt.Etiket), Renk.Yazi3, new RectangleF(x, y, w, Tema.S(16)));
-                    y += Tema.S(22);
-                    if (ciz) Tema.AnahtarDeger(g, new RectangleF(x, y, w, 0), kv, Tema.S(96));
-                    y += kv.Count * Tema.S(24) + Tema.S(14);
-                }
-                Onarimlar(g, x, w, ref y, "Diğer onarımlar");
+                var p = (Pc)Items[e.Index]; var g = e.Graphics; Tema.Kaliteli(g); var b = e.Bounds;
+                using (var z = new SolidBrush(Renk.Zemin)) g.FillRectangle(z, b);
+                bool sec = (e.State & DrawItemState.Selected) != 0;
+                var r = new RectangleF(b.X, b.Y, Gen, b.Height);
+                if (sec) Tema.SeciliSatir(g, r); else if (e.Index == Uzerinde) Tema.Doldur(g, r, Tema.S(4), Renk.Hover);
+                if (Focused && ShowFocusCues && (e.State & DrawItemState.Focus) != 0) Tema.OdakCiz(g, r, Tema.S(4));
+                var (renk, seviye, yazi, son) = f.Satir(p); var s = Sutunlar(Gen);
+                bool dikkat = p.Acik && (seviye == "Sorun" || seviye == "Dikkat");
+                Tema.Nokta(g, b.X + Tema.S(14), b.Y + b.Height / 2f, renk, 8);
+                var fn = Tema.Yazi(Tema.Pt.Govde); var fk = Tema.YaziKalin(Tema.Pt.Govde);
+                RectangleF H(int i) => new RectangleF(b.X + s[i].alan.X, b.Y, s[i].alan.Width, b.Height);
+                Tema.YaziCiz(g, p.Baslik, sec ? fk : fn, p.Acik || sec ? Renk.Yazi : Renk.Yazi2, H(0));
+                Tema.YaziCiz(g, seviye, dikkat ? fk : fn, dikkat ? Renk.Metin(renk) : Renk.Yazi2, H(1));
+                Tema.YaziCiz(g, yazi, fn, dikkat ? Renk.Yazi : Renk.Yazi2, H(2));
+                Tema.YaziCiz(g, son == "" ? "—" : son, fn, son == "" ? Renk.Yazi3 : Renk.Yazi2, H(3));
             }
-            finally { if (g == null) olc.Dispose(); }
-        }
-
-        /// <summary>Yan yana iki düğme: birincil yazısı sığacak kadar geniş, ikincisi kalanı alır; sığmazsa alt alta. Yüksekliği döndürür.</summary>
-        internal static int IkiDugme(Buton a, Buton b, float x, float y, float w)
-        {
-            a.BoyutAyarla(); b.BoyutAyarla();
-            int yarim = (int)((w - Tema.S(10)) / 2), aw = Math.Max(yarim, a.Width + Tema.S(8)), bw = (int)w - aw - Tema.S(10);
-            int h = Tema.S(Olcu.Buton);
-            if (bw >= b.Width) { a.SetBounds((int)x, (int)y, aw, h); b.SetBounds((int)x + aw + Tema.S(10), (int)y, bw, h); return h; }
-            a.SetBounds((int)x, (int)y, (int)w, h); b.SetBounds((int)x, (int)y + h + Tema.S(8), (int)w, h); return h * 2 + Tema.S(8);
-        }
-
-        void Onarimlar(Graphics g, float x, float w, ref float y, string baslik)
-        {
-            if (g != null) Tema.YaziCiz(g, baslik, Tema.YaziKalin(Tema.Pt.Etiket), Renk.Yazi3, new RectangleF(x, y, w, Tema.S(16)));
-            y += Tema.S(22);
-            if (g == null) onarimlar.Visible = true;
-            if (g == null) onarimlar.SetBounds((int)x, (int)y, (int)w, onarimlar.Height);
-            onarimY = y;
-        }
-    }
-
-    /// <summary>Basit tablo başlığı (B05/B06): soluk 12 px sütun adları, altında ince çizgi. Sütunlar oranla bölünür.</summary>
-    class TabloBasligi : Control
-    {
-        readonly (string ad, float oran)[] sutun;
-        public int Sol;
-        public TabloBasligi(params (string ad, float oran)[] sutun)
-        {
-            this.sutun = sutun;
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            BackColor = Renk.Zemin; Height = Tema.S(30);
-        }
-        public static RectangleF[] Sutunlar(int genislik, int sol, float[] oran)
-        {
-            float x = sol, w = genislik - sol - Tema.S(12);
-            var r = new RectangleF[oran.Length];
-            for (int i = 0; i < oran.Length; i++) { r[i] = new RectangleF(x, 0, w * oran[i] - Tema.S(10), 0); x += w * oran[i]; }
-            return r;
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics; Tema.Kaliteli(g);
-            var s = Sutunlar(Width, Sol, sutun.Select(x => x.oran).ToArray());
-            for (int i = 0; i < s.Length; i++) Tema.YaziCiz(g, sutun[i].ad, Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi3, new RectangleF(s[i].X, 0, s[i].Width, Height));
-            Tema.Ayrac(g, 0, Width, Height - 1);
         }
     }
 }

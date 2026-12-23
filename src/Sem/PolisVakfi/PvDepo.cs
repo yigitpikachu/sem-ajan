@@ -81,7 +81,7 @@ namespace Sem.PolisVakfi
         public static string Dogrula(PvKisi k, List<PvKisi> liste, PvKisi duzenlenen = null)
         {
             if (string.IsNullOrWhiteSpace(k.Ad) || Normal(k.Ad).Split(' ').Length < 2) return "Ad ve soyadı birlikte yazın.";
-            if (KlasorAdi(k.Ad) == "" || KlasorAdi(k.Ad).Equals(EskiKlasor, StringComparison.OrdinalIgnoreCase) || KlasorAdi(k.Ad) == "CLAUDE" || KlasorAdi(k.Ad) == "EVRAKLAR") return "Bu ad klasör adı olarak kullanılamaz.";
+            if (KlasorAdi(k.Ad) == "" || KlasorAdi(k.Ad).Equals(EskiKlasor, StringComparison.OrdinalIgnoreCase) || KlasorAdi(k.Ad) == "CLAUDE" || KlasorAdi(k.Ad) == "EVRAKLAR" || KlasorAdi(k.Ad) == PvDenetim.Klasor) return "Bu ad klasör adı olarak kullanılamaz.";
             if (!PvBilgi.TcGecerli(k.Tc)) return "TC kimlik numarası geçerli değil (11 hane ve sağlama kontrolü).";
             if (!string.IsNullOrEmpty(k.VeliTc) && !PvBilgi.TcGecerli(k.VeliTc)) return "Veli TC kimlik numarası geçerli değil.";
             if (!string.IsNullOrEmpty(k.Sicil) && !Regex.IsMatch(k.Sicil, @"^\d{6}$")) return "Sicil numarası 6 haneli olmalı.";

@@ -206,6 +206,7 @@ namespace Sem.PolisVakfi
             catch (Exception e) { s.Uyarilar.Add("Klasör okunamadı: " + e.Message); return s; }
             foreach (var ok in ogrKlasorleri)
             {
+                if (Path.GetFileName(ok).Equals(PvDenetim.Klasor, StringComparison.OrdinalIgnoreCase)) continue; // içinde "2026" adlı başlık olabilir
                 try
                 {
                     var yillar = Directory.GetDirectories(ok).Where(y => yilDeseni.IsMatch(Path.GetFileName(y))).ToList();

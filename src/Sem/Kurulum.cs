@@ -15,7 +15,7 @@ namespace Sem
 {
     static class Kurulum
     {
-        public static bool KuruluMu { get { try { return ServiceController.GetServices().Any(s => s.ServiceName == AjanServis.HizmetAdi); } catch { return false; } } }
+        public static bool KuruluMu { get { if (Yalitim.Etkin) return false; try { return ServiceController.GetServices().Any(s => s.ServiceName == AjanServis.HizmetAdi); } catch { return false; } } }
 
         public static string KuruluSurum
         {
@@ -317,40 +317,47 @@ namespace Sem
         readonly Buton kur, kaldir;
         readonly Label durum;
 
-        public KurulumForm() : base(null, 460, 600)
+        public KurulumForm() : this(Kurulum.KuruluMu, AjanAyar.Oku(), null) { }
+
+        /// <summary>Önizleme kurulu ve kurulu değil hâllerini, bilgisayara bakmadan bu kurucuyla gösterir.</summary>
+        internal KurulumForm(bool kurulu, AjanAyar ayar, string kuruluSurum) : base(null, 340, 520)
         {
-            bool kurulu = Kurulum.KuruluMu;
-            var ayar = AjanAyar.Oku();
             bool anahtarVar = kurulu && ayar.Anahtar != null;
             Text = "Sem Ajan Kurulum"; ShowInTaskbar = true; StartPosition = FormStartPosition.CenterScreen;
             int g = Icerik.Width;
 
-            var logo = new PictureBox { Image = Tema.Logo(), SizeMode = PictureBoxSizeMode.Zoom, Size = Tema.S(96, 96), BackColor = Renk.Zemin };
-            logo.Location = new Point((g - logo.Width) / 2, 0);
-            var bas = Yazi.Etiket("Sem Ajan", 16f, true, Renk.Yazi, false);
-            bas.TextAlign = ContentAlignment.MiddleCenter; bas.SetBounds(0, Tema.S(104), g, Tema.S(34));
-            var slogan = Yazi.Etiket("Her adım bir başarı, her çocuk bir dünya.", 9.5f, false, Renk.Yazi2, false);
-            slogan.TextAlign = ContentAlignment.MiddleCenter; slogan.SetBounds(0, Tema.S(138), g, Tema.S(22));
-            durum = Yazi.Etiket(kurulu ? "Kurulu  ·  sürüm " + Kurulum.KuruluSurum + ", yeni sürüm " + Sabitler.Surum : "Bu bilgisayarda henüz kurulu değil", 9f, true, kurulu ? Renk.YesilKoyu : Renk.Yazi2, false);
-            durum.TextAlign = ContentAlignment.MiddleCenter; durum.SetBounds(0, Tema.S(170), g, Tema.S(26));
-            durum.Paint += (s, e) => { };
+            // Üstte cam ışığı içinde logo; altında kısa form. Pencere içindekiler kadar yer kaplar
+            Icerik.SetBounds(Tema.S(24), Tema.S(24), ClientSize.Width - Tema.S(48), ClientSize.Height - Tema.S(44)); g = Icerik.Width; CamBoyu = Tema.S(170);
+            var logo = new LogoKaro { Size = Tema.S(72, 72) }; logo.Location = new Point((g - logo.Width) / 2, 0);
+            var bas = Yazi.Etiket("Sem Ajan", Tema.Pt.Buyuk, true, Renk.Yazi, false);
+            bas.TextAlign = ContentAlignment.MiddleCenter; bas.SetBounds(0, Tema.S(74), g, Tema.S(30));
+            var slogan = Yazi.Etiket("Her adım bir başarı, her çocuk bir dünya.", Tema.Pt.Ikincil, false, Renk.Yazi2, false);
+            slogan.TextAlign = ContentAlignment.MiddleCenter; slogan.SetBounds(0, Tema.S(103), g, Tema.S(18));
+            durum = Yazi.Etiket(kurulu ? "Kurulu " + (kuruluSurum ?? Kurulum.KuruluSurum) + ", yeni " + Sabitler.Surum : "Bu bilgisayarda kurulu değil", Tema.Pt.Ikincil, true, kurulu ? Renk.YesilKoyu : Renk.Vurgu, false);
+            durum.TextAlign = ContentAlignment.MiddleCenter; durum.SetBounds(0, Tema.S(125), g, Tema.S(20));
             Icerik.Controls.AddRange(new Control[] { logo, bas, slogan, durum });
 
-            int y = Tema.S(214);
-            var l1 = Yazi.Etiket(anahtarVar ? "Yönetici şifresi" : "Yönetici şifresi  (tüm bilgisayarlarda aynı olmalı)", 9.5f, true, Renk.Yazi2);
-            l1.Location = new Point(0, y);
-            sifre1 = new Giris(true) { Location = new Point(0, y + Tema.S(24)), Width = g, Ipucu = "Şifre" };
-            Icerik.Controls.Add(l1); Icerik.Controls.Add(sifre1);
-            y += Tema.S(80);
-            sifre2 = new Giris(true) { Location = new Point(0, y), Width = g, Ipucu = "Şifre tekrar", Visible = !anahtarVar };
-            Icerik.Controls.Add(sifre2);
-            if (!anahtarVar) y += Tema.S(60);
+            int y = Tema.S(156);
+            Giris Sifre(string etiket, string aciklama, string ipucu, bool gorunsun)
+            {
+                var l = Yazi.Etiket(etiket, Tema.Pt.Ikincil, true, Renk.Yazi); l.Location = new Point(0, y); l.Visible = gorunsun; Icerik.Controls.Add(l);
+                var k = new Giris(true) { Location = new Point(0, y + Tema.S(19)), Width = g, GozVar = true, Bicim = GirisBicimi.Yok, Ipucu = ipucu, Visible = gorunsun }; k.Kutu.AccessibleName = etiket; Icerik.Controls.Add(k);
+                if (!gorunsun) return k;
+                y = k.Bottom + Tema.S(3);
+                if (aciklama != "") { var a = Yazi.Etiket(aciklama, Tema.Pt.Ikincil, false, Renk.Yazi2, false); a.SetBounds(0, y, g, Tema.S(17)); Icerik.Controls.Add(a); y = a.Bottom; }
+                y += Tema.S(8); return k;
+            }
+            sifre1 = Sifre("Yönetici şifresi", anahtarVar ? "" : "Bütün bilgisayarlarda aynı olmalı", anahtarVar ? "" : "En az 4 karakter", true);
+            sifre2 = Sifre("Şifre tekrar", "", "", !anahtarVar);
 
-            yonetici = new Anahtar("Yönetici bilgisayarı", "Otomatik kapanmaz, masaüstüne \"Sem Ajan\" kısayolu konur, saatin yanında hızlı panel açılır.") { Location = new Point(0, y), Width = g, Acik = kurulu && !ayar.OtomatikKapanma };
+            yonetici = new Anahtar("Yönetici bilgisayarı", "Otomatik kapanmaz, yönetim ekranı masaüstüne ve saatin yanına eklenir.") { Location = new Point(0, y), Width = g, Acik = kurulu && !ayar.OtomatikKapanma };
             Icerik.Controls.Add(yonetici);
+            // Pencere içindekiler kadar yer kaplar: tek şifre sorulan güncellemede ortada boşluk kalmasın
+            int ih = yonetici.Bottom + Tema.S(18) + Tema.S(kurulu ? 32 + Olcu.Buton + 6 : 32);
+            ClientSize = new Size(ClientSize.Width, ih + Tema.S(44)); Icerik.Height = ih;
 
-            kur = new Buton(kurulu ? "Güncelle" : "Kur", kurulu ? Ik.Esitle : Ik.Indir, ButonTuru.Birincil) { Width = g, Height = Tema.S(Olcu.Buton), Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
-            kur.Location = new Point(0, Icerik.Height - Tema.S(kurulu ? Olcu.Buton * 2 + 8 : Olcu.Buton));
+            kur = new Buton(kurulu ? "Güncelle" : "Kur", kurulu ? Ik.Esitle : Ik.Indir, ButonTuru.Birincil) { Width = g, Height = Tema.S(32), Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom };
+            kur.Location = new Point(0, Icerik.Height - Tema.S(kurulu ? 32 + Olcu.Buton + 6 : 32));
             kur.Click += (s, e) => KurTikla(anahtarVar, ayar);
             Icerik.Controls.Add(kur);
             kaldir = new Buton("Bu bilgisayardan kaldır", Ik.Sil, ButonTuru.Sade) { Visible = kurulu, Anchor = AnchorStyles.Bottom, ForeColorOzel = Renk.Hata };
@@ -361,7 +368,25 @@ namespace Sem
             sifre1.Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter && !sifre2.Visible) { e.SuppressKeyPress = true; KurTikla(anahtarVar, ayar); } };
             sifre2.Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; KurTikla(anahtarVar, ayar); } };
             Shown += (s, e) => sifre1.Focus();
+            // Kurulum yarıda kalmasın: iş bitene kadar pencere kapanmaz
+            FormClosing += (s, e) => { if (suruyor && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; DialogResult = DialogResult.None; } };
         }
+        /// <summary>Logonun oturduğu beyaz cam karo.</summary>
+        class LogoKaro : Control
+        {
+            readonly Image logo = Tema.Logo();
+            public LogoKaro() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent; }
+            protected override void Dispose(bool d) { if (d) logo?.Dispose(); base.Dispose(d); }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics; Tema.Kaliteli(g); int p = Tema.S(4);
+                Tema.YuzenKart(g, new RectangleF(p, p - 1, Width - 2 * p, Height - 2 * p), Tema.S(16), Color.FromArgb(235, 255, 255, 255), 0.6f, Color.FromArgb(200, 255, 255, 255));
+                if (logo == null) return; float b = Tema.S(46), o = Math.Min(b / logo.Width, b / logo.Height);
+                g.DrawImage(logo, (Width - logo.Width * o) / 2f, (Height - logo.Height * o) / 2f - 1, logo.Width * o, logo.Height * o);
+            }
+        }
+        bool suruyor;
+        void Kilitle(bool v) { suruyor = v; UseWaitCursor = v; kur.Enabled = kaldir.Enabled = sifre1.Enabled = sifre2.Enabled = yonetici.Enabled = !v; if (KapatDugmesi != null) KapatDugmesi.Enabled = !v; }
 
         void KurTikla(bool anahtarVar, AjanAyar ayar)
         {
@@ -387,20 +412,23 @@ namespace Sem
 
         void Calis(Action is_, string baslik, string basariMetni)
         {
-            kur.Enabled = kaldir.Enabled = false; UseWaitCursor = true; durum.Text = "Lütfen bekleyin…"; durum.ForeColor = Renk.Mavi;
+            Kilitle(true); durum.Text = "Kuruluyor, pencereyi kapatmayın…"; if (is_ == Kurulum.Kaldir) durum.Text = "Kaldırılıyor, pencereyi kapatmayın…"; durum.ForeColor = Renk.Vurgu;
             var t = new Thread(() =>
             {
                 string hata = null;
                 try { is_(); } catch (Exception e) { hata = e.Message; }
                 BeginInvoke((Action)(() =>
                 {
-                    UseWaitCursor = false;
+                    Kilitle(false);
                     if (hata == null) { Mesaj.Bilgi(this, baslik, basariMetni); Close(); }
-                    else { kur.Enabled = kaldir.Enabled = true; durum.Text = "Hata oluştu"; durum.ForeColor = Renk.Hata; Uyar("İşlem tamamlanamadı:\n" + hata); }
+                    else { durum.Text = "İşlem tamamlanamadı"; durum.ForeColor = Renk.HataKoyu; Uyar("İşlem tamamlanamadı:\n" + hata); }
                 }));
             }) { IsBackground = true };
             t.Start();
         }
+
+        /// <summary>Önizleme: sürüyor (hata null) ya da yarıda kaldı.</summary>
+        internal void OnizlemeDurum(bool suruyorMu, string yazi) { Kilitle(suruyorMu); durum.Text = yazi; durum.ForeColor = suruyorMu ? Renk.Vurgu : Renk.HataKoyu; }
 
         void Uyar(string s) => Mesaj.Bilgi(this, "Dikkat", s, true);
     }

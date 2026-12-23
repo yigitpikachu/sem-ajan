@@ -16,13 +16,17 @@ namespace Sem.Yonetici
     class PvEvrakGorunumu : Panel
     {
         readonly Buton geri, onceki, sonraki, ac, goster, kaldir;
-        readonly Label baslik, ayYazi;
+        readonly DuzEtiket baslik, ayYazi, belgeAd, belgeAlt;
+        readonly Panel listeKutu;
         readonly BelgeListesi liste = new BelgeListesi();
         readonly RaporOnizleme onizleme = new RaporOnizleme();
         readonly Func<string> kokAl;
         PvOgrenci ogrenci = new PvOgrenci();
         List<string> aylar = new List<string>();
-        string kod = "", gosterilen = "";
+        string kod = "", gosterilen = ""; int pay;
+        public string Kod => kod;
+        /// <summary>Kenar boşluğu (sayfada 16 px, tek başına pencerede 0).</summary>
+        public int Pay { set { if (pay != value) { pay = value; Diz(); } } }
 
         /// <summary>Listeye dönülür.</summary>
         public Action Geri;
@@ -36,15 +40,16 @@ namespace Sem.Yonetici
         {
             this.kokAl = kokAl;
             BackColor = Renk.Zemin;
-            geri = new Buton("Geri", Ik.Sol, ButonTuru.Sade);
-            onceki = new Buton("", Ik.Sol, ButonTuru.Ikincil); sonraki = new Buton("", Ik.Sag, ButonTuru.Ikincil);
+            geri = new Buton("Geri", Ik.Sol, ButonTuru.Ikincil);
+            onceki = new Buton("", Ik.Sol, ButonTuru.Ikincil) { AccessibleName = "Önceki ay" }; sonraki = new Buton("", Ik.Sag, ButonTuru.Ikincil) { AccessibleName = "Sonraki ay" };
             ac = new Buton("Aç", Ik.Belge, ButonTuru.Ikincil);
             goster = new Buton("Klasörde göster", Ik.KlasorAc, ButonTuru.Ikincil);
-            kaldir = new Buton("Yanlış, kaldır", Ik.Sil, ButonTuru.Ikincil);
-            baslik = Yazi.Etiket("", Tema.Pt.Baslik, true, null, false); baslik.AutoEllipsis = true; baslik.TextAlign = ContentAlignment.MiddleLeft;
-            ayYazi = Yazi.Etiket("", Tema.Pt.Govde, true, null, false); ayYazi.TextAlign = ContentAlignment.MiddleCenter;
-            liste.ItemHeight = Tema.S(46);
-            Controls.AddRange(new Control[] { geri, baslik, onceki, ayYazi, sonraki, liste, onizleme, ac, goster, kaldir });
+            kaldir = new Buton("Kaldır…", Ik.Eksi, ButonTuru.Ikincil);
+            baslik = Etiket(true, Renk.Yazi); ayYazi = Etiket(true, Renk.Yazi); ayYazi.TextAlign = ContentAlignment.MiddleCenter;
+            belgeAd = Etiket(true, Renk.Yazi); belgeAlt = Etiket(false, Renk.Yazi2);
+            liste.ItemHeight = Tema.S(48); liste.AccessibleName = "Ayın belgeleri"; liste.DoubleClick += (s, e) => Ac();
+            listeKutu = InceKaydirma.Sar(liste);
+            Controls.AddRange(new Control[] { geri, baslik, onceki, ayYazi, sonraki, listeKutu, belgeAd, belgeAlt, ac, goster, kaldir, onizleme });
             geri.Click += (s, e) => Geri?.Invoke();
             onceki.Click += (s, e) => AyKaydir(-1);
             sonraki.Click += (s, e) => AyKaydir(1);
@@ -55,24 +60,35 @@ namespace Sem.Yonetici
             liste.SelectedIndexChanged += (s, e) => Sec();
         }
 
+        static DuzEtiket Etiket(bool kalin, Color renk) => new DuzEtiket { Font = kalin ? Tema.YaziKalin(Tema.Pt.Govde) : Tema.Yazi(Tema.Pt.Ikincil), ForeColor = renk, BackColor = Renk.Zemin, UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+        public void Odaklan() => liste.Focus();
+
         PvBelge Secili => liste.SelectedItem as PvBelge;
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Diz(); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e); int x = listeKutu.Right + Tema.S(4);
+            using (var p = new Pen(Renk.Cizgi)) { e.Graphics.DrawLine(p, 0, Tema.S(46), Width, Tema.S(46)); e.Graphics.DrawLine(p, x, Tema.S(46), x, Height); }
+        }
 
         void Diz()
         {
-            int w = ClientSize.Width, h = ClientSize.Height, bh = Tema.S(Olcu.ButonKucuk), sol = Tema.S(264), ara = Tema.S(12);
-            geri.SetBounds(0, 0, Tema.S(80), bh);
-            sonraki.SetBounds(w - Tema.S(34), 0, Tema.S(34), bh);
-            ayYazi.SetBounds(sonraki.Left - Tema.S(128), 0, Tema.S(124), bh);
-            onceki.SetBounds(ayYazi.Left - Tema.S(38), 0, Tema.S(34), bh);
-            baslik.SetBounds(geri.Right + ara, 0, Math.Max(10, onceki.Left - geri.Right - 2 * ara), bh);
-            int ust = bh + Tema.S(10);
-            kaldir.SetBounds(0, h - bh, sol, bh);
-            ac.SetBounds(0, h - 2 * bh - Tema.S(6), Tema.S(80), bh);
-            goster.SetBounds(Tema.S(86), ac.Top, sol - Tema.S(86), bh);
-            liste.SetBounds(0, ust, sol, Math.Max(20, ac.Top - ust - Tema.S(10)));
-            onizleme.SetBounds(sol + ara, ust, Math.Max(20, w - sol - ara), Math.Max(20, h - ust));
+            int w = ClientSize.Width, h = ClientSize.Height, bh = Tema.S(Olcu.ButonKucuk), sol = pay + Tema.S(248), ara = Tema.S(16), y = Tema.S(10);
+            // Üst satır: geri, öğrenci, sağda ay
+            geri.BoyutAyarla(); geri.SetBounds(pay, y, geri.Width, Tema.S(30));
+            sonraki.SetBounds(w - pay - Tema.S(30), y, Tema.S(30), Tema.S(30));
+            ayYazi.SetBounds(sonraki.Left - Tema.S(122), y, Tema.S(118), Tema.S(30));
+            onceki.SetBounds(ayYazi.Left - Tema.S(34), y, Tema.S(30), Tema.S(30));
+            baslik.SetBounds(geri.Right + Tema.S(14), y, Math.Max(10, onceki.Left - geri.Right - Tema.S(28)), Tema.S(30));
+            int ust = y + Tema.S(42);
+            listeKutu.SetBounds(pay, ust, sol - pay, Math.Max(20, h - ust - Tema.S(4)));
+            // Sağda seçili belge: adı ve işlemleri, altında sayfası
+            int sx = sol + ara, son = w - pay, by = ust + Tema.S(4);
+            foreach (var b in new[] { kaldir, goster, ac }) { b.BoyutAyarla(); b.SetBounds(son - b.Width, by, b.Width, bh); son = b.Left - Tema.S(8); }
+            belgeAd.SetBounds(sx, ust - Tema.S(1), Math.Max(10, son - sx), Tema.S(20)); belgeAlt.SetBounds(sx, ust + Tema.S(18), Math.Max(10, son - sx), Tema.S(18));
+            onizleme.SetBounds(sx, ust + Tema.S(44), Math.Max(20, w - pay - sx), Math.Max(20, h - ust - Tema.S(52)));
+            Invalidate();
         }
 
         /// <summary>Öğrencinin verilen ayını gösterir. Aynı ay yeniden verilirse seçili belge korunur.</summary>
@@ -95,6 +111,7 @@ namespace Sem.Yonetici
 
         public bool Tus(Keys tus)
         {
+            if (tus == Keys.Enter && Controls.OfType<Buton>().Any(b => b.Focused)) return false; // Tab ile gelinen düğmeye basılır
             if (tus == Keys.Left) AyKaydir(-1);
             else if (tus == Keys.Right) AyKaydir(1);
             else if (tus == Keys.Up) { if (liste.SelectedIndex > 0) liste.SelectedIndex--; }
@@ -117,10 +134,13 @@ namespace Sem.Yonetici
             ac.Enabled = b != null && !b.Eksik;
             goster.Enabled = b != null && b.Yol != "" || ogrenci.Klasor != "";
             kaldir.Enabled = b != null && b.Yol != ""; // arşivdeki RAM Raporlar bölümünden yönetilir
+            belgeAd.Text = b == null ? "" : b.Tur == null ? "Tanınmayan dosya" : PvYazi.Tur(b.Tur.Value);
+            belgeAlt.Text = b == null ? "" : b.Eksik ? "Bu ay için gelmedi" : b.Yol != "" ? Path.GetFileName(b.Yol) : "Rapor arşivinden, " + b.Alt.Replace("Arşiv · ", "");
+            belgeAlt.ForeColor = b != null && b.Eksik ? Renk.TuruncuKoyu : Renk.Yazi2;
             var anahtar = b == null ? "" : ogrenci.Ad + "|" + kod + "|" + b.Anahtar;
             if (anahtar == gosterilen) return;
             gosterilen = anahtar;
-            if (b == null || b.Eksik) { onizleme.Bos("Bu ay için " + (b == null ? "belge" : b.Ad) + " yok"); return; }
+            if (b == null || b.Eksik) { onizleme.Bos(b == null ? "Bu ay için belge yok" : PvYazi.Tur(b.Tur.Value) + " gelmedi. Gelince \"Evrak ekle\" ile ekleyin."); return; }
             onizleme.Bekleme = b.RaporId != "" ? "Rapor bilgisayarından alınıyor" : "Dosya okunuyor";
             if (b.RaporId != "") { var id = b.RaporId; var al = RaporAl; onizleme.Yukle(al == null ? (Func<(string, byte[])>)null : () => al(id)); return; }
             var yol = b.Yol;
@@ -169,8 +189,8 @@ namespace Sem.Yonetici
         {
             var b = Secili;
             if (b == null || b.Yol == "") return;
-            if (MK.Sor(FindForm(), "Belge kaldırılsın mı?", ogrenci.Ad + " · " + PvMantik.AyAdi(kod) + " · " + b.Ad + "\n" + Path.GetFileName(b.Yol) +
-                       "\n\nDosya silinmez, KALDIRILANLAR klasörüne taşınır. Doğrusunu Evrak ekle ile ekleyebilirsiniz.", "Kaldır") != true) return;
+            if (MK.Sor(FindForm(), "Belge bu aydan kaldırılsın mı?", ogrenci.Ad + ", " + PvMantik.AyAdi(kod) + ", " + (b.Tur == null ? "tanınmayan dosya" : PvYazi.Tur(b.Tur.Value)) + "\n" + Path.GetFileName(b.Yol) +
+                       "\n\nDosya silinmez, KALDIRILANLAR klasörüne taşınır. Doğrusunu \"Evrak ekle\" ile ekleyebilirsiniz.", "Kaldır") != true) return;
             try
             {
                 PvBelgeler.Kaldir(kokAl(), b.Yol, ogrenci.Ad, kod);
@@ -181,23 +201,32 @@ namespace Sem.Yonetici
             catch (Exception e) { MK.Bilgi(FindForm(), "Kaldırılamadı", e.Message + "\n\nDosya başka bir programda açıksa kapatıp yeniden deneyin.", true); }
         }
 
-        /// <summary>Belge satırları: durum noktası, tür adı, dosya adı.</summary>
+        /// <summary>Belge satırları: durum ikonu, tür, altında dosya adı.</summary>
         class BelgeListesi : CizimListesi
         {
+            int Gen => Math.Min(Width, Parent?.Width ?? Width) - Tema.S(12);
+            protected override void BosCiz(Graphics g) { Tema.Kaliteli(g); Tema.BosCiz(g, new Rectangle(0, 0, Gen, ClientSize.Height), Ik.Belge, "Belge yok", ""); }
+            protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); SatirYenile(SelectedIndex); }
+            protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); SatirYenile(SelectedIndex); }
             protected override void OnDrawItem(DrawItemEventArgs e)
             {
                 if (e.Index < 0 || e.Index >= Items.Count) return;
-                var b = (PvBelge)Items[e.Index]; var g = e.Graphics; Tema.Kaliteli(g);
-                var r = e.Bounds;
-                using (var f = new SolidBrush(Renk.Zemin)) g.FillRectangle(f, r);
-                var ic = new RectangleF(r.X, r.Y + Tema.S(2), r.Width - Tema.S(2), r.Height - Tema.S(4));
-                if (e.Index == SelectedIndex) Tema.Doldur(g, ic, Tema.S(8), Renk.Alan);
-                else if (e.Index == Uzerinde) Tema.Doldur(g, ic, Tema.S(8), Color.FromArgb(10, 0, 0, 0));
-                var nokta = b.Eksik ? Renk.Hata : b.Uyari ? Renk.Turuncu : Renk.Yesil;
-                Tema.Doldur(g, new RectangleF(r.X + Tema.S(12), r.Y + (r.Height - Tema.S(9)) / 2f, Tema.S(9), Tema.S(9)), Tema.S(4.5f), nokta);
-                float x = r.X + Tema.S(32), w = r.Width - Tema.S(40);
-                Tema.YaziCiz(g, b.Ad, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, r.Y + Tema.S(5), w, Tema.S(18)));
-                Tema.YaziCiz(g, b.Alt, Tema.Yazi(Tema.Pt.Ikincil), b.Eksik ? Renk.HataKoyu : Renk.Yazi3, new RectangleF(x, r.Y + Tema.S(24), w, Tema.S(17)));
+                if (Tema.Mono) { SatirCiz(e.Graphics, e); return; }
+                using (var bg = BufferedGraphicsManager.Current.Allocate(e.Graphics, e.Bounds)) { SatirCiz(bg.Graphics, e); bg.Render(e.Graphics); }
+            }
+            void SatirCiz(Graphics g, DrawItemEventArgs e)
+            {
+                var b = (PvBelge)Items[e.Index]; Tema.Kaliteli(g);
+                using (var f = new SolidBrush(BackColor)) g.FillRectangle(f, e.Bounds);
+                bool sec = (e.State & DrawItemState.Selected) != 0;
+                var r = new RectangleF(e.Bounds.X, e.Bounds.Y, Gen, e.Bounds.Height);
+                if (sec) Tema.SeciliSatir(g, r); else if (e.Index == Uzerinde) Tema.Doldur(g, r, Tema.S(4), Renk.Hover);
+                else if (e.Index + 1 != SelectedIndex) Tema.Ayrac(g, r.X + Tema.S(12), r.Right - Tema.S(12), r.Bottom - 1);
+                if (sec && Focused && ShowFocusCues) Tema.OdakCiz(g, r, Tema.S(4));
+                Tema.Ikon(g, b.Eksik ? Ik.Eksi : b.Uyari ? Ik.Uyari : Ik.Tik, new RectangleF(r.X + Tema.S(12), r.Y, Tema.S(16), r.Height), 15, b.Eksik || b.Uyari ? Renk.TuruncuKoyu : Renk.YesilKoyu);
+                float x = r.X + Tema.S(38), w = r.Right - x - Tema.S(8), orta = r.Y + r.Height / 2f;
+                Tema.YaziCiz(g, b.Tur == null ? "Tanınmayan dosya" : PvYazi.Tur(b.Tur.Value), sec ? Tema.YaziKalin(Tema.Pt.Govde) : Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, orta - Tema.S(19), w, Tema.S(20)));
+                Tema.YaziCiz(g, b.Eksik ? "Eksik" : b.Alt.Replace("Arşiv · ", "Arşivden, "), Tema.Yazi(Tema.Pt.Ikincil), b.Eksik ? Renk.TuruncuKoyu : Renk.Yazi2, new RectangleF(x, orta, w, Tema.S(18)));
             }
         }
     }

@@ -25,6 +25,7 @@ namespace Sem.Ortak
 
         static WebClient Istemci()
         {
+            Yalitim.Denetle("guncelleme");
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var w = new WebClient();
             w.Headers[HttpRequestHeader.UserAgent] = "Sem-Guncelleme/" + Sabitler.Surum;

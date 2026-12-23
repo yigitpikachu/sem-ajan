@@ -137,7 +137,7 @@ namespace Sem.Arayuz
 
         static void RaporSahneleri(List<(string, Func<Bitmap>)> l)
         {
-            l.Add(("29-raporlar-kurulmamis", () => { RaporGorunumu.OnizlemeDurum = null; return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 8, null); }));
+            l.Add(("29-raporlar-kurulmamis", () => { RaporGorunumu.OnizlemeDurum = null; return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 8, f => f.OnizlemeRaporSec(null)); }));
             l.Add(("30-raporlar-sayfa", () => { RaporGorunumu.OnizlemeDurum = SahteRaporDurumu(); return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 8, f => f.OnizlemeRaporSec("r2")); }));
             l.Add(("31-raporlar-penceresi", () =>
             {
@@ -205,16 +205,18 @@ namespace Sem.Arayuz
             foreach (var (no, ad, yontem) in adimlar)
                 l.Add((no + "-raporlar-kurulum-" + ad, () =>
                 {
-                    var pcler = SahtePcler(); var d = SahteRaporDurumu();
+                    var pcler = RaporPcleri(); var d = SahteRaporDurumu(); d.Hesap = "Okul hesabı"; d.Klasor = @"C:\ProgramData\Sem\Raporlar";
                     d.Olaylar.Add(new[] { Zaman(0, 10), "erisim", "İdare (Ela) raporu açtı: Osman Kaya · RAM" });
                     d.Olaylar.Add(new[] { Zaman(0, 9, 12), "erisim", "Öğretmen raporu yazdırdı: Defne Şahin · RAM" });
                     d.Olaylar.Add(new[] { Zaman(-1, 16, 40), "erisim", "Müdür raporu kaydetti: Ece Kaya · ÇÖZGER" });
                     d.DenetimSorun.Add(("r7", "Dosya değişmiş (özet tutmuyor)")); d.SonDenetim = Zaman(0, 3);
                     d.Ogrenciler.Add((SahteTc(14), "Osman Kaya", "9124417", "Özel eğitim")); d.Ogrenciler.Add((SahteTc(91), "Selin Koç", "", "Kaynaştırma"));
                     d.ListeSayisi = 2; d.ListeZaman = Zaman(-2, 11);
-                    var ay = new YonetimAyar { RaporPc = "MUCAHIT" };
-                    var f = new RaporKurulumForm(pcler, ay, pcler[5], d, (a, b) => { });
+                    var ay = new YonetimAyar { RaporPc = "MUCAHIT" }; ay.RaporErisim["MUDUR"] = "yonet"; ay.RaporErisim["IDARE-ELA"] = "gor";
+                    Baglanti.OnizlemeCevap = RaporCevap;
+                    var f = new RaporKurulumForm(pcler, ay, pcler[5], d, (a, b) => { }); f.CreateControl(); { var h = f.Handle; }
                     if (yontem != "Yonet") typeof(RaporKurulumForm).GetMethod(yontem, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(f, yontem == "TelefonAdimi" ? new object[] { "1", "2" } : null);
+                    Pompala(400); Baglanti.OnizlemeCevap = KapaliCevap;
                     return Pencere(f);
                 }));
             l.Add(("46-raporlar-kontrol-penceresi", () =>
@@ -265,13 +267,76 @@ namespace Sem.Arayuz
             }));
             l.Add(("35-raporlar-sag-tik-menusu", () =>
             {
-                var m = new AcilirMenu();
-                m.Ekle("Aç", Ik.Goz, null).Ekle("Yazdır", Ik.Yazdir, null).Ekle("Masaüstüne kaydet", Ik.Indir, null).Ekle("Öğrencinin bütün raporları", Ik.Belge, null)
-                 .Ayrac().Ekle("TC kimlik no kopyala", Ik.Kopyala, null).Ekle("Rapor no kopyala", Ik.Kopyala, null)
-                 .Ayrac().Ekle("Düzelt…", Ik.Duzenle, null).Ekle("Arşivden kaldır", Ik.Sil, null, true);
+                RaporGorunumu.OnizlemeDurum = SahteRaporDurumu(); var f = new RaporPenceresi(null); f.CreateControl(); f.Gorunum.OnizlemeSec("r2"); var m = f.Gorunum.OnizlemeSatirMenusu();
                 m.Yerlestir();
                 return Pencere(m);
             }));
+            // Zor durumlar
+            l.Add(("30b-raporlar-cok-kayit", () =>
+            {
+                var d = SahteRaporDurumu(); var ad = new[] { "Muhammed Abdülkadir Karahanoğlu Yıldırımoğulları", "Ayşe Nur Demir", "Can Öztürk", "Zeynep Çelik", "Emir Koç" };
+                for (int i = 0; i < 300; i++) d.Kayitlar.Add(new RKayit { Id = "c" + i, Durum = "guncel", Tur = i % 3 == 0 ? "ÇÖZGER" : "RAM", Alt = i % 3 == 0 ? "" : "Destek Eğitim", Ad = ad[i % 5] + (i > 4 ? " " + i : ""), Tc = SahteTc(200 + i), No = (9200000 + i).ToString(), Tarih = Gun(-i), Bitis = Gun(365 - i * 2), Eklendi = Zaman(-i, 9), Dosya = "a.pdf", Gonderen = "Telegram", Neden = "", Metin = "", Egitim = "Özel eğitim" });
+                d.Atlananlar.Add(new RAtlanan { Id = "a1", Neden = "Rapor değil", Dosya = "a.pdf", Tarih = Zaman(-1, 15), Gonderen = "Ela" });
+                RaporGorunumu.OnizlemeDurum = d;
+                return AnaPencere(true, new string[0], null, Olcu.AnaGenislik, Olcu.AnaYukseklik, 8, f => f.OnizlemeRaporSec("c0"));
+            }));
+            l.Add(("30c-raporlar-baglanti-yok", () => RaporPencere(f => { f.OnizlemeSec("r4"); f.OnizlemeDurumGeldi(null, "Rapor bilgisayarı ağda görünmüyor.", false); })));
+            l.Add(("30d-raporlar-bos", () => { var d = SahteRaporDurumu(); d.Kayitlar.Clear(); RaporGorunumu.OnizlemeDurum = d; return RaporPencere(f => f.OnizlemeSec(""), false); }));
+            l.Add(("30e-raporlar-dar-pencere", () => RaporPencere(f => { f.OnizlemeAdresEksik("r2|adres yok"); f.OnizlemeSec("r2"); }, true, 720, 460)));
+            l.Add(("46c-raporlar-kontrol-ram-hatali", () =>
+            {
+                var d = SahteRaporDurumu(); var k = d.Kayitlar[0]; k.Tur = "RAM"; k.Ad = "Elif";
+                var f = new RaporKontrolForm(null, k, d.Kayitlar.Select(x => (x.Ad, x.Tc)).Distinct().ToList(), true);
+                f.Onizleme.Goster(SahteSayfa()); f.CreateControl(); f.OnizlemeHazirla(); Bas(f, "Arşivle");
+                return Pencere(f);
+            }));
+            l.Add(("46d-raporlar-duzelt", () => { var d = SahteRaporDurumu(); var f = new RaporKontrolForm(null, d.Kayitlar[2], new List<(string, string)>()); f.Onizleme.Goster(SahteSayfa()); return Pencere(f); }));
+            l.Add(("49b-raporlar-ice-aktar", () => { var f = new RaporAktarimForm("Eski raporları içe aktar"); f.Ilerle(124, 600, "98 eklendi, 17 zaten vardı, 6 bakılacak, 2 okunamadı"); return Pencere(f); }));
+            l.Add(("38b-raporlar-kurulum-giris", () => KurulumAdimi("TelefonAdimi", null, "1", "2")));
+            l.Add(("38c-raporlar-kurulum-ulasilamiyor", () => KurulumAdimi("UlasilamiyorAdimi", null)));
+            l.Add(("38d-raporlar-kurulum-yedekten", () => KurulumAdimi("YedektenKurAdimi", a => a.RaporYedek = "IDARE-ELA")));
+            l.Add(("35b-raporlar-islem-menusu", () => { var d = SahteRaporDurumu(); RaporGorunumu.OnizlemeDurum = d; var f = new RaporPenceresi(null); f.CreateControl(); f.Gorunum.OnizlemeSec("r2"); var m = f.Gorunum.OnizlemeIslemMenusu(); m.Yerlestir(); return Pencere(m); }));
+        }
+
+        static Bitmap RaporPencere(Action<RaporGorunumu> hazirla, bool sahte = true, int w = 0, int h = 0)
+        {
+            if (sahte) RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
+            var f = new RaporPenceresi(null);
+            f.CreateControl(); if (w > 0) f.ClientSize = Tema.S(w, h);
+            hazirla(f.Gorunum);
+            return Pencere(f);
+        }
+
+        static Mesaj RaporCevap(string ip, Mesaj m)
+        {
+            switch (m.Komut)
+            {
+                case "RAPOR_GRUPLAR": return Tamam(null, "11|24|Sem Rapor Grubu\n12|58|Öğretmenler\n13|7|Özel Eğitim ve Rehabilitasyon Merkezi Kurucu, Müdür ve İdare Haberleşme Grubu");
+                case "RAPOR_ERISIM":
+                    return Tamam(null, string.Join("\n", Enumerable.Range(0, 14).Reverse().Select(i => Zaman(-i / 4, 16 - i) + ":00|" + (i % 3 == 0 ? "İdare (Ela)|ela" : "Öğretmen|ogretmen") + "|" + (i % 4 == 0 ? "yazdırdı" : i % 4 == 1 ? "kaydetti" : "açtı") + "|" + (i % 2 == 0 ? "Osman Kaya, RAM" : "Defne Şahin, ÇÖZGER"))));
+                case "RAPOR_YEDEK_VAR": return Tamam(c => { c["var"] = "1"; c["zaman"] = Zaman(0, 11); });
+                default: return Mesaj.Hata("Bilgisayara ulaşılamadı");
+            }
+        }
+
+        /// <summary>Rapor arşivini bilen bilgisayarlar; biri eski sürümde (seçilemez).</summary>
+        static List<Pc> RaporPcleri()
+        {
+            var l = SahtePcler();
+            foreach (var p in l.Where(p => p.SonDurum != null)) { p.SonDurum["surum"] = "1.9.30"; p.SonDurum["rapor"] = ""; }
+            var eski = l.FirstOrDefault(p => p.Ad == "IDARE-SUMEYYE");
+            if (eski.SonDurum != null) { eski.SonDurum["surum"] = "1.8.2"; eski.SonDurum.Alan.Remove("rapor"); }
+            return l;
+        }
+
+        static Bitmap KurulumAdimi(string yontem, Action<YonetimAyar> ayar, params object[] p)
+        {
+            var pcler = RaporPcleri(); var ay = new YonetimAyar { RaporPc = "MUCAHIT" }; ayar?.Invoke(ay);
+            Baglanti.OnizlemeCevap = RaporCevap;
+            var f = new RaporKurulumForm(pcler, ay, pcler[5], null, (a, b) => { }); f.CreateControl(); { var h = f.Handle; }
+            typeof(RaporKurulumForm).GetMethod(yontem, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(f, p.Length > 0 ? p : null);
+            Pompala(400); Baglanti.OnizlemeCevap = KapaliCevap;
+            return Pencere(f);
         }
     }
 }
@@ -283,7 +348,7 @@ namespace Sem.Yonetici
         internal void OnizlemeRaporSec(string id)
         {
             var g = sayfaRapor.Controls.Cast<Control>().SelectMany(c => c.Controls.Cast<Control>()).OfType<RaporlarForm>().FirstOrDefault();
-            g?.Gorunum.OnizlemeSec(id);
+            if (id == null) g?.Gorunum.OnizlemeKanalYok(); else g?.Gorunum.OnizlemeSec(id);
         }
     }
 }

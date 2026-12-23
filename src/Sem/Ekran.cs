@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -86,7 +87,33 @@ namespace Sem.Ajan
         void KlasorAc(string k)
         {
             if (string.IsNullOrEmpty(k) || !Directory.Exists(k)) k = Klasorler.Kok; // hizmetten bilgi gelmediyse ya da klasör taşındıysa o an bulunur
-            try { if (Directory.Exists(k)) System.Diagnostics.Process.Start("explorer.exe", "\"" + k + "\""); } catch { }
+            try
+            {
+                if (Directory.Exists(k)) System.Diagnostics.Process.Start("explorer.exe", "\"" + k + "\"");
+                else new BildirimForm("Klasör bulunamadı", "Sem Dosyalar klasörü yerinde değil. İlk dosya gelince yeniden oluşur.", Ik.Klasor, Renk.Turuncu).Show();
+            }
+            catch { }
+        }
+
+        /// <summary>Gelen dosyanın klasörünü açar; tek dosyaysa o dosya seçili gelir (dosyanın kendisi açılmaz).</summary>
+        void GeleniAc(string klasor, string ad)
+        {
+            try { var y = ad == "" ? "" : Path.Combine(klasor, ad); if (y != "" && File.Exists(y)) { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + y + "\""); return; } } catch { }
+            KlasorAc(klasor);
+        }
+
+        // Kabul edilen, henüz gelmemiş dosyalar: "alınıyor" kartı ve gelince klasör açılsın mı
+        readonly List<(string kimden, bool ac, DateTime an, BildirimForm kart)> alinan = new List<(string, bool, DateTime, BildirimForm)>();
+
+        void AlimBasladi(string kimden, bool ac)
+        {
+            var kart = new BildirimForm("Dosya alınıyor", kimden + " gönderiyor. Bitince " + (ac ? "klasör açılacak." : "burada haber verilecek."), Ik.Indir, Renk.Mavi, kalici: true);
+            alinan.RemoveAll(x => (DateTime.Now - x.an).TotalHours > 2);
+            alinan.Add((kimden, ac, DateTime.Now, kart));
+            var t = new System.Windows.Forms.Timer { Interval = 5 * 60 * 1000 };
+            t.Tick += (s, e) => { t.Dispose(); if (kart.IsDisposed) return; kart.Close(); new BildirimForm("Dosya henüz gelmedi", kimden + " tarafından gönderilen dosya 5 dakikadır tamamlanmadı. Gelirse haber verilir.", Ik.Uyari, Renk.Turuncu).Show(); };
+            kart.FormClosed += (s, e) => t.Dispose();
+            t.Start(); kart.Show();
         }
 
         bool paylasimAcik;
@@ -120,6 +147,19 @@ namespace Sem.Ajan
 
         ToolStripItem[] paylasimOgeleri = new ToolStripItem[0];
 
+        /// <summary>Tepsi menüsünün öğeleri (önizleme de bunu kullanır). Döndürdükleri paylaşım kapalıyken gizlenir.</summary>
+        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar)
+        {
+            var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => paylas());
+            var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => klasorAc());
+            m.Ekle("Gelenler", Ik.Indir, (s, e) => gelenler());
+            m.Ayrac();
+            // Raporlar erişimi verilen bilgisayarlarda masaüstü kısayolunun yanında burada da (kısayol silinse de bulunur)
+            raporlar = m.Ekle("Raporlar", Ik.Belge, (s, e) => raporAc());
+            m.Ekle("Sorun bildir…", Ik.Uyari, (s, e) => sorun());
+            return new ToolStripItem[] { gonder, klasor };
+        }
+
         /// <summary>
         /// Saatin yanındaki simge her zaman vardır ("Sorun bildir" için); paylaşım kapalıysa yalnız paylaşım öğeleri gizlenir.
         /// Ana bilgisayarda yönetim paneli açıkken simge onun simgesinde birleşir.
@@ -130,16 +170,11 @@ namespace Sem.Ajan
             if (tepsi == null)
             {
                 tepsi = new NotifyIcon { Icon = ModernForm.UygulamaIkonu };
-                var m = new TepsiMenusu();
-                var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => PaylasAc());
-                var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => KlasorAc(kokKlasor));
-                var ayirac = m.Ayrac();
-                // Raporlar erişimi verilen bilgisayarlarda masaüstü kısayolunun yanında burada da (kısayol silinse de bulunur)
-                var raporlar = m.Ekle("Raporlar", Ik.Belge, (s, e) => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } });
+                var m = new TepsiMenusu(); ToolStripItem raporlar;
+                paylasimOgeleri = TepsiDoldur(m, PaylasAc, () => KlasorAc(kokKlasor), Gelenler.Ac,
+                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar);
                 raporlar.Visible = RaporErisimiVar();
                 m.Opening += (s, e) => raporlar.Visible = RaporErisimiVar();
-                m.Ekle("Sorun bildir…", Ik.Uyari, (s, e) => SorunAc());
-                paylasimOgeleri = new ToolStripItem[] { gonder, klasor, ayirac };
                 tepsi.ContextMenuStrip = m;
                 tepsi.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (paylasimAcik) PaylasAc(); else SorunAc(); } };
             }
@@ -236,7 +271,7 @@ namespace Sem.Ajan
             {
                 case "DUYURU":
                 {
-                    var id = p.Length > 3 ? p[3] : "";
+                    var id = p.Length > 3 ? p[3] : ""; Gelenler.Ekle(Sem.Mantik.GelenTur.Duyuru, p[1], p.Length > 2 ? p[2] : "");
                     new DuyuruForm(p[1], p.Length > 2 ? p[2] : "", () => { if (id != "") Gonder("OKUNDU", id); }).Show();
                     break;
                 }
@@ -263,6 +298,7 @@ namespace Sem.Ajan
                     uyari?.IptalSonucu(p[1], p.Length > 2 ? p[2] : "");
                     break;
                 case "BILDIRIM":
+                    Gelenler.Ekle(Sem.Mantik.GelenTur.Bildirim, p[1], p.Length > 2 ? p[2] : "");
                     new BildirimForm(p[1], p.Length > 2 ? p[2] : "", p.Length > 3 && p[3] == "1" ? Ik.Saat : Ik.Zil, Renk.Mavi).Show();
                     break;
                 case "IZLENDI":
@@ -278,12 +314,13 @@ namespace Sem.Ajan
                     DuvarCiz();
                     break;
                 case "DOSYA":
+                    Gelenler.Ekle(Sem.Mantik.GelenTur.Dosya, "Yönetici", p[1], Klasorler.Kok);
                     new BildirimForm("Yeni dosya geldi", p[1], Ik.Klasor, Renk.Mavi).Show();
                     break;
                 case "RAPOR_KONTROL":
                     // Okunamayan rapor: tıklayınca Sem Raporlar penceresi açılır (Mücahit onaylar)
-                    new BildirimForm("Rapor kontrol bekliyor", p[1] + "\nOnaylamak için tıklayın", Ik.Goz, Renk.Turuncu,
-                        () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }).Show();
+                    new BildirimForm("Rapor kontrol bekliyor", p[1], Ik.Goz, Renk.Turuncu,
+                        () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, "Raporu kontrol et", true).Show();
                     break;
                 case "PAYLASIM":
                     kokKlasor = p.Length > 2 ? p[2] : "";
@@ -292,7 +329,13 @@ namespace Sem.Ajan
                 case "SOR":
                 {
                     var id = p[1]; int sn; int.TryParse(p.Length > 5 ? p[5] : "90", out sn);
-                    new SoruKarti(p[2], p[3], p[4], sn, c => Gonder("CEVAP", id, c.ToString())).Show();
+                    SoruKarti soru = null;
+                    soru = new SoruKarti(p[2], p[3], p[4], sn, c =>
+                    {
+                        Gonder("CEVAP", id, c.ToString());
+                        if (c == 1 || c == 2) AlimBasladi(soru.Kimden, soru.AcIstendi);
+                    });
+                    soru.Show();
                     break;
                 }
                 case "TUS_GOSTERGE":
@@ -302,12 +345,17 @@ namespace Sem.Ajan
                     try { KlasikMenu(p.Length > 1 && p[1] == "1"); } catch (Exception e) { Gunluk.Yaz("Klasik menü: " + e.Message); }
                     break;
                 case "METIN":
+                    Gelenler.Ekle(Sem.Mantik.GelenTur.Mesaj, p[1], p[2], "", "", p.Length > 4 && p[4] == "1" && p.Length > 3 ? p[3] : "");
                     new MetinKarti(p[1], p[2], p.Length > 3 ? p[3] : "", p.Length > 4 && p[4] == "1").Show();
                     break;
                 case "GELDI":
                 {
                     string kimden = p[1], adet = p[2], klasor = p[3], ad = p.Length > 4 ? p[4] : "";
-                    new BildirimForm(kimden + " dosya gönderdi", (ad != "" ? ad : adet + " dosya") + "\nAçmak için tıklayın", Ik.KlasorAc, Renk.Mavi, () => KlasorAc(klasor)).Show();
+                    Gelenler.Ekle(Sem.Mantik.GelenTur.Dosya, kimden, ad != "" ? ad : adet + " dosya", klasor, ad);
+                    int s = alinan.FindIndex(x => x.kimden == kimden); bool ac = false;
+                    if (s >= 0) { var x = alinan[s]; alinan.RemoveAt(s); ac = x.ac && (DateTime.Now - x.an).TotalMinutes < 10; if (!x.kart.IsDisposed) x.kart.Close(); }
+                    if (ac) GeleniAc(klasor, ad);
+                    else new BildirimForm(kimden + " dosya gönderdi", ad != "" ? ad : adet + " dosya, Sem Dosyalar klasöründe", Ik.KlasorAc, Renk.Mavi, () => GeleniAc(klasor, ad), "Klasörü aç", true).Show();
                     break;
                 }
                 case "YAZDIR":
@@ -319,7 +367,7 @@ namespace Sem.Ajan
                         gizli.BeginInvoke((Action)(() =>
                         {
                             if (hata == null) new BildirimForm("Yazdırılıyor", kimden + ": " + Path.GetFileName(yol), Ik.YaziciIk, Renk.Mavi).Show();
-                            else new BildirimForm("Yazdırılamadı", Path.GetFileName(yol) + "\n" + hata, Ik.Uyari, Renk.Hata, () => KlasorAc(Path.GetDirectoryName(yol))).Show();
+                            else new BildirimForm("Yazdırılamadı", Path.GetFileName(yol) + "\n" + hata, Ik.Uyari, Renk.Hata, () => GeleniAc(Path.GetDirectoryName(yol), Path.GetFileName(yol)), "Klasörü aç", true).Show();
                         }));
                     });
                     break;
