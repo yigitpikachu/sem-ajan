@@ -51,7 +51,7 @@ namespace Sem.Yonetici
         static List<string[]> Oku() => Depo.GuvenliOku(Dosya).Select(x => x.Split('\t')).Where(x => x.Length == 4).ToList();
         static void Yaz(List<string[]> l)
         {
-            try { Directory.CreateDirectory(Depo.Klasor); Depo.GuvenliYaz(Dosya, l.Select(x => string.Join("\t", x))); } catch { }
+            try { Directory.CreateDirectory(Depo.Klasor); Depo.GuvenliYaz(Dosya, new[] { "# gizlenen uyarılar" }.Concat(l.Select(x => string.Join("\t", x)))); } catch { } // başlık: liste boşalınca dosya boş kalmasın (boş dosya yerine .yedek okunur)
         }
         static bool Bu(string[] x, string pc) => x[0].Equals(pc, StringComparison.OrdinalIgnoreCase);
 
