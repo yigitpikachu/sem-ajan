@@ -40,10 +40,6 @@ function Sec($s) { [IO.File]::WriteAllText("$k\gorunum.txt", $s); [F]::PostMessa
 New-Item -ItemType Directory -Force $k | Out-Null
 $ark = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = "None"; WindowState = "Maximized"; BackColor = "Black"; ShowInTaskbar = $false }; $ark.Show(); Bekle 800
 $rk = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"; if (!(Test-Path $rk)) { New-Item $rk -Force | Out-Null }
-[IO.File]::WriteAllText("$k\gorunum.txt", "Koyu"); Set-ItemProperty $rk AppsUseLightTheme 0 -Type DWord
-$q = Start-Process $exe "/yonetim" -PassThru; $s = [F]::Acilis($q.Id, 6000); "panel açılış: $s"; Resim "panel"; if (!$q.HasExited) { $q.Kill() }; Bekle 500
-$q = Start-Process $exe "/paylas" -PassThru; Bekle 4500; $h = [F]::Pencereler($q.Id)[0]; [F]::SetForegroundWindow($h) | Out-Null; $r = Yer $h; Tik ([int](($r.L + $r.Ri) / 2)) ($r.T + 58) $false; Bekle 3500; "pencereler: " + (([F]::Pencereler($q.Id) | % { [F]::Ad($_) }) -join " "); $d = [F]::Pencereler($q.Id) | ? { [F]::Ad($_) -match "#32770" } | select -First 1
-if ($d) { $o = Oran $d; Say "dosya seçme penceresi koyu (parlak %$([int]$o))" ($o -lt 25) } else { Say "dosya seçme penceresi açılmadı" $false }; Resim "dosya-sec"; $q.Kill(); Bekle 500
-$q = Start-Process $exe "/polisvakfi" -PassThru; Bekle 5000; $h = [F]::Pencereler($q.Id)[0]; [F]::SetForegroundWindow($h) | Out-Null; Resim "polisvakfi"; $b = Bul $h "Klasörü seç"
-if ($b) { Tik ([int]($b.X + $b.Width / 2)) ([int]($b.Y + $b.Height / 2)) $false; Bekle 3500; $d = [F]::Pencereler($q.Id) | ? { [F]::Ad($_) -match "#32770" } | select -First 1; if ($d) { $o = Oran $d; Say "klasör seçme penceresi koyu (parlak %$([int]$o)) $([F]::Ad($d))" ($o -lt 25) } else { Say "klasör seçme penceresi açılmadı" $false }; Resim "klasor-sec" } else { Say "Klasörü seç düğmesi yok" $false }; $q.Kill(); Bekle 500
-"$($script:hata) hata"; exit 0
+foreach ($t in "Acik", "Koyu") { [IO.File]::WriteAllText("$k\gorunum.txt", $t); foreach ($e in "taban", "yeni") { $x = if ($e -eq "yeni") { $exe } else { (Resolve-Path "taban\src\Sem\bin\Release\net48\Sem.exe").Path }
+  foreach ($m in "polisvakfi", "gelenler") { $q = Start-Process $x "/$m" -PassThru; Bekle 5000; Resim "$m-$e-$t"; $q.Kill(); Bekle 300 } } }
+"bitti"; exit 0

@@ -10,12 +10,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
-        is: [canli, resim]
-        exclude: [{ os: windows-2022, is: resim }]
+        os: [windows-2025]
+        is: [canli]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: 2ce775dd6cfd951d2b94491da2d18c494991cdcd, path: taban }
       - run: dotnet build src/Sem/Sem.csproj -c Release -v q
+      - run: dotnet build taban/src/Sem/Sem.csproj -c Release -v q
       - run: powershell -ExecutionPolicy Bypass -File .github\workflows\koyu-${{ matrix.is }}.ps1
