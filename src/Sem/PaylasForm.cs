@@ -514,11 +514,11 @@ namespace Sem.Ajan
                     using (var pen = new Pen(Hedef ? Renk.Vurgu : Renk.AlanKenar, Tema.S(1.2f)) { DashPattern = new[] { 4f, 3f } }) g.DrawPath(pen, p);
                 }
                 if (OdakGorunur) Tema.OdakCiz(g, new RectangleF(0, 0, Width, Height), Tema.S(Olcu.KartYaricap));
-                var f = Tema.Yazi(Tema.Pt.Govde); string m = Hedef ? "Bırakın, listeye eklensin" : "Dosyaları buraya sürükleyin ya da ", sec = Hedef ? "" : "seçin";
-                float w1 = Tema.Olc(g, m, f), w2 = sec == "" ? 0 : Tema.Olc(g, sec, Tema.YaziKalin(Tema.Pt.Govde)), x = (Width - w1 - w2 - Tema.S(30)) / 2f;
+                var f = Tema.Yazi(Tema.Pt.Govde); string m = Hedef ? "Bırakın, listeye eklensin" : "Dosyaları buraya sürükleyin ya da", sec = Hedef ? "" : "seçin";
+                float w1 = Tema.Olc(g, m, f), w2 = sec == "" ? 0 : Tema.Olc(g, sec, Tema.YaziKalin(Tema.Pt.Govde)), bosluk = sec == "" ? 0 : Tema.S(4), x = (Width - w1 - bosluk - w2 - Tema.S(30)) / 2f;
                 Tema.Ikon(g, Ik.Dosya, new RectangleF(x, 0, Tema.S(20), Height), 20, Hedef ? Renk.Vurgu : Renk.Yazi2);
                 Tema.YaziCiz(g, m, f, Renk.Yazi, new RectangleF(x + Tema.S(30), 0, w1 + Tema.S(4), Height));
-                if (sec != "") Tema.YaziCiz(g, sec, Tema.YaziKalin(Tema.Pt.Govde), Renk.Vurgu, new RectangleF(x + Tema.S(30) + w1, 0, w2 + Tema.S(4), Height));
+                if (sec != "") Tema.YaziCiz(g, sec, Tema.YaziKalin(Tema.Pt.Govde), Renk.Vurgu, new RectangleF(x + Tema.S(30) + w1 + bosluk, 0, w2 + Tema.S(4), Height));
             }
         }
 

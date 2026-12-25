@@ -86,7 +86,8 @@ namespace Sem.Ajan
             using (var zg = Graphics.FromImage(zemin))
             using (var tampon = BufferedGraphicsManager.Current.Allocate(zg, icKart))
             {
-                var g = tampon.Graphics; Tema.Kaliteli(g);
+                // Mono (önizleme) belleği yanlış yere aktarır, yazılar kayboluyordu: orada doğrudan çizilir
+                var g = Tema.Mono ? zg : tampon.Graphics; Tema.Kaliteli(g);
                 using (var b = new SolidBrush(Renk.Yuzey)) g.FillRectangle(b, icKart);
 
                 int x = kart.X + pay, y = kart.Y + pay;
@@ -97,7 +98,7 @@ namespace Sem.Ajan
                 Tema.YaziCiz(g, baslik, baslikFont, Renk.Yazi, new RectangleF(x, y, ic, baslikY), StringAlignment.Near, StringAlignment.Near, false);
                 y += baslikY + Tema.S(8);
                 if (!kaydir) Tema.YaziCiz(g, metin, metinFont, Renk.Yazi, new RectangleF(x, y, ic, metinY), StringAlignment.Near, StringAlignment.Near, false);
-                tampon.Render(zg);
+                if (!Tema.Mono) tampon.Render(zg);
             }
             BackgroundImage = zemin; BackgroundImageLayout = ImageLayout.None;
             Panel metinPanel = null; Label devam = null;

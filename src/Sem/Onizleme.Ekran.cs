@@ -179,6 +179,21 @@ namespace Sem.Arayuz
                 Size = GetPreferredSize(Size.Empty);
                 Items.Cast<ToolStripItem>().First(o => o.Available).Select();
             }
+
+            // Mono, açılmamış menünün öğelerini çizmez: resim boş çıkmasın
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                if (!Tema.Mono) return;
+                int pay = Tema.S(5); bool ilk = true;
+                foreach (ToolStripItem o in Items)
+                {
+                    if (!o.Available) continue;
+                    var r = o.Bounds;
+                    if (o is ToolStripSeparator) { AyracCiz(e.Graphics, r); continue; }
+                    OgeCiz(e.Graphics, new Rectangle(r.X + pay, r.Y, r.Width - 2 * pay, r.Height), o.Text, o.Tag as string, ilk, o.Enabled); ilk = false;
+                }
+            }
         }
 
         static Bitmap TepsiMenusuResmi(bool paylasim)
