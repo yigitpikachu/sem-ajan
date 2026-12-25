@@ -1,0 +1,30 @@
+# Geçici: kart yazılarının netliğini gerçek Windows'ta dener (yayından önce kaldırılır).
+name: Not denemesi
+on:
+  push:
+    branches: ['claude/project-thread-kjcof7']
+permissions:
+  contents: read
+jobs:
+  resim:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - shell: powershell
+        run: |
+          git worktree add ..\once 13f1422
+          dotnet build src/Sem/Sem.csproj -c Release -v q
+          dotnet build ..\once\src\Sem\Sem.csproj -c Release -v q
+          $env:SEM_ONIZLEME = "1"
+          foreach ($o in "1", "1.25", "1.5") { foreach ($k in @(@("sonra", "."), @("once", "..\once"))) {
+            $env:SEM_ONIZLEME_OLCEK = $o; $d = "$env:TEMP\r-$($k[0])-$o"; & "$($k[1])\src\Sem\bin\Release\net48\Sem.exe" /onizleme $d 73l,74a | Out-String
+            foreach ($f in Get-ChildItem "$d\*.png") { $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)); for ($i = 0; $i -lt $b.Length; $i += 6000) { "PARCA|$($k[0])-$o-$($f.BaseName)|" + $b.Substring($i, [Math]::Min(6000, $b.Length - $i)) } } } }
+  canli:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build src/Sem/Sem.csproj -c Release -v q
+      - run: powershell -ExecutionPolicy Bypass -File .github\workflows\not-deneme.ps1
