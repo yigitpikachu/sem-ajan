@@ -285,7 +285,7 @@ namespace Sem.Yonetici
             PvEk.RamEsle(sonuc, kisiler, raporlar);
             satirlar = kisiler.Select(k => PvSatir.Kur(k, false, tumu, tarandi, raporlar)).ToList();
             if (depoHatasi == "") satirlar.AddRange(tumu.Ogrenciler.Where(o => !kisiler.Any(k => PvYazi.AyniAd(k.Ad, o.Ad))).Select(o => PvSatir.Kur(new PvKisi { Ad = o.Ad }, true, tumu, tarandi, raporlar)));
-            Yenile(); BekleyeniAc();
+            Yenile(); BekleyeniAc(); if (tarandi) acilacak = "";
         }
 
         void Sayilar()
@@ -492,7 +492,7 @@ namespace Sem.Yonetici
             if (s.Profilsiz) return m;
             m.Ayrac();
             if (k.Tc != "") m.Ekle("TC kopyala", Ik.Kopyala, () => Kopyala("TC", k.Tc));
-            if (k.Telefon != "") m.Ekle("Telefonu kopyala", Ik.Kopyala, () => Kopyala("Telefon", k.Telefon));
+            if (k.Telefon != "") m.Ekle("Telefonu kopyala", Ik.Kopyala, () => Kopyala("Telefon", k.TelefonYazi));
             return m.Ayrac().Ekle(k.Pasif ? "Yeniden etkinleştir…" : "Pasife al…", k.Pasif ? Ik.Geri : Ik.Eksi, () => PasifSor(s));
         }
 
@@ -543,8 +543,8 @@ namespace Sem.Yonetici
             try
             {
                 var kok = KokKlasor(); if (!Directory.Exists(kok)) return "";
-                var k = PvDepo.Yukle(kok).FirstOrDefault(x => tc != "" && x.Tc == tc) ?? PvDepo.Yukle(kok).FirstOrDefault(x => PvYazi.AyniAd(x.Ad, ad));
-                if (k != null) return k.Ad;
+                var bulunan = PvDepo.AdiBul(PvDepo.Yukle(kok), tc, ad);
+                if (bulunan != null) return bulunan;
                 var klasor = Directory.GetDirectories(kok).Select(Path.GetFileName).FirstOrDefault(x => PvYazi.AyniAd(x, ad));
                 return klasor ?? "";
             }
@@ -552,6 +552,8 @@ namespace Sem.Yonetici
         }
 
         string acilacak = "";
+        /// <summary>Panel menüde öbür bölüme geçsin (true: Evde Destek).</summary>
+        public event Action<bool> BolumIstendi;
         /// <summary>Başka sayfadan gelindi: öğrenci listedeyse hemen, değilse liste okununca seçilir.</summary>
         public void Goster(string ad) { acilacak = ad; BekleyeniAc(); }
         void BekleyeniAc()
@@ -559,7 +561,7 @@ namespace Sem.Yonetici
             if (acilacak == "") return;
             var s = satirlar.FirstOrDefault(x => PvYazi.AyniAd(x.Kisi.Ad, acilacak)); if (s == null) return;
             var ad = acilacak; acilacak = "";
-            if (s.Evde != evde) Bolum(s.Evde);
+            if (s.Evde != evde) { if (BolumIstendi != null) BolumIstendi(s.Evde); else Bolum(s.Evde); }
             Sec(ad);
         }
 

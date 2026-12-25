@@ -28,8 +28,8 @@ namespace Sem.PolisVakfi
                 l.Add(new PvKisi
                 {
                     Ad = PvMantik.AdBicimi((string)e.Attribute("ad")), Tc = (string)e.Attribute("tc") ?? "", Veli = PvMantik.AdBicimi((string)e.Attribute("veli")),
-                    VeliTc = (string)e.Attribute("veliTc") ?? "", Sicil = (string)e.Attribute("sicil") ?? "", Telefon = Mantik.Bicim.Telefon((string)e.Attribute("telefon")),
-                    Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1", Eklenme = (string)e.Attribute("eklenme") ?? "", Adres = Mantik.Bicim.Adres((string)e.Attribute("adres"))
+                    VeliTc = (string)e.Attribute("veliTc") ?? "", Sicil = (string)e.Attribute("sicil") ?? "", Telefon = (string)e.Attribute("telefon") ?? "",
+                    Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1", Eklenme = (string)e.Attribute("eklenme") ?? "", Adres = (string)e.Attribute("adres") ?? ""
                 });
             return l;
         }
@@ -50,9 +50,21 @@ namespace Sem.PolisVakfi
         {
             var mevcut = Yukle(kok); int n = 0;
             foreach (var k in PvBilgi.Oku(xlsx))
-                if (!mevcut.Any(x => x.Tc == k.Tc)) { mevcut.Add(k); n++; }
+                if (!mevcut.Any(x => x.Tc == k.Tc)) { k.Telefon = Mantik.Bicim.Telefon(k.Telefon); k.Adres = Mantik.Bicim.Adres(k.Adres); mevcut.Add(k); n++; }
             if (n > 0) Kaydet(kok, mevcut);
             return n;
+        }
+
+        /// <summary>Rapordaki öğrencinin profillerdeki adı. TC eşleşmesi önceliklidir; iki TC de dolu ve farklıysa ad aynı olsa da eşleşmez ("").
+        /// Profillerde hiç yoksa null (klasör adlarına bakılabilir).</summary>
+        public static string AdiBul(IEnumerable<PvKisi> liste, string tc, string ad)
+        {
+            tc = (tc ?? "").StartsWith("AD:") ? "" : (tc ?? "").Trim();
+            var k = liste.FirstOrDefault(x => tc != "" && x.Tc == tc);
+            if (k != null) return k.Ad;
+            var adaslar = liste.Where(x => Normal(x.Ad) == Normal(ad)).ToList();
+            if (adaslar.Count == 0) return null;
+            return adaslar.FirstOrDefault(x => tc == "" || x.Tc == "")?.Ad ?? "";
         }
 
         static string Normal(string s) => string.Join(" ", PvMantik.Sadelestir(s ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
@@ -143,7 +155,7 @@ namespace Sem.PolisVakfi
             bool degisti = false;
             if (k.Veli == "" && !string.IsNullOrWhiteSpace(veli)) { k.Veli = PvMantik.AdBicimi(veli); degisti = true; }
             if (k.Telefon == "" && !string.IsNullOrWhiteSpace(telefon)) { k.Telefon = Mantik.Bicim.Telefon(telefon); degisti = true; }
-            if (k.Adres == "" && !string.IsNullOrWhiteSpace(adres)) { k.Adres = adres.Trim(); degisti = true; }
+            if (k.Adres == "" && !string.IsNullOrWhiteSpace(adres)) { k.Adres = Mantik.Bicim.Adres(adres); degisti = true; }
             if (degisti) Kaydet(kok, liste);
             return degisti;
         }

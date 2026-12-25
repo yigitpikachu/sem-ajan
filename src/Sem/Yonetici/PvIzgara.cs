@@ -292,7 +292,7 @@ namespace Sem.Yonetici
             Tema.YaziCiz(g, s.Ogrenci, Tema.YaziKalin(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, r.Y, aw - Tema.S(20), r.Height));
             var v = VeliBul(s.Ogrenci); bool veli = !string.IsNullOrEmpty(v?.Veli), tel = !string.IsNullOrEmpty(v?.Telefon);
             Tema.YaziCiz(g, veli ? v.Veli : "Veli girilmemiş", fg, veli ? Renk.Yazi : Renk.Yazi2, new RectangleF(r.X + aw, orta - Tema.S(19), vw - Tema.S(8), Tema.S(20)));
-            Tema.YaziCiz(g, tel ? v.Telefon : "Telefon yok", fi, tel ? Renk.Yazi2 : Renk.TuruncuKoyu, new RectangleF(r.X + aw, orta, vw - Tema.S(8), Tema.S(18)));
+            Tema.YaziCiz(g, tel ? v.TelefonYazi : "Telefon yok", fi, tel ? Renk.Yazi2 : Renk.TuruncuKoyu, new RectangleF(r.X + aw, orta, vw - Tema.S(8), Tema.S(18)));
             var l = AySatirlari(s.Aylar); float ax = r.X + aw + vw, w = son - aw - vw, sh = Tema.S(19), y = orta - l.Count * sh / 2f;
             foreach (var m in l) { Tema.YaziCiz(g, m, fg, Renk.TuruncuKoyu, new RectangleF(ax, y, w, sh)); y += sh; }
         }

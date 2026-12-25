@@ -151,8 +151,8 @@ namespace Sem.Yonetici
                 case PvSutun.Ad: return (k.Ad, ana, false, "");
                 case PvSutun.Veli: return s.Profilsiz ? ("Bilgisi girilmemiş", Renk.TuruncuKoyu, true, "") : (k.Veli, Renk.Yazi2, false, "");
                 case PvSutun.Sicil: return k.Sicil != "" ? (k.Sicil, ana, false, "Sicil no") : s.Profilsiz || s.Ayrilan ? ("", ana, false, "") : ("Eksik", Renk.TuruncuKoyu, true, "");
-                case PvSutun.Telefon: return (k.Telefon, ana, false, k.Telefon != "" ? "Telefon" : "");
-                case PvSutun.Adres: return (k.Adres, ana, false, k.Adres != "" ? "Adres" : "");
+                case PvSutun.Telefon: return (k.TelefonYazi, ana, false, k.Telefon != "" ? "Telefon" : "");
+                case PvSutun.Adres: return (k.AdresYazi, ana, false, k.Adres != "" ? "Adres" : "");
                 case PvSutun.Evrak: return (s.Evrak, s.EvrakRengi, s.EvrakDikkat, "");
                 default: return (s.Ram, s.RamRengi, s.RamDikkat, "");
             }
@@ -455,8 +455,8 @@ namespace Sem.Yonetici
                     y += Tema.S(8);
                     Bolum("Veli");
                     Satir("Ad", k.Veli, "Veli adı", "Girilmemiş");
-                    Satir("Telefon", k.Telefon, "Telefon", "Girilmemiş");
-                    Satir("Adres", k.Adres, "Adres", s.Evde ? "Girilmemiş" : null);
+                    Satir("Telefon", k.TelefonYazi, "Telefon", "Girilmemiş");
+                    Satir("Adres", k.AdresYazi, "Adres", s.Evde ? "Girilmemiş" : null);
                     Satir("TC", k.VeliTc, "Veli TC", null);
                     y += Tema.S(8);
                     if (s.Raporlar.Count > 0)

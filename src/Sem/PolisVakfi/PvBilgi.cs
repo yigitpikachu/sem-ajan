@@ -19,6 +19,9 @@ namespace Sem.PolisVakfi
         public bool Pasif;
         /// <summary>Panelden eklendiği gün (yyyy-MM-dd). Henüz evrağı olmayan yeni öğrenci "ayrılan" sayılmasın diye.</summary>
         public string Eklenme = "";
+        /// <summary>Ekranda gösterilen biçim; saklanan yazı olduğu gibi kalır.</summary>
+        public string TelefonYazi => Sem.Mantik.Bicim.Telefon(Telefon);
+        public string AdresYazi => Sem.Mantik.Bicim.Adres(Adres);
     }
 
     public static class PvBilgi

@@ -44,27 +44,38 @@ namespace Sem.Mantik
         {
             s = Regex.Replace((s ?? "").Trim(), @"\s+", " ");
             if (s == "") return "";
-            s = Regex.Replace(s, @"(?<=\p{L}{2})\.(?=\p{L}{2})", ". ");          // "Mah.Atatürk"
+            s = Regex.Replace(s, @"(?<=\p{L}{2})\.(?=\p{L}{2}|\d)", ". ");       // "Mah.Atatürk", "Mah.1234"
+            s = Regex.Replace(s, @"(?<=\d)\.(?=\p{L}{2})", ". ");                 // "5.sokak"
+            s = Regex.Replace(s, @",(?=\p{L})", ", ");                             // "Sk.,No:5"
             s = Regex.Replace(s, @"(?<![\p{L}])[Nn][Oo](?:\s*[:.]+\s*|\s+)(?=\d)|(?<![\p{L}])[Nn][Oo](?=\d)", "No:");
             return string.Join(" ", s.Split(' ').Select(Sozcuk));
         }
 
         static string Sozcuk(string w)
         {
-            if (w.StartsWith("No:")) return "No:" + w.Substring(3).ToUpper(Tr);
+            if (w.StartsWith("No:")) return "No:" + KapiNo(w.Substring(3));
             var son = w.EndsWith(",") ? "," : "";
             var govde = w.Substring(0, w.Length - son.Length);
             if (Kisaltmalar.TryGetValue(govde.TrimEnd('.').ToUpper(Tr), out var k)) return k + son;
-            if (govde.Any(char.IsDigit)) return govde.ToUpper(Tr) + son;
+            if (Roma.IsMatch(govde)) return w;
+            bool rakamli = govde.Any(char.IsDigit);
+            if (rakamli && Kapi.IsMatch(govde)) return KapiNo(govde) + son;
             return Regex.Replace(govde, @"\p{L}+", m =>
             {
                 var x = m.Value;
+                // Rakama yapışık ek ("5inci", "5'inci") olduğu gibi kalır
+                if (rakamli && (x.Length < 2 || m.Index > 0 && (char.IsDigit(govde[m.Index - 1]) || govde[m.Index - 1] == '\'' || govde[m.Index - 1] == '’'))) return x;
                 if (BuyukKalan.Contains(x.ToUpper(Tr))) return x.ToUpper(Tr);
                 if (x != x.ToUpper(Tr) && x != x.ToLower(Tr)) return x;
                 return x.Substring(0, 1).ToUpper(Tr) + x.Substring(1).ToLower(Tr);
             }) + son;
         }
 
-        public static string RaporNo(string s) => Regex.Replace(s ?? "", @"\s+", "").ToUpper(Tr);
+        /// <summary>Kapı numarasındaki tek harf büyük: "12/a" → "12/A".</summary>
+        static string KapiNo(string s) => Kapi.IsMatch(s) ? s.ToUpper(Tr) : s;
+        static readonly Regex Kapi = new Regex(@"^\d+[/\-]?\p{L}?$");
+        static readonly Regex Roma = new Regex(@"^(?=[IVX])X{0,3}(IX|IV|V?I{0,3})\.?$");
+
+        public static string RaporNo(string s) => Regex.Replace(s ?? "", @"\s+", "").ToUpperInvariant();
     }
 }

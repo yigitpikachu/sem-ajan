@@ -417,7 +417,7 @@ namespace Sem.Yonetici
         readonly Giris ara;
         readonly List<Hap> haplar = new List<Hap>(); readonly Hap diger; readonly List<Hap> tasan = new List<Hap>();
         readonly HashSet<Hap> gizli = new HashSet<Hap>();
-        readonly Panel ogrBar; readonly Label ogrAd, ogrAlt; readonly Buton pvBtn; string pvOgrenci = ""; string ogrenciTc = ""; // öğrenci geçmişi görünümü
+        readonly Panel ogrBar; readonly Label ogrAd, ogrAlt; readonly Buton pvBtn; string pvOgrenci = "", pvAnahtar; string ogrenciTc = ""; // öğrenci geçmişi görünümü
         readonly Buton geriAl; string geriAlId = "";
         readonly TabloBaslik tbas;
         readonly RaporTablosu tablo;
@@ -933,10 +933,12 @@ namespace Sem.Yonetici
                 ogrAd.Text = ilk?.Ad ?? "";
                 ogrAlt.Text = string.Join(", ", new[] { "RAM", "ÇÖZGER" }.Select(t => (t, n: liste.Count(k => k.Tur == t))).Where(z => z.n > 0).Select(z => z.n + " " + z.t)) + " raporu" + (ilk != null && ilk.Tc != "" && !ilk.Tc.StartsWith("AD:") ? ", TC " + ilk.Tc : "");
                 // Aynı öğrencinin Polis Vakfı kaydı varsa oraya geçiş (yalnız yönetim panelinde)
-                var pv = PolisBul != null && ilk != null ? PolisBul(ilk.Tc, ilk.Ad) : "";
-                pvOgrenci = pv; pvBtn.Visible = pv != "";
+                var pvYeni = ilk == null ? null : ilk.Tc + "|" + ilk.Ad;
+                if (pvYeni != pvAnahtar) { pvAnahtar = pvYeni; pvOgrenci = PolisBul != null && ilk != null ? PolisBul(ilk.Tc, ilk.Ad) : ""; }
+                pvBtn.Visible = pvOgrenci != "";
                 ogrBar.PerformLayout();
             }
+            if (!ogr) pvAnahtar = null; // profil yeniden açılınca yeniden bakılır
             alt.Sag = ogr ? "En yenisi üstte" : filtre == "sure"
                 ? "Süresi dolan " + d.Kayitlar.Count(k => k.YenisiGelmedi || k.Durum == "guncel" && k.GunKaldi < 0) + ", 30 gün içinde " + guncel.Count(k => k.GunKaldi >= 0 && k.GunKaldi <= 30) + ", 90 gün içinde " + guncel.Count(k => k.GunKaldi > 30 && k.GunKaldi <= 90)
                 : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "" : EksikOzeti(eksikler))
@@ -1435,9 +1437,10 @@ namespace Sem.Yonetici
                     return c.Tamam ? "" : c["aciklama"];
                 };
                 if (f.ShowDialog(TopLevelControl ?? FindForm()) != DialogResult.OK || d?.Yonetir != true) return;
-                veliOnbellek[a] = (Rapor.RaporOkuyucu.AdDuzelt(f.VeliAd), f.Tel, f.Adres, true);
+                string tel2 = Sem.Mantik.Bicim.Telefon(f.Tel), adres2 = Sem.Mantik.Bicim.Adres(f.Adres);
+                veliOnbellek[a] = (Rapor.RaporOkuyucu.AdDuzelt(f.VeliAd), tel2, adres2, true);
                 Bilgi("Veli bilgisi kaydedildi: " + ad);
-                denetci.VeliAyarla(a, veliOnbellek[a].ad, f.Tel, f.Adres, true, "");
+                denetci.VeliAyarla(a, veliOnbellek[a].ad, tel2, adres2, true, "");
                 gec = f.Sonraki ? sonraki?.Id : null; tamam = f.Adres != "" && f.Tel != "";
             }
             VeliListesiniYenile(a, tamam, gec);
