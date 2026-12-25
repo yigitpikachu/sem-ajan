@@ -30,7 +30,7 @@ namespace Sem.Ajan
     {
         const int UstH = 46, AltH = 38, KapaliH = 52, SatirH = 18, BaslikH = 22, CipH = 26, Kenar = 10;
 
-        class Yer { public NotKaydi Not; public string Baslik, Govde; public int Y, H, GovdeH; public List<NotBilgisi> Cipler; }
+        class Yer { public NotKaydi Not; public string Baslik, Govde; public int Y, H, GovdeH; public List<(NotBilgisi Bilgi, RectangleF Alan)> Cipler; public int CipH; }
         class Yerlesim { public Size Boy; public List<Yer> Notlar = new List<Yer>(); }
 
         static bool Kucuk(NotKartHali d) => d.Masa.Count == 0;
@@ -53,16 +53,16 @@ namespace Sem.Ajan
             using (var b = new Bitmap(1, 1)) using (var g = Graphics.FromImage(b))
                 foreach (var n in d.Masa)
                 {
-                    var (baslik, govde) = Bol(n.Metin); var k = new Yer { Not = n, Baslik = baslik, Govde = govde, Y = alt, Cipler = NotMantik.Bilgiler(n.Metin) };
+                    var (baslik, govde) = Bol(n.Metin); var k = new Yer { Not = n, Baslik = baslik, Govde = govde, Y = alt, Cipler = CipDiz(g, NotMantik.Bilgiler(n.Metin), gen) }; k.CipH = k.Cipler.Count == 0 ? 0 : (int)k.Cipler.Max(c => c.Alan.Bottom) + Tema.S(8);
                     // Yalnız telefon ya da IBAN yazan satır düğmede zaten okunur, iki kez yazılmaz
-                    govde = k.Govde = string.Join("\n", govde.Split('\n').Where(s => s.Trim() == "" || !k.Cipler.Any(c => Oz(c.Goster) == Oz(s) || Oz(c.Kopya) == Oz(s)))).Trim('\n');
+                    govde = k.Govde = string.Join("\n", govde.Split('\n').Where(s => s.Trim() == "" || !k.Cipler.Any(c => Oz(c.Bilgi.Goster) == Oz(s) || Oz(c.Bilgi.Kopya) == Oz(s)))).Trim('\n');
                     if (govde != "")
                     {
                         int gerek = (int)Math.Ceiling(g.MeasureString(govde, Tema.Yazi(Tema.Pt.Govde), gen, StringFormat.GenericTypographic).Height);
                         float bir = g.MeasureString("Ağ", Tema.Yazi(Tema.Pt.Govde), gen, StringFormat.GenericTypographic).Height;
                         k.GovdeH = Math.Min(gerek, (int)Math.Ceiling(bir * satir)) + 1;
                     }
-                    k.H = Tema.S(Kenar) + (baslik != "" ? Tema.S(BaslikH) : 0) + k.GovdeH + (n.Gonderilen ? Tema.S(SatirH) : 0) + (k.Cipler.Count > 0 ? Tema.S(CipH + 8) : 0) + Tema.S(Kenar);
+                    k.H = Tema.S(Kenar) + (baslik != "" ? Tema.S(BaslikH) : 0) + k.GovdeH + (n.Gonderilen ? Tema.S(SatirH) : 0) + k.CipH + Tema.S(Kenar);
                     // Sığmayan notlar "Tüm notlar"dan açılır; ilk not sığmazsa yazısı kısalır
                     if (alt + k.H > sinir) { if (y.Notlar.Count > 0) break; k.GovdeH = Math.Max(0, k.GovdeH - (alt + k.H - sinir)); k.H = sinir - alt; }
                     y.Notlar.Add(k); alt += k.H;
@@ -120,7 +120,7 @@ namespace Sem.Ajan
                 if (k.Baslik != "") { Yaz(g, k.Baslik, Tema.YaziKalin(Tema.Pt.Govde), p.Yazi, new RectangleF(x, ic, sag - x, Tema.S(BaslikH - 2))); ic += Tema.S(BaslikH); }
                 if (k.GovdeH > 0) { Tema.YaziCiz(g, k.Govde, Tema.Yazi(Tema.Pt.Govde), k.Baslik != "" ? p.Yazi2 : p.Yazi, new RectangleF(x, ic, sag - x, k.GovdeH), StringAlignment.Near, StringAlignment.Near, false); ic += k.GovdeH; }
                 if (k.Not.Gonderilen) { Yaz(g, "Yönetimden", Tema.Yazi(Tema.Pt.Ikincil), p.Vurgu, new RectangleF(x, ic, sag - x, Tema.S(SatirH))); ic += Tema.S(SatirH); }
-                if (k.Cipler.Count > 0) CiplerCiz(g, d, p, k, x, sag, ic + Tema.S(8), ust);
+                if (k.Cipler.Count > 0) CiplerCiz(g, d, p, k, x, ic + Tema.S(8));
             }
             var ac = new RectangleF(0, alt, y.Boy.Width, Tema.S(AltH)); d.Bolgeler.Add((ac, NotBolge.Liste, "", ""));
             if (d.Uzerinde.Tur == NotBolge.Liste) using (var b = new SolidBrush(p.Uzerinde)) g.FillRectangle(b, ac);
@@ -130,18 +130,30 @@ namespace Sem.Ajan
         }
 
         /// <summary>Telefon, IBAN gibi bilgiler: tıklayınca kopyalanır. Tek sıraya sığanlar görünür.</summary>
-        static void CiplerCiz(Graphics g, NotKartHali d, IsKartiCizim.Palet p, Yer k, int x, int sag, float y, bool ust)
+        /// <summary>Kopyalama düğmelerinin yeri (ilk düğmenin köşesine göre): sığmayan alt satıra geçer, en çok 3 satır.</summary>
+        static List<(NotBilgisi, RectangleF)> CipDiz(Graphics g, List<NotBilgisi> l, int gen)
         {
-            var f = Tema.Yazi(Tema.Pt.Ikincil); float sol = x;
-            foreach (var c in k.Cipler)
+            var r = new List<(NotBilgisi, RectangleF)>(); var f = Tema.Yazi(Tema.Pt.Ikincil); float x = 0; int satir = 0;
+            foreach (var c in l)
+            {
+                float w = Math.Min(gen, Math.Max(En(g, c.Goster, f), En(g, "Kopyalandı", f)) + Tema.S(36));
+                if (x > 0 && x + w > gen) { if (++satir == 3) break; x = 0; }
+                r.Add((c, new RectangleF(x, satir * Tema.S(CipH + 6), w, Tema.S(CipH)))); x += w + Tema.S(6);
+            }
+            return r;
+        }
+
+        static void CiplerCiz(Graphics g, NotKartHali d, IsKartiCizim.Palet p, Yer k, int x, float y)
+        {
+            var f = Tema.Yazi(Tema.Pt.Ikincil);
+            foreach (var (c, alan) in k.Cipler)
             {
                 bool tamam = d.Kopyalanan == c.Kopya, uzerinde = d.Uzerinde.Tur == NotBolge.Kopya && d.Uzerinde.Id == k.Not.Id && d.Uzerinde.Kopya == c.Kopya;
-                float w = Math.Min(sag - x, Math.Max(En(g, c.Goster, f), En(g, "Kopyalandı", f)) + Tema.S(36)); if (sol > x && sol + w > sag) break;
-                var r = new RectangleF(sol, y, w, Tema.S(CipH));
+                var r = alan; r.Offset(x, y);
                 Tema.Doldur(g, r, Tema.S(8), uzerinde ? Color.FromArgb(d.Koyu ? 60 : 34, p.Vurgu) : p.Uzerinde);
                 Tema.Ikon(g, tamam ? Ik.Tik : Ik.Kopyala, new RectangleF(r.X + Tema.S(8), r.Y, Tema.S(14), r.Height), 13, p.Vurgu, 1.8f);
                 Yaz(g, tamam ? "Kopyalandı" : c.Goster, f, p.Vurgu, new RectangleF(r.X + Tema.S(27), r.Y, r.Width - Tema.S(34), r.Height));
-                d.Bolgeler.Add((r, NotBolge.Kopya, k.Not.Id, c.Kopya)); sol = r.Right + Tema.S(6);
+                d.Bolgeler.Add((r, NotBolge.Kopya, k.Not.Id, c.Kopya));
             }
         }
 

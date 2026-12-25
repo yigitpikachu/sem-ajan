@@ -51,7 +51,7 @@ namespace Sem.Arayuz
             var resimler = new List<Bitmap>();
             Bitmap Kart(NotBolge ust = NotBolge.Yok, int kac = 0) { var h = NotKartHali.Kur(NotDeposu.Liste(), koyu); if (ust != NotBolge.Yok) { h.FareUstunde = true; NotKartiCizim.Ciz(h, Tema.S(700), out _).Dispose(); var b = h.Bolgeler.Where(x => x.Tur == ust).Skip(kac).First(); h.Uzerinde = (b.Tur, b.Id, b.Kopya); } return NotKartiCizim.Ciz(h, Tema.S(700), out _); }
             NotOrtami(9, () => { File.WriteAllLines(NotDeposu.GelenDosya(), new[] { "# d" }.Concat(NotMantik.GonderSatirlari(new[] { new NotKaydi { Id = "gelen", Metin = "Cuma günü 16.00'da kısa toplantı var, etüt odasında olacağız.", Degisme = DateTime.UtcNow, Pcler = { "PC" } } }, "PC"))); resimler.Add(Kart(NotBolge.Kopya)); });
-            NotOrtami(1, () => resimler.Add(Kart())); NotOrtami(0, () => resimler.Add(Kart()));
+            NotOrtami(0, () => { NotDeposu.MetinYaz("k", "Kargo firması\n0532 000 00 11\nTR00 0000 0000 0000 0000 0000 01", null); resimler.Add(Kart()); }); NotOrtami(0, () => resimler.Add(Kart()));
             int ara = Tema.S(12), kenar = Tema.S(24); var r = new Bitmap(resimler[0].Width + Math.Max(resimler[1].Width, resimler[2].Width) + ara + 2 * kenar, Math.Max(resimler[0].Height, resimler[1].Height + resimler[2].Height + ara) + 2 * kenar);
             using (var g = Graphics.FromImage(r))
             {
@@ -117,6 +117,11 @@ namespace Sem.Arayuz
                     f.OnizlemeBolum(0); f.OnizlemeSec("Kurum hesabı değişti"); bool masa = NotDeposu.Getir("ornek1").Masaustu; Bas(f.OnizlemeYaz.Igne); Beklenen("iğne masaüstünden kaldırır", NotDeposu.Getir("ornek1").Masaustu == !masa);
                     f.OnizlemeYaz.Kutu.Text = "Kapanmadan yazıldı"; f.Close(); Beklenen("pencere kapanınca kaydedilir", NotDeposu.Getir("ornek1").Metin == "Kapanmadan yazıldı");
                 }
+            });
+            NotOrtami(0, () =>
+            {
+                NotDeposu.MetinYaz("cok", "Kargo\n0532 000 00 11\nTR00 0000 0000 0000 0000 0000 01\nornek@ornek.com", null); var h = NotKartHali.Kur(NotDeposu.Liste(), false); NotKartiCizim.Ciz(h, 700, out var boy).Dispose();
+                var c = h.Bolgeler.Where(b => b.Tur == NotBolge.Kopya).ToList(); Beklenen("kartta telefon, IBAN ve e-posta düğmesinin üçü de sığar", c.Count == 3 && c.All(b => b.Alan.Right < boy.Width && b.Alan.Bottom < boy.Height));
             });
             Beklenen("kısayol: F8 olur, tek harf ve F5 olmaz", NotKisayolu.Uygunsuz(Keys.F8) == null && NotKisayolu.Uygunsuz(Keys.N) != null && NotKisayolu.Uygunsuz(Keys.Control | Keys.C) != null && NotKisayolu.Uygunsuz(Keys.F5) != null);
             Beklenen("kısayol: Alt + N olur", NotKisayolu.Uygunsuz(Keys.Alt | Keys.N) == null);
