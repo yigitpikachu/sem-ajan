@@ -597,7 +597,7 @@ namespace Sem.Yonetici
     /// <summary>Saatin yanındaki simgeye tıklanınca açılan küçük hızlı panel (B07): başlık, iki sayı kutusu, işlem kutusu, "Paneli aç".</summary>
     class TepsiPanel : Form
     {
-        public TepsiPanel(int acik, int toplam, string kapanma, int rapor, Action duyuru, Action bugunKapanmasin, Action kilitle, Action raporlar, Action paneliAc)
+        public TepsiPanel(int acik, int toplam, string kapanma, int rapor, Action duyuru, Action bugunKapanmasin, Action kilitle, Action raporlar, Action paneliAc, Action yeniNot = null)
         {
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
             BackColor = Renk.Yuzey; DoubleBuffered = true; KeyPreview = true; Font = Tema.Yazi(Tema.Pt.Govde);
@@ -629,12 +629,13 @@ namespace Sem.Yonetici
             Controls.Add(kutular);
 
             var liste = new KutuListesi { Location = new Point(x0, kutular.Bottom + Tema.S(10)), Width = g };
+            liste.Ekle("Yeni not", Ik.Not, () => { Close(); yeniNot?.Invoke(); });
             liste.Ekle("Duyuru gönder", Ik.Megafon, () => { Close(); duyuru(); });
             // Bütün açık bilgisayarları etkiler: basılı tutarak onaylanır (sonra "Geri al" bildirimi çıkar)
             liste.Ekle("Bugün kapanmasın", Ik.Saat, () => { Close(); bugunKapanmasin(); }, acik > 0 ? "basılı tutun" : "", false, true);
             liste.Ekle("Hepsini kilitle", Ik.Kilit, () => { Close(); kilitle(); }, "basılı tutun", false, true);
             liste.Ekle("Raporlar", Ik.Belge, () => { Close(); raporlar(); }, rapor > 0 ? rapor + " rapor bekliyor" : "", false, false, rapor > 0 ? (Color?)Renk.Turuncu : null);
-            if (acik == 0) liste.Etkin(1, false);
+            if (acik == 0) liste.Etkin(2, false);
             Controls.Add(liste);
 
             var ac = new Buton("Paneli aç", "", ButonTuru.Birincil) { Location = new Point(x0, liste.Bottom + Tema.S(10)), Width = g, Height = Tema.S(Olcu.Buton) };

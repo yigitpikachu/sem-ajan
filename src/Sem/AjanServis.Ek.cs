@@ -28,6 +28,7 @@ namespace Sem.Ajan
                 case "BAKIM": return Bakim(m);
                 case "YEDEK_LISTE": return YedekListe(m);
                 case "IS_KART": return IsKart(m);
+                case "NOT_KART": return NotKart(m);
                 case "PV_YEDEK_LISTE": return PvYedekListe();
                 case "PV_YEDEK_YAZ": return PvYedekYaz(m);
                 case "PV_YEDEK_AL": return PvYedekAl(m);
@@ -55,7 +56,7 @@ namespace Sem.Ajan
                 catch { yenidenBekliyor = ""; }
                 try { semTarih = File.Exists(AjanAyar.KurulumExe) ? File.GetLastWriteTime(AjanAyar.KurulumExe).ToString("yyyy-MM-dd") : ""; } catch { semTarih = ""; }
             }
-            try { IsKartDurum(r); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { IsKartDurum(r); r["not_kart"] = NotKartDamgasi(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             r["ek"] = EkSurum;
             r["bos_gb"] = bosGb; r["yeniden_bekliyor"] = yenidenBekliyor; r["sem_tarih"] = semTarih;
             r["toplanti"] = ToplantiAktif ? ayar.ToplantiBitis : "";

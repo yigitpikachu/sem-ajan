@@ -126,6 +126,7 @@ namespace Sem.Arayuz
                 l.Add(("73l-kart-dolu" + ek, () => KartSahnesi(ky, false, false)));
                 l.Add(("73m-kart-genis" + ek, () => KartSahnesi(ky, false, true)));
             }
+            NotSahneleri(l);
             l.Add(("73e-dosyalar-hata", () => Dosya("hata", @"C:\Users\Ogretmen\Documents", null)));
             Bitmap Teshis(string senaryo, int sekme = 0, bool kapali = false)
             {

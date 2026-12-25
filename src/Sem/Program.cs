@@ -21,6 +21,9 @@ namespace Sem
             if (mod == "/servis") { ServiceBase.Run(new AjanServis()); return 0; }
             if (mod == "/guncelle") return Kurulum.KendiniGuncelle();
 
+            Mantik.NotDeposu.AnaKlasor = () => Yonetici.Depo.Klasor;
+            Mantik.NotDeposu.GelenDosya = () => System.IO.Path.Combine(AjanAyar.OrtakKlasor, "notlar.txt");
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -77,6 +80,8 @@ namespace Sem
             }
 
             if (mod == "/isler") { Yonetici.IslerForm.Calistir(args.Contains("/ekle")); return 0; }
+
+            if (mod == "/notlar") { Yonetici.NotlarForm.Calistir(args.Skip(1).FirstOrDefault() ?? ""); return 0; }
 
             if (mod == "/gelenler") { Ajan.Gelenler.Calistir(); return 0; }
 

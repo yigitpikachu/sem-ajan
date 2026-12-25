@@ -61,6 +61,54 @@ namespace Sem.Ajan
             catch (Exception e) { if (kartHatasi != e.Message) { kartHatasi = e.Message; Gunluk.Yaz("Yapılacaklar kartı: " + e.Message); } } // bu süreçte yakalanmayan hata pencereleri de düşürür; kart bir sonraki turda yeniden denenir
         }
 
+        // ------------------------------------------------------------------ Notlar: kart, hızlı not, klavye kısayolu
+        NotKarti notKarti; string notHatasi, notDamgasi; DateTime notTemizlik; NotKisayolu notKisayol;
+        readonly List<IDisposable> notOlaylari = new List<IDisposable>();
+
+        /// <summary>Panel ve Notlar penceresi ayrı süreçtir: "yeni not aç" ve "notlar değişti" bu olaylarla hemen gelir.</summary>
+        void NotOlayi(string ad, Action is_)
+        {
+            var h = new EventWaitHandle(false, EventResetMode.AutoReset, ad);
+            var b = ThreadPool.RegisterWaitForSingleObject(h, (s, z) => { try { gizli.BeginInvoke(is_); } catch (InvalidOperationException) { } }, null, -1, false);
+            notOlaylari.Add(new NotOlayKaydi(b, h));
+        }
+        sealed class NotOlayKaydi : IDisposable
+        {
+            readonly RegisteredWaitHandle b; readonly EventWaitHandle h;
+            public NotOlayKaydi(RegisteredWaitHandle b, EventWaitHandle h) { this.b = b; this.h = h; }
+            public void Dispose() { b.Unregister(null); h.Dispose(); }
+        }
+
+        void HizliNot() { NotPaneli.HizliNot(Duvar.WindowsKoyu(), NotDenetle); }
+        void NotlarAc() { try { Yonetici.NotlarForm.Baslat(""); } catch (Exception e) { Gunluk.Yaz("Notlar penceresi açılamadı: " + e.Message); } }
+
+        void NotDenetle()
+        {
+            try
+            {
+                var damga = Sem.Mantik.NotDeposu.Damga();
+                if (damga != notDamgasi)
+                {
+                    // Yönetimden yeni not: kart açılır, bir kez haber verilir
+                    foreach (var n in Sem.Mantik.NotDeposu.YeniGelenler())
+                    {
+                        var id = n.Id; new BildirimForm("Yeni not", "Yönetimden: " + Sem.Mantik.NotMantik.Baslik(n.Metin), Ik.Not, Renk.Mavi, () => NotPaneli.Goster(notKarti?.KartAlani ?? NotPaneli.TepsiYani(), id, Duvar.WindowsKoyu(), NotDenetle)).Show();
+                    }
+                    notKisayol.Ayarla(Sem.Mantik.NotDeposu.Kart());
+                    notDamgasi = Sem.Mantik.NotDeposu.Damga();
+                }
+                if (notTemizlik != DateTime.Today) { notTemizlik = DateTime.Today; Sem.Mantik.NotDeposu.Temizle(DateTime.UtcNow); }
+                bool acik = Sem.Mantik.NotDeposu.Kart().Acik;
+                if (notKarti != null && (notKarti.IsDisposed || !acik)) { if (!notKarti.IsDisposed) notKarti.Close(); notKarti.Dispose(); notKarti = null; }
+                if (!acik) return;
+                if (notKarti == null) { notKarti = new NotKarti(NotDenetle); notKarti.Ac(); } else notKarti.Denetle();
+            }
+            catch (Exception e) { if (notHatasi != e.Message) { notHatasi = e.Message; Gunluk.Yaz("Not kartı: " + e.Message); } }
+        }
+
+        /// <summary>Güncelleme ve çıkışta açık not kaybolmasın.</summary>
+        protected override void ExitThreadCore() { NotPaneli.HepsiniKaydet(); base.ExitThreadCore(); }
+
         public Ekran()
         {
             gizli = new Form { ShowInTaskbar = false, WindowState = FormWindowState.Minimized, Opacity = 0 };
@@ -71,8 +119,10 @@ namespace Sem.Ajan
             // Yapılacaklar kartı: kullanıcı açtıysa ya da yönetim bu bilgisayara iş gönderdiyse
             // İlk bakış oturum açılır açılmaz, sonra 10 saniyede bir (yalnız dosya zamanlarına bakılır)
             kartZaman = new System.Windows.Forms.Timer { Interval = 1500 };
-            kartZaman.Tick += (s, e) => { kartZaman.Interval = 10000; KartDenetle(); };
+            kartZaman.Tick += (s, e) => { kartZaman.Interval = 10000; KartDenetle(); NotDenetle(); };
             kartZaman.Start();
+            notKisayol = new NotKisayolu(HizliNot);
+            try { NotOlayi(Yonetici.NotlarForm.YeniNotOlayi, HizliNot); NotOlayi(Yonetici.NotlarForm.DegistiOlayi, NotDenetle); } catch (Exception e) { Gunluk.Yaz("Not olayları: " + e.Message); }
             new Thread(Dongu) { IsBackground = true }.Start();
             try { GonderMenusu(); } catch { }
             try { SagTikMenusu(); } catch { }
@@ -182,12 +232,14 @@ namespace Sem.Ajan
         ToolStripItem[] paylasimOgeleri = new ToolStripItem[0];
 
         /// <summary>Tepsi menüsünün öğeleri (önizleme de bunu kullanır). Döndürdükleri paylaşım kapalıyken gizlenir.</summary>
-        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar, Action yavas = null, Action isler = null)
+        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar, Action yavas = null, Action isler = null, Action yeniNot = null, Action notlar = null)
         {
             var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => paylas());
             var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => klasorAc());
             m.Ekle("Gelenler", Ik.Indir, (s, e) => gelenler());
             m.Ayrac();
+            m.Ekle("Yeni not", Ik.Ekle, (s, e) => yeniNot?.Invoke());
+            m.Ekle("Notlar", Ik.Not, (s, e) => notlar?.Invoke());
             m.Ekle("Yapılacaklar", Ik.Takvim, (s, e) => isler?.Invoke());
             // Raporlar erişimi verilen bilgisayarlarda masaüstü kısayolunun yanında burada da (kısayol silinse de bulunur)
             raporlar = m.Ekle("Raporlar", Ik.Belge, (s, e) => raporAc());
@@ -208,7 +260,7 @@ namespace Sem.Ajan
                 tepsi = new NotifyIcon { Icon = ModernForm.UygulamaIkonu };
                 var m = new TepsiMenusu(); ToolStripItem raporlar;
                 paylasimOgeleri = TepsiDoldur(m, PaylasAc, () => KlasorAc(kokKlasor), Gelenler.Ac,
-                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar, YavasBildir, () => IslerAc(false));
+                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar, YavasBildir, () => IslerAc(false), HizliNot, NotlarAc);
                 raporlar.Visible = RaporErisimiVar();
                 m.Opening += (s, e) => raporlar.Visible = RaporErisimiVar();
                 tepsi.ContextMenuStrip = m;
@@ -229,6 +281,7 @@ namespace Sem.Ajan
                 duvarBekci.Dispose();
                 kartZaman.Dispose();
                 kart?.Dispose();
+                notKarti?.Dispose(); notKisayol.Dispose(); foreach (var o in notOlaylari) o.Dispose();
                 gizli.Dispose();
             }
             base.Dispose(disposing);
@@ -392,6 +445,9 @@ namespace Sem.Ajan
                     break;
                 case "IS_KART":
                     KartDenetle();
+                    break;
+                case "NOT_KART":
+                    NotDenetle();
                     break;
                 case "KABUK":
                     try { KlasikMenu(p.Length > 1 && p[1] == "1"); } catch (Exception e) { Gunluk.Yaz("Klasik menü: " + e.Message); }

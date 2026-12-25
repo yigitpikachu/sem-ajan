@@ -30,10 +30,16 @@ namespace Sem.Ajan
 
         void IsKartYaz(string damga, List<IsKaydi> l)
         {
+            OrtakYaz(IsKartDosya, damga, l.Select(IsMantik.Satir));
+        }
+
+        /// <summary>"ortak" klasöründeki kart dosyası: ilk satır damga. Kart yarım dosya okumasın diye tek adımda yerine konur.</summary>
+        static void OrtakYaz(string dosya, string damga, IEnumerable<string> satirlar)
+        {
             Directory.CreateDirectory(AjanAyar.OrtakKlasor);
-            var yeni = IsKartDosya + ".yeni";
-            File.WriteAllLines(yeni, new[] { "# " + damga }.Concat(l.Select(IsMantik.Satir)), Encoding.UTF8);
-            if (File.Exists(IsKartDosya)) File.Replace(yeni, IsKartDosya, null, true); else File.Move(yeni, IsKartDosya);
+            var yeni = dosya + ".yeni";
+            File.WriteAllLines(yeni, new[] { "# " + damga }.Concat(satirlar), Encoding.UTF8);
+            if (File.Exists(dosya)) File.Replace(yeni, dosya, null, true); else File.Move(yeni, dosya);
         }
 
         void IsIsaretYaz() { if (isIsaret.Count == 0) File.Delete(IsIsaretDosya); else File.WriteAllLines(IsIsaretDosya, isIsaret); }
@@ -62,6 +68,28 @@ namespace Sem.Ajan
             }
             EkranaGonder("IS_KART");
             return Mesaj.Basari("Yapılacaklar kartı güncellendi");
+        }
+
+        // ------------------------------------------------------------------ Yönetimin bu bilgisayara gönderdiği notlar
+        static string NotKartDosya => Path.Combine(AjanAyar.OrtakKlasor, "notlar.txt");
+        string notDamga;
+
+        string NotKartDamgasi()
+        {
+            lock (isKartKilit) return notDamga ?? (notDamga = File.Exists(NotKartDosya) ? (File.ReadLines(NotKartDosya, Encoding.UTF8).FirstOrDefault() ?? "").TrimStart('#', ' ') : "");
+        }
+
+        /// <summary>Panelden: bu bilgisayarda görünecek notlar (boşsa hepsi kalkar). Kullanıcının kendi notları panele hiç gitmez.</summary>
+        Mesaj NotKart(Mesaj m)
+        {
+            lock (isKartKilit)
+            {
+                var l = Encoding.UTF8.GetString(m.Veri).Split('\n').Where(x => NotMantik.GonderilenOku(new[] { x }).Count == 1).ToList();
+                if (l.Count == 0) { File.Delete(NotKartDosya); notDamga = ""; }
+                else { var d = m["damga"].Replace("\r", "").Replace("\n", ""); OrtakYaz(NotKartDosya, d, l); notDamga = d; }
+            }
+            EkranaGonder("NOT_KART");
+            return Mesaj.Basari("Notlar güncellendi");
         }
 
         /// <summary>Kartta bir iş "yapıldı" işaretlendi.</summary>

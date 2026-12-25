@@ -14,6 +14,9 @@ namespace Sem.Mantik
     public class NotKartDurumu
     {
         public bool Acik; public int? X, Y;
+        /// <summary>Hızlı not kısayolu (WinForms Keys değeri; 0 = kapalı). Hata: başka program kullandığı için alınamadı.</summary>
+        public int Kisayol = VarsayilanKisayol; public bool KisayolHata;
+        public const int VarsayilanKisayol = 0x77; // F8: tek tuş, Office ve tarayıcıda pek kullanılmaz
         /// <summary>Yönetimden gelen notlardan: daha önce haber verilenler, kaldırılanlar, masaüstünde gösterilmeyenler.</summary>
         public HashSet<string> Gorulen = new HashSet<string>(), Kaldirilan = new HashSet<string>(), Gizli = new HashSet<string>();
     }
@@ -116,6 +119,7 @@ namespace Sem.Mantik
         public static void MetinYaz(string id, string metin, string onceki) => Kilitli(() =>
         {
             metin = NotMantik.Duzelt(metin); var n = Bul(id) ?? new NotKaydi { Id = id };
+            if (n.Surum == 0 && !Directory.EnumerateFileSystemEntries(Directory.CreateDirectory(Klasor).FullName).Any()) KartDegistir(k => k.Acik = true); // ilk not: kart kendiliğinden açılır, sonra kapatılırsa kapalı kalır
             if (n.Surum > 0 && n.Metin == metin && n.Silinme == null) return 0;
             if (n.Surum > 0 && onceki != null && n.Metin != NotMantik.Duzelt(onceki) && n.Metin.Trim() != "") { var k = n.Kopya(); k.Id = YeniId(); k.Pcler.Clear(); k.Surum = 0; Kaydet(k); }
             n.Metin = metin; n.Degisme = DateTime.UtcNow; n.Silinme = null; Kaydet(n); return 0;
@@ -151,7 +155,7 @@ namespace Sem.Mantik
             foreach (var s in (m ?? "").Split('\n'))
             {
                 int e = s.IndexOf('='), n; if (e < 0) continue; string a = s.Substring(0, e), v = s.Substring(e + 1); bool sayi = int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
-                if (a == "acik") d.Acik = v == "1"; else if (a == "x" && sayi) d.X = n; else if (a == "y" && sayi) d.Y = n;
+                if (a == "acik") d.Acik = v == "1"; else if (a == "x" && sayi) d.X = n; else if (a == "y" && sayi) d.Y = n; else if (a == "kisayol" && sayi) d.Kisayol = n; else if (a == "kisayol_hata") d.KisayolHata = v == "1";
                 else if (a == "gorulen") d.Gorulen = Kume(v); else if (a == "kaldirilan") d.Kaldirilan = Kume(v); else if (a == "gizli") d.Gizli = Kume(v);
             }
             return d;
@@ -161,7 +165,7 @@ namespace Sem.Mantik
         public static void KartDegistir(Action<NotKartDurumu> f) => Kilitli(() =>
         {
             var d = Kart(); f(d); Func<int?, string> s = i => i?.ToString(CultureInfo.InvariantCulture) ?? "";
-            DiskeYaz(KartDosya, string.Join("\n", "acik=" + (d.Acik ? 1 : 0), "x=" + s(d.X), "y=" + s(d.Y), "gorulen=" + string.Join(";", d.Gorulen), "kaldirilan=" + string.Join(";", d.Kaldirilan), "gizli=" + string.Join(";", d.Gizli), "")); return 0;
+            DiskeYaz(KartDosya, string.Join("\n", "acik=" + (d.Acik ? 1 : 0), "x=" + s(d.X), "y=" + s(d.Y), "kisayol=" + s(d.Kisayol), "kisayol_hata=" + (d.KisayolHata ? 1 : 0), "gorulen=" + string.Join(";", d.Gorulen), "kaldirilan=" + string.Join(";", d.Kaldirilan), "gizli=" + string.Join(";", d.Gizli), "")); return 0;
         });
 
         /// <summary>Kartın okuduğu yerlerin değişme zamanı: değişmediyse hiçbir not açılmaz (her yazış klasörün zamanını da değiştirir).</summary>

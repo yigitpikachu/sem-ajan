@@ -26,7 +26,7 @@ namespace Sem.Arayuz
             Directory.CreateDirectory(klasor);
             Ortak.Yalitim.Ac(); // bundan sonra ağ, internet ve kurulu hizmet kapalı
             Yonetici.Baglanti.OnizlemeCevap = KapaliCevap;
-            Yonetici.Depo.OnizlemeKlasoru = klasor;
+            Yonetici.Depo.OnizlemeKlasoru = klasor; Mantik.NotDeposu.GelenDosya = () => Path.Combine(klasor, "not-gelen.txt");
             if (davranis) { int kalan = 1; try { kalan = Davranis(klasor); } finally { Environment.Exit(kalan); } }
             int n = 0;
             foreach (var (ad, uret) in Sahneler())

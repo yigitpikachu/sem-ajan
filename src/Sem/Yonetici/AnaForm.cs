@@ -32,7 +32,7 @@ namespace Sem.Yonetici
 
         // Görünüm (Tasarım B): yan menü | araç çubuğu + sayfa. Bilgisayarlar sayfası: liste + denetçi (varsayılan) ya da kart ızgarası.
         readonly Panel yan, arac, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis;
-        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuPaylas, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis, menuEvde, menuIs;
+        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuPaylas, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis, menuEvde, menuIs, menuNot;
         readonly Label ogrenciBaslik, bakimBaslik;
         readonly Panel menuCizgi;
         readonly UyariSeridi serit;
@@ -94,6 +94,7 @@ namespace Sem.Yonetici
             menuDuyuru = menu("Duyurular", Ik.Megafon);
             menuPaylas = menu("Sem Paylaş", Ik.Paylas);
             menuIs = menu("Yapılacaklar", Ik.Takvim); menuIs.RozetUyari = true;
+            menuNot = menu("Notlar", Ik.Not);
             ogrenciBaslik = Yazi.Bolum("Öğrenciler"); yan.Controls.Add(ogrenciBaslik);
             menuRapor = menu("Raporlar", Ik.Belge); menuRapor.RozetUyari = true;
             menuPolis = menu("Polis Vakfı", Ik.Kitap);
@@ -242,6 +243,7 @@ namespace Sem.Yonetici
             menuEvde.Click += (s, e) => SayfaGoster(10);
             menuPaylas.Click += (s, e) => PaylasAc();
             menuIs.Click += (s, e) => Guvenli(() => { if (!Yetki()) return; using (var f = new IslerForm(IsPcleri())) f.ShowDialog(this); IsKontrol(); });
+            menuNot.Click += (s, e) => Guvenli(() => NotlarForm.Baslat(""));
             menuGuncelle.Click += (s, e) => Guvenli(Guncellemeler);
             menuAyar.Click += (s, e) => Guvenli(AyarlariAc);
 
@@ -655,6 +657,7 @@ namespace Sem.Yonetici
 
         internal AcilirMenu YonetimTepsiMenusu() =>
             new AcilirMenu().Ekle("Paneli aç", Ik.Ac, () => Guvenli(PaneliAc))
+                .Ekle("Yeni not", Ik.Ekle, () => Guvenli(NotlarForm.YeniNot)).Ekle("Notlar", Ik.Not, () => Guvenli(() => NotlarForm.Baslat("")))
                 .Ekle("Sabah durumu", Ik.Gunes, () => Guvenli(() => SabahKarti(true)))
                 .Ekle(ToplantiAcik ? "Toplantı modunu bitir (" + ToplantiSaati + ")" : "Toplantı modu…", Ik.Duraklat, () => Guvenli(ToplantiDegistir))
                 .Ekle("Dosya gönder…", Ik.Paylas, PaylasAc)
@@ -674,7 +677,7 @@ namespace Sem.Yonetici
                 () => Guvenli(() => { if (!Yetki()) return; BugunKapanmasin(AcikHedefler(true), true); }),
                 () => Guvenli(() => { if (!Yetki()) return; var h = AcikHedefler(); if (h.Count == 0) Tost("Kilitlenecek açık bilgisayar yok."); else if (SurenIslem("Kilitle")) Uygula("Hepsini kilitle", h, p => new Mesaj("KILITLE"), bitti: () => SurenBitti("Kilitle")); }),
                 () => Guvenli(() => { PaneliAc(); SayfaGoster(8); }),
-                () => Guvenli(PaneliAc));
+                () => Guvenli(PaneliAc), () => Guvenli(NotlarForm.YeniNot));
         }
 
         /// <summary>Açık olan bilgisayarlar; istenirse bu bilgisayar da dahil.</summary>
@@ -718,6 +721,30 @@ namespace Sem.Yonetici
                 try { Baglanti.Gonder(p.Ip, m, 3000); } catch { }
             }
             catch (IOException) { } // liste o an kullanılıyor ya da bilgisayar kapandı: bir sonraki yenilemede
+        }
+
+        /// <summary>Notlar: o bilgisayar için seçilen notları gönderir (değiştiyse) ve ulaştığını yazar. Bilgisayarların kendi notları panele gelmez.</summary>
+        void NotKartEsitle(Pc p, Mesaj d)
+        {
+            if (!d.Alan.ContainsKey("not_kart") || !Sem.Mantik.NotDeposu.Var) return; // eski sürüm ya da hiç not yok
+            if (p.Ip == "127.0.0.1" || p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                var hepsi = Sem.Mantik.NotDeposu.Hepsi(out int okunamayan); if (okunamayan > 0) return; // eksik listeyle gönderilmiş notlar geri çekilmesin
+                var l = hepsi.Where(n => n.Silinme == null && n.Pcler.Contains(p.Ad, StringComparer.OrdinalIgnoreCase)).ToList();
+                // Yazmaya devam ederken yarım cümleler gitmesin
+                if (l.Any(n => Math.Abs((DateTime.UtcNow - n.Degisme).TotalSeconds) < 15)) return;
+                var satirlar = Sem.Mantik.NotMantik.GonderSatirlari(l, p.Ad);
+                string on = Environment.MachineName + ":", damga = satirlar.Count == 0 ? "" : on + Sifreleme.Ozet(string.Join("\n", satirlar));
+                if (damga != d["not_kart"])
+                {
+                    if (damga == "" && !d["not_kart"].StartsWith(on, StringComparison.OrdinalIgnoreCase)) return; // öbür panelin gönderdiği notlar
+                    var m = new Mesaj("NOT_KART") { Veri = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", satirlar)) }; m["damga"] = damga;
+                    try { if (!Baglanti.Gonder(p.Ip, m, 3000).Tamam) return; } catch { return; }
+                }
+                Sem.Mantik.NotDeposu.TeslimYaz(p.Ad, l);
+            }
+            catch (IOException) { } catch (UnauthorizedAccessException) { } // bir sonraki yenilemede
         }
 
         List<(string Ad, string Baslik)> IsPcleri()
@@ -1095,7 +1122,7 @@ namespace Sem.Yonetici
         void MenuyuDiz()
         {
             if (menuAyar == null) return;
-            var ust = new List<MenuOgesi> { menuPc }; if (ayarlar.Duyurular) ust.Add(menuDuyuru); ust.Add(menuPaylas); ust.Add(menuIs);
+            var ust = new List<MenuOgesi> { menuPc }; if (ayarlar.Duyurular) ust.Add(menuDuyuru); ust.Add(menuPaylas); ust.Add(menuIs); ust.Add(menuNot);
             var ogrenci = new[] { menuRapor, menuPolis, menuEvde };
             var bakim = new List<MenuOgesi> { menuSaglik }; if (ayarlar.Yazici) bakim.Add(menuYazici); bakim.AddRange(new[] { menuAg, menuSorun, menuLisans });
             var alt = new[] { menuKayit, menuGuncelle, menuAyar };
@@ -1538,6 +1565,7 @@ namespace Sem.Yonetici
                             // Toplantı modu, bekleyen duyurular (açılan bilgisayarlara)
                             EkDurumIsle(p, d);
                             IsKartEsitle(p, d);
+                            NotKartEsitle(p, d);
                             // Öğretmenden gelen sorun bildirimi
                             if (d["sorun"] != "") foreach (var not in Izleme.SorunlariAl(p, d["sorun"])) SorunGeldi(p.Baslik, not);
                             if (d["yonetici"] == "1" && d.Alan.ContainsKey("internet")) IzlemeUyarilari(d);

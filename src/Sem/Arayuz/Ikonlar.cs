@@ -30,7 +30,7 @@ namespace Sem.Arayuz
 
         // Tasarım B ile gelen yeni ikonlar (yalnız ad; eski karşılığı yok)
         public const string Aktivite = "v:act", Wifi = "v:wifi", Paket = "v:pkg", IngilizAnahtari = "v:wrench",
-            Kucult = "v:min", Buyult = "v:max", PencereGeri = "v:restore", Geri = "v:geri", Nokta = "v:nokta", Yazdir = "v:prn", Ekran = "v:pc";
+            Kucult = "v:min", Buyult = "v:max", PencereGeri = "v:restore", Geri = "v:geri", Nokta = "v:nokta", Yazdir = "v:prn", Ekran = "v:pc", Not = "v:not", Igne = "v:igne";
     }
 
     /// <summary>Vektör ikon çizici. Bütün çizimler buradan geçer: <see cref="Ciz"/>.</summary>
@@ -143,6 +143,8 @@ namespace Sem.Arayuz
             T(Ik.Secenekler, "M4 7h9M17 7h3M4 17h3M11 17h9" + Daire(15, 7, 2) + Daire(9, 17, 2));
             T(Ik.Buyut, "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7");
             T(Ik.Ac, "M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4");
+            T(Ik.Not, "M6 4h12a2 2 0 0 1 2 2v8l-6 6H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM20 14h-4a2 2 0 0 0-2 2v4M8 9h8M8 13h4");
+            T(Ik.Igne, "M9 3h6M10 3v6l-3 4v2h10v-2l-3-4V3M12 15v6");
             T(Ik.Yildiz, "M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3l-5.5 2.9 1-6.2L3 9.6l6.2-.9z");
             T(Ik.Ogretmen, "M8 4h12v11h-7" + Daire(7, 10, 2.5f) + "M2.5 20a4.5 4.5 0 0 1 9 0M13 11l3-3");
             T(Ik.Oyun, Kutu(2, 7, 20, 11, 5) + "M7 10.5v4M5 12.5h4M15.5 11.5v.01M18 13.5v.01");

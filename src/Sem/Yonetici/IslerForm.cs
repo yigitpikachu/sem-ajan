@@ -142,12 +142,13 @@ namespace Sem.Yonetici
         readonly HapSecici yerler; readonly List<(string Ad, string Baslik)> pcler;
         internal IsKaydi sonuc;
 
-        public static IsKaydi Sor(IWin32Window sahip, IsKaydi eski, List<(string Ad, string Baslik)> pcler)
+        public static IsKaydi Sor(IWin32Window sahip, IsKaydi eski, List<(string Ad, string Baslik)> pcler, bool yeni = false)
         {
-            using (var f = new IsDuzenleForm(eski, pcler)) { f.ShowDialog(sahip); return f.sonuc; }
+            using (var f = new IsDuzenleForm(eski, pcler, yeni)) { f.ShowDialog(sahip); return f.sonuc; }
         }
 
-        public IsDuzenleForm(IsKaydi eski, List<(string Ad, string Baslik)> pcler = null) : base(eski == null ? "İş ekle" : "İşi düzenle", 420, 390)
+        /// <summary>yeni: eski yalnız ön dolgudur, iş henüz listede değil.</summary>
+        public IsDuzenleForm(IsKaydi eski, List<(string Ad, string Baslik)> pcler = null, bool yeni = false) : base(eski == null || yeni ? "İş ekle" : "İşi düzenle", 420, 390)
         {
             SabitBoyut = true;
             ad = new FormAlan(Icerik, "İşin adı", eski?.Ad ?? "", "ör. SGK bildirgesi", 0, 0, Icerik.Width);

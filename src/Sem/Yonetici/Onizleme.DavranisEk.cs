@@ -13,6 +13,7 @@ namespace Sem.Arayuz
         static partial void EkDavranislar(List<(string, Action)> l, string klasor)
         {
             l.Add(("giriş", DavranisGiris));
+            l.Add(("notlar", DavranisNot));
             l.Add(("bilgisayar ekleme", DavranisEkle));
             l.Add(("ana pencere, klavye", AnaForm.DavranisKlavye));
             l.Add(("sem paylaş", DavranisPaylas));
