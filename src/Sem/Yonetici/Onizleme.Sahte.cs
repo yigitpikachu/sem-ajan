@@ -60,12 +60,21 @@ namespace Sem.Arayuz
                         var t = DateTime.Now.AddMinutes(-5 * i);
                         int cpu = 8 + r.Next(14) + (i > 30 && i < 40 ? 55 : 0), ram = 52 + r.Next(10);
                         sb.Append(Z(t)).Append('|').Append(cpu).Append('|').Append(70 + r.Next(25)).Append('|').Append(2000 + r.Next(800)).Append('|').Append(46 + r.Next(8)).Append('|')
-                          .Append(ram).Append('|').Append(ram * 160).Append('|').Append(3 + r.Next(12)).Append("|chrome:").Append(cpu / 2).Append("|chrome:").Append(1400 + r.Next(300)).Append('\n');
+                          .Append(ram).Append('|').Append(ram * 160).Append('|').Append(Senaryo == "yavas" && i % 3 != 0 ? 90 + r.Next(9) : 3 + r.Next(12)).Append("|chrome:").Append(cpu / 2).Append("|chrome:").Append(1400 + r.Next(300)).Append('\n');
                     }
                     return Tamam(c =>
                     {
                         c["islemci"] = "Intel Core i5-10400T"; c["disk_tur"] = "SSD"; c["ram_detay"] = "16 GB (2 tarak)"; c["acilis"] = "38";
                         c["acilis_liste"] = Senaryo == "bos" ? "" : "OneDrive;Microsoft Teams;Zoom"; c["sn_cpu_sicaklik"] = "51"; c["sn_fanlar"] = "CPU:1240";
+                        if (Senaryo == "yavas")
+                        {
+                            c["disk_tur"] = "HDD"; c["sistem_disk_tur"] = "HDD"; c["ram_gb"] = "8"; c["islemci"] = "AMD Ryzen 3 2200G with Radeon Vega Graphics";
+                            c["isletim_build"] = "19045"; c["isletim_edition"] = "Professional"; c["tpm"] = "2.0"; c["secureboot"] = "1"; c["son_guncelleme"] = bugun.AddDays(-20).ToString("yyyy-MM-dd");
+                            c["wu_v"] = "2"; c["wu_liste"] = "KB5046613|0x80073712|4";
+                            c["acilis_geciken"] = "OneDrive:14:5;Adobe Updater:8:3";
+                            c["gunluk"] = string.Join(";", Enumerable.Range(0, 20).Select(i => bugun.AddDays(-i).ToString("yyyy-MM-dd") + "|100|5|" + (i < 6 ? "35" : "2") + "|" + (i < 6 ? "55" : "4") + "|" + (i < 6 ? "40" : "1") + "|" + (i < 6 ? "48" : "9")));
+                            c["yeni_kurulan"] = bugun.AddDays(-5).ToString("yyyy-MM-dd") + ",Avast Free Antivirus";
+                        }
                         if (Senaryo == "bulgu")
                         {
                             c["smart_uyari"] = "1"; c["disk_saat"] = "38120"; c["disk_yeniden_atanan"] = "24"; c["disk_bos_gb"] = "18.2"; c["disk_yuzde"] = "8"; c["guc"] = "381b4222 (Dengeli)";
@@ -168,7 +177,7 @@ namespace Sem.Arayuz
                 if (!f.IsHandleCreated) { var h = f.Handle; }
                 gosterildi.Invoke(f, new object[] { EventArgs.Empty });
                 // Çizim sırasında ikinci kez "gösterildi" gelmesin: pencere yeniden yüklenmeye başlıyordu
-                var anahtar = typeof(Form).GetField("EVENT_SHOWN", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+                var anahtar = (typeof(Form).GetField("EVENT_SHOWN", BindingFlags.Static | BindingFlags.NonPublic) ?? typeof(Form).GetField("ShownEvent", BindingFlags.Static | BindingFlags.NonPublic)).GetValue(null); // Mono alan adı farklı
                 var olaylar = (System.ComponentModel.EventHandlerList)typeof(System.ComponentModel.Component).GetProperty("Events", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(f);
                 if (olaylar[anahtar] != null) olaylar.RemoveHandler(anahtar, olaylar[anahtar]);
                 Pompala(ms); sonra?.Invoke();

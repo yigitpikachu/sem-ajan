@@ -103,6 +103,7 @@ namespace Sem.Arayuz
             }
             l.Add(("65-teshis", () => Teshis("")));
             l.Add(("65b-teshis-bulgulu", () => Teshis("bulgu")));
+            l.Add(("65i-teshis-yavas", () => Teshis("yavas")));
             l.Add(("65c-teshis-yukleniyor", () => Pencere(new TeshisForm(pc(), SahtePcler(), (a, b) => { }) { OnizlemeBekle = true })));
             l.Add(("65d-teshis-ulasilamadi", () => Teshis("hata")));
             l.Add(("65e-teshis-kapali", () => Teshis("", 0, true)));

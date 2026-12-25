@@ -148,7 +148,7 @@ namespace Sem.Ajan
         ToolStripItem[] paylasimOgeleri = new ToolStripItem[0];
 
         /// <summary>Tepsi menüsünün öğeleri (önizleme de bunu kullanır). Döndürdükleri paylaşım kapalıyken gizlenir.</summary>
-        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar)
+        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar, Action yavas = null)
         {
             var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => paylas());
             var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => klasorAc());
@@ -157,6 +157,7 @@ namespace Sem.Ajan
             // Raporlar erişimi verilen bilgisayarlarda masaüstü kısayolunun yanında burada da (kısayol silinse de bulunur)
             raporlar = m.Ekle("Raporlar", Ik.Belge, (s, e) => raporAc());
             m.Ekle("Sorun bildir…", Ik.Uyari, (s, e) => sorun());
+            m.Ekle("Bilgisayarım yavaş", Ik.Aktivite, (s, e) => yavas?.Invoke());
             return new ToolStripItem[] { gonder, klasor };
         }
 
@@ -172,7 +173,7 @@ namespace Sem.Ajan
                 tepsi = new NotifyIcon { Icon = ModernForm.UygulamaIkonu };
                 var m = new TepsiMenusu(); ToolStripItem raporlar;
                 paylasimOgeleri = TepsiDoldur(m, PaylasAc, () => KlasorAc(kokKlasor), Gelenler.Ac,
-                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar);
+                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar, YavasBildir);
                 raporlar.Visible = RaporErisimiVar();
                 m.Opening += (s, e) => raporlar.Visible = RaporErisimiVar();
                 tepsi.ContextMenuStrip = m;
@@ -199,6 +200,17 @@ namespace Sem.Ajan
         static bool RaporErisimiVar()
         {
             try { var f = Rapor.RaporArsivi.KisayolDosya; return File.Exists(f) && File.ReadAllText(f).Trim() != ""; } catch { return false; }
+        }
+
+        DateTime yavasBildirildi;
+        /// <summary>Tek tıkla "yavaş" bildirimi: hizmet 30 saniye ölçer ve sonucu yöneticiye gönderir.</summary>
+        void YavasBildir()
+        {
+            string mesaj;
+            if ((DateTime.Now - yavasBildirildi).TotalMinutes < 2) mesaj = "Bildirildi, ölçüm sürüyor olabilir.";
+            else if (Gonder("SORUN", Ajan.SorunBildir.YavasNotu, "", Environment.UserName, Guid.NewGuid().ToString("N"))) { yavasBildirildi = DateTime.Now; mesaj = "Yöneticiye bildirildi. Yarım dakika kadar ölçülecek, çalışmaya devam edebilirsiniz."; }
+            else mesaj = "Gönderilemedi. Sem hizmetine ulaşılamıyor.";
+            tepsi?.ShowBalloonTip(5000, "Sem", mesaj, ToolTipIcon.Info);
         }
 
         /// <summary>Ekran görüntüsü pencere açılmadan önce alınır (pencerenin kendisi görünmesin).</summary>

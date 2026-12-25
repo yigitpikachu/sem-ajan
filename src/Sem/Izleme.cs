@@ -638,6 +638,9 @@ namespace Sem.Ajan
     {
         static string Klasor => Path.Combine(AjanAyar.Klasor, "sorun");
 
+        /// <summary>Tepsideki "Bilgisayarım yavaş" bildirimi: hizmet bunu görünce o anı ölçüp nota ekler.</summary>
+        public const string YavasNotu = "Bilgisayarım şu an yavaş.";
+
         /// <summary>
         /// Ekrandan gelen bildirimi hemen kaydeder ve kimliğini döndürür; yönetim paneli DURUM'da görüp alır.
         /// Yavaş bilgiler (yazıcı durumu, sağlık) sonradan Ekle ile eklenir.

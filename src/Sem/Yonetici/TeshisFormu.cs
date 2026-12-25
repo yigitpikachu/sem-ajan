@@ -11,6 +11,7 @@ using Interlocked = System.Threading.Interlocked;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Sem.Arayuz;
+using Sem.Mantik;
 using Sem.Ortak;
 using MK = Sem.Arayuz.MesajKutusu;
 
@@ -77,6 +78,7 @@ namespace Sem.Yonetici
                 case "bellek": return "Bellek testi, sonraki açılışta";
                 case "sysmain": return "Disk ön yüklemesini kapatma (SysMain)";
                 case "acilis": return "Açılıştan çıkar: " + ad;
+                case "anlik": return "Şu an ölçümü";
                 case "checkup": return "Tam check-up";
                 case "tamvirus": return "Tam virüs taraması";
                 case "kurulum": return ad == "" ? "Program kurulumu" : "Program kurulumu: " + ad;
@@ -226,20 +228,32 @@ namespace Sem.Yonetici
             var destek = WindowsDestek(build, m["isletim_edition"]);
             bool win10 = build >= 10240 && build < 22000;
             string yukselt = win10 ? "Donanım uygunsa Windows 11 25H2'ye yükseltin; uygun değilse bilgisayar yenilenmeli." : "Windows Update'ten Windows 11 25H2'ye yükseltin (ücretsiz).";
-            if (destek.bitis.HasValue)
+            // 1.9.32: yalnız "Windows 10" ya da takvim tarihi yüzünden kırmızı uyarı yok; güncelleme gerçekten gelmiyorsa Dikkat
+            int gecikme = WindowsGuncellik.GecikmeGun(m["son_guncelleme"], DateTime.Today);
+            DateTime sonGun; string sonMetin = DateTime.TryParseExact(m["son_guncelleme"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out sonGun) ? Tarih(sonGun) : "";
+            string esu = win10 ? " Windows 10'da güncellemenin sürmesi için ek güvenlik güncellemesi (ESU) kaydı gerekir; kurum kullanımında ücretli lisans ister." : "";
+            if (gecikme > 0)
+                Ekle(b, "windows_destek", 1, "Güvenlik güncellemesi gelmiyor", "En son güncelleme " + sonMetin + " tarihinde kurulmuş (" + gecikme + " gün önce)." + esu, win10 ? yukselt : "Ayarlar > Windows Update'ten güncellemeleri denetleyin; hata veriyorsa Windows Update'i onarın.", "wuonar", "Windows Update'i onar");
+            else if (win10 && build < 19045)
+                Ekle(b, "windows_destek", 1, "Eski Windows 10 sürümü", "Bu sürüm güvenlik güncellemesi almıyor.", "Windows Update'ten 22H2 sürümüne yükseltin.");
+            else if (win10)
+                Ekle(b, "windows_destek", 0, "Windows 10 kullanılıyor", "Microsoft'un genel desteği 14 Ekim 2025'te bitti." + (sonMetin != "" ? " Son güncelleme " + sonMetin + " tarihinde kurulmuş." : "") + esu, "Şimdilik bir şey yapmak gerekmiyor; bilgisayar yenilenirken Windows 11 tercih edin.");
+            else if (destek.bitis.HasValue)
             {
                 int kalan = (int)(destek.bitis.Value - DateTime.Today).TotalDays;
                 if (kalan < 0)
-                    Ekle(b, "windows_destek", 2, "Windows sürümünün desteği bitti", destek.ad + " (" + m["isletim_edition"] + ") " + Tarih(destek.bitis.Value) + " itibarıyla güvenlik güncellemesi almıyor" + (build >= 19045 && build < 22000 && !m["isletim_edition"].StartsWith("Enterprise") && !m["isletim_edition"].StartsWith("Education") ? " (ek güvenlik güncellemeleri, ESU, dahil)" : "") + ".", yukselt);
+                    Ekle(b, "windows_destek", 1, "Windows sürümü eski", destek.ad + " (" + m["isletim_edition"] + ") " + Tarih(destek.bitis.Value) + " itibarıyla güvenlik güncellemesi almıyor.", yukselt);
                 else if (kalan <= 60)
-                    Ekle(b, "windows_destek", 1, "Windows desteği yakında bitiyor", destek.ad + " desteği " + Tarih(destek.bitis.Value) + "'de bitiyor (" + kalan + " gün).", yukselt);
+                    Ekle(b, "windows_destek", 0, "Windows sürümü yakında eskiyecek", destek.ad + " desteği " + Tarih(destek.bitis.Value) + "'de bitiyor (" + kalan + " gün).", yukselt);
             }
             if (win10 && (m["secureboot"] != "" || m["tpm"] != ""))
             {
                 bool tpm2 = m["tpm"].StartsWith("2"), sb = m["secureboot"] == "1";
-                Ekle(b, "win11_uygunluk", 0, tpm2 && sb ? "Windows 11'e uygun görünüyor" : "Windows 11 için eksik var",
-                    "TPM: " + (m["tpm"] == "yok" || m["tpm"] == "" ? "yok" : m["tpm"]) + " · Secure Boot: " + (sb ? "açık" : m["secureboot"] == "0" ? "kapalı" : "bilinmiyor") + ".",
-                    tpm2 && sb ? "İşlemci listede ise Windows Update'ten yükseltilebilir." : (!tpm2 ? "BIOS'ta fTPM/PTT açılabilir; " : "") + (!sb ? "BIOS'ta Secure Boot açılabilir." : ""));
+                var cpu = Win11Islemci.Bak(m["islemci"]);
+                bool uygun = tpm2 && sb && cpu == Uygunluk.Uygun;
+                Ekle(b, "win11_uygunluk", 0, cpu == Uygunluk.UygunDegil ? "Windows 11'e uygun değil" : uygun ? "Windows 11'e uygun görünüyor" : !tpm2 || !sb ? "Windows 11 için eksik var" : "Windows 11 uygunluğu belirsiz",
+                    "İşlemci: " + (cpu == Uygunluk.Uygun ? "uygun" : cpu == Uygunluk.UygunDegil ? "desteklenmiyor" : "listeden kontrol edilmeli") + " · TPM: " + (m["tpm"] == "yok" || m["tpm"] == "" ? "yok" : m["tpm"]) + " · Secure Boot: " + (sb ? "açık" : m["secureboot"] == "0" ? "kapalı" : "bilinmiyor") + ".",
+                    cpu == Uygunluk.UygunDegil ? "Windows 11 için bilgisayar yenilenmeli." : uygun ? "Windows Update'ten yükseltilebilir." : (!tpm2 ? "BIOS'ta fTPM/PTT açılabilir. " : "") + (!sb ? "BIOS'ta Secure Boot açılabilir. " : "") + (cpu == Uygunluk.Bilinmiyor ? "İşlemciyi Microsoft'un listesinden kontrol edin." : ""));
             }
             if (m["etkinlestirme"] != "" && m["etkinlestirme"] != "1")
                 Ekle(b, "windows_etkin", 1, "Windows etkinleştirilmemiş", "Lisans durumu " + LisansDurumu(m["etkinlestirme"]) + ". Etkin olmayan Windows bazı ayarları kısıtlar ve uyarı gösterir.",
@@ -252,10 +266,20 @@ namespace Sem.Yonetici
                     "Bilgisayarı Başlat > Yeniden başlat ile yeniden başlatın (kapatıp açmak hızlı başlatma açıkken yetmez).");
             }
             // Güncelleme yalnızca gerçekten kurulamıyorsa
-            int wu = Tam(m, "wu_hata");
-            if (wu >= 3)
-                Ekle(b, "windows_guncelleme", 1, "Windows güncellemeleri kurulamıyor", "Son 14 günde " + wu + " güncelleme kurulamadı" + (m["son_guncelleme"] != "" && DateTime.TryParseExact(m["son_guncelleme"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var sg) ? "; son başarılı kurulum " + Tarih(sg) : "") + ".",
-                    "Windows Update onarılır (önbellek yenilenir, önce geri yükleme noktası alınır).", "wuonar", "Windows Update'i onar");
+            if (m["wu_v"] == "2")
+            {
+                var kalanlar = m["wu_liste"].Split(';').Select(x => x.Split('|')).Where(x => x.Length == 3 && Tam2(x[2]) >= 2).ToList();
+                if (kalanlar.Count > 0)
+                {
+                    var (anlam, coz) = GuncellemeHatalari.Kod(kalanlar[0][1]);
+                    Ekle(b, "windows_guncelleme", 1, "Windows güncellemesi kurulamıyor",
+                        string.Join(", ", kalanlar.Take(3).Select(x => x[0] + " (" + x[2] + " kez)")) + (kalanlar[0][1] != "" ? ". Hata " + kalanlar[0][1] + (anlam != "" ? ": " + anlam : "") : "") + ".",
+                        coz == "temp" ? "Önce diskte yer açılır." : coz == "dism" ? "Önce Windows bileşenleri onarılır." : coz == "aghafif" ? "Önce ağ onarılır." : "Önce Windows Update onarılır.",
+                        coz, coz == "temp" ? "Geçici dosyaları temizle" : coz == "dism" ? "Windows'u onar" : coz == "aghafif" ? "Ağı onar" : "Windows Update'i onar");
+                }
+            }
+            else if (Tam(m, "wu_hata") >= 3) // eski sürümlü bilgisayar: yalnız sayı bilinir
+                Ekle(b, "windows_guncelleme", 0, "Güncelleme hatası kaydı var", "Son 14 günde " + Tam(m, "wu_hata") + " hata kaydı. Sonradan kurulup kurulmadığı için bu bilgisayardaki Sem güncellenmeli.", "Sem'i güncelleyin.");
             if (m["sayfa_dosyasi"] == "0")
                 Ekle(b, "sanal_bellek", 1, "Sanal bellek kapalı", "Sayfa dosyası yok; RAM dolunca programlar uyarısız kapanır.", "Sistem > Gelişmiş > Performans > Sanal bellek: \"Otomatik yönet\" seçilmeli.");
             // Sürücü sorunları: kod 28 olan Bluetooth/yazılım aygıtları/Wi-Fi Direct/SMBus zararsız
@@ -432,6 +456,11 @@ namespace Sem.Yonetici
             if (m["sn_hata"] != "" && m["sicaklik_surucu"] == "1")
                 Ekle(b, "sicaklik_hata", -1, "Sıcaklık okunamadı", "Sürücü kurulu ama okuma hata verdi: " + m["sn_hata"], "Bilgisayarı yeniden başlatıp tekrar bakın; düzelmezse Geri al ile kaldırın.");
 
+            var geciken = Parca(m["acilis_geciken"]).Where(x => x.Length >= 3).ToList();
+            if (geciken.Count > 0)
+                Ekle(b, "acilis_geciken", 0, "Açılışı geciktirenler", string.Join(", ", geciken.Select(x => x[0] + " (" + x[1] + " sn)")) + ". Son 30 günde Windows'un kaydettiği ortalama gecikmeler.",
+                    "Gerekmeyen programı Açılış programları sekmesinden çıkarın; sürücüyse güncelleyin.");
+
             // Yazıcı: takılı iş ya da biriktirici çökmesi
             int takili = Tam(m, "yazici_takili"), spooler = Tam(m, "spooler_cokme");
             if (takili > 0 || spooler >= 2)
@@ -473,6 +502,35 @@ namespace Sem.Yonetici
                 case "116": case "117": return ("ekran sürücüsü yanıt vermedi", false);
                 default: return ("", false);
             }
+        }
+
+        static List<GunOzeti> Gunler(Mesaj m) => m["gunluk"].Split(';').Select(GunOzeti.Oku).Where(x => x != null).ToList();
+
+        /// <summary>Son 2 günün ölçümlerinden en olası yavaşlık nedenleri.</summary>
+        public static List<YavaslikNedeni> YavaslikNedenleri(Mesaj m, List<PerfOlcum> l, List<Bulgu> b)
+        {
+            if (l.Count < 12) return new List<YavaslikNedeni>();
+            double Oran(Func<PerfOlcum, bool> f) => (double)l.Count(f) / l.Count;
+            string EnCok(IEnumerable<string> adlar) => adlar.Where(x => x != "" && !Windows.Contains(x.ToLowerInvariant())).GroupBy(x => x).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault() ?? "";
+            var yuk = l.Where(x => x.Cpu >= 50 && x.Hiz >= 0).Select(x => x.Hiz).ToList();
+            var bugun = Gunler(m).OrderByDescending(x => x.Gun).FirstOrDefault();
+            return Yavaslik.Nedenler(new YavaslikGirdisi
+            {
+                Olcum = l.Count, CpuOran = Oran(x => x.Cpu >= GunOzeti.CpuEsik), RamOran = Oran(x => x.Ram >= GunOzeti.RamEsik), DiskOran = Oran(x => x.Disk >= GunOzeti.DiskEsik),
+                DiskMs = bugun != null && bugun.Olcum >= 6 ? bugun.DiskMs : -1, HizYuzde = yuk.Count >= 5 ? Medyan(yuk) : -1, Sicaklik = l.Max(x => x.Sicaklik),
+                Hdd = m["sistem_disk_tur"] == "HDD", DiskAriza = b.Any(x => x.Id == "disk_ariza"), BosYerKritik = b.Any(x => x.Id == "disk_bos" && x.Olasilik == 2),
+                RamGb = Ciftle(m, "ram_gb"), CpuProgram = EnCok(l.Where(x => x.UstCpuY >= 25).Select(x => x.UstCpu)), RamProgram = EnCok(l.Where(x => x.Ram >= GunOzeti.RamEsik).Select(x => x.UstRam))
+            });
+        }
+
+        /// <summary>Yavaşlık sürüyorsa hangi gün başladığı ve o günlerde kurulan programlar; bilinmiyorsa boş.</summary>
+        public static string YavaslikBaslangici(Mesaj m)
+        {
+            var bas = GunOzeti.Baslangic(Gunler(m));
+            if (!bas.HasValue) return "";
+            var kurulan = m["yeni_kurulan"].Split(';').Select(x => x.Split(new[] { ',' }, 2)).Where(x => x.Length == 2)
+                .Where(x => DateTime.TryParseExact(x[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && Math.Abs((d - bas.Value).TotalDays) <= 2).Select(x => x[1]).Take(4).ToList();
+            return "Yoğunluk " + Tarih(bas.Value) + " gününden beri sürüyor." + (kurulan.Count > 0 ? " O günlerde kurulanlar: " + string.Join(", ", kurulan) + "." : "");
         }
 
         public static List<Bulgu> Incele(Mesaj m, List<PerfOlcum> l, string ikizAd, Mesaj ikiz, List<PerfOlcum> ikizL)
@@ -620,9 +678,11 @@ namespace Sem.Yonetici
     class BulguSatiri : Panel
     {
         readonly Bulgu b; readonly string not; readonly Color notRenk; readonly Buton dugme;
-        int kanitH, oneriH;
-        public BulguSatiri(Bulgu b, int genislik, Buton dugme, string not, Color notRenk)
+        int kanitH, oneriH, notH, notY;
+        readonly Buton gizle;
+        public BulguSatiri(Bulgu b, int genislik, Buton dugme, string not, Color notRenk, Buton gizle = null)
         {
+            this.gizle = gizle; if (gizle != null) { gizle.Height = Tema.S(Olcu.ButonKucuk); Controls.Add(gizle); }
             this.b = b; this.dugme = dugme; this.not = not; this.notRenk = notRenk;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             BackColor = Renk.Zemin; Width = genislik; if (dugme != null) { dugme.Height = Tema.S(Olcu.ButonKucuk); Controls.Add(dugme); }
@@ -639,6 +699,9 @@ namespace Sem.Yonetici
             }
             int y = Tema.S(34) + kanitH + oneriH;
             if (dugme != null) { dugme.Location = new Point(Tema.S(20), y + Tema.S(6)); y += Tema.S(6) + dugme.Height; }
+            // Onarım notu uzun olabildiği için düğmenin altına, kendi satırlarına yazılır
+            if (dugme != null && not != "") { using (var g = CreateGraphics()) notH = Tema.OlcYukseklik(g, not, Tema.Yazi(Tema.Pt.Ikincil), MetinW) + Tema.S(3); notY = y + Tema.S(4); y += Tema.S(4) + notH; }
+            if (gizle != null) { gizle.Location = new Point(Tema.S(12), y + Tema.S(4)); y += Tema.S(4) + gizle.Height; }
             Height = y + Tema.S(12);
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -655,7 +718,7 @@ namespace Sem.Yonetici
             var f = Tema.Yazi(Tema.Pt.Govde);
             Tema.YaziCiz(g, b.Kanit, f, Renk.Yazi2, new RectangleF(x, Tema.S(32), MetinW, kanitH), StringAlignment.Near, StringAlignment.Near, false);
             Tema.YaziCiz(g, Oneri, f, Renk.Yazi, new RectangleF(x, Tema.S(32) + kanitH, MetinW, oneriH), StringAlignment.Near, StringAlignment.Near, false);
-            if (dugme != null && not != "") Tema.YaziCiz(g, not, Tema.Yazi(Tema.Pt.Ikincil), notRenk, new RectangleF(dugme.Right + Tema.S(12), dugme.Top, Width - dugme.Right - Tema.S(16), dugme.Height));
+            if (dugme != null && not != "") Tema.YaziCiz(g, not, Tema.Yazi(Tema.Pt.Ikincil), notRenk, new RectangleF(x, notY, MetinW, notH), StringAlignment.Near, StringAlignment.Near, false);
             Tema.Ayrac(g, x, Width, Height - 1);
         }
     }
@@ -816,7 +879,7 @@ namespace Sem.Yonetici
                 if (!m.Tamam) { Ui(() => { bool eski = SaglikTarama.HataMetni(m["aciklama"]) == "Sem güncellenmeli"; HataGoster(eski ? "Bu bilgisayardaki Sem eski" : "Bilgiler okunamadı", eski ? "Güncellemeler sayfasından güncelledikten sonra yeniden deneyin." : m["aciklama"], eski ? Ik.Indir : Ik.Uyari); }); return; }
                 SaglikTarama.SaatIsle(pc, m, sw.ElapsedMilliseconds);
                 var l = PerfOlcum.Coz(m.Veri);
-                var bulgular = Teshis.Incele(m, l, sonIkiz, ikizM, ikizL);
+                var bulgular = SaglikYoksay.Suz(pc.Ad, Teshis.Incele(m, l, sonIkiz, ikizM, ikizL));
                 SaglikTarama.Isaretle(pc, bulgular);
                 List<IslemKaydi> il = null;
                 try { var r = Baglanti.Gonder(pc.Ip, new Mesaj("ISLEMLER"), 15000); if (r.Tamam) il = IslemKaydi.Coz(r.Veri); } catch { }
@@ -835,7 +898,7 @@ namespace Sem.Yonetici
                     if (en.p != null)
                     {
                         sonIkiz = en.p.Baslik; ikizM = en.m; ikizL = en.l;
-                        var b2 = Teshis.Incele(m, l, sonIkiz, ikizM, ikizL);
+                        var b2 = SaglikYoksay.Suz(pc.Ad, Teshis.Incele(m, l, sonIkiz, ikizM, ikizL));
                         SaglikTarama.Isaretle(pc, b2);
                         var ikiz = sonIkiz;
                         Ui(() => Ciz(m, l, b2, ikiz));
@@ -932,11 +995,31 @@ namespace Sem.Yonetici
         void DurumSekmesi()
         {
             if (sonL.Count < 6) liste.EklePx(new UyariYazisi("Kayıt yeni başladı (" + sonL.Count + " ölçüm). Kesin sonuç için bilgisayar birkaç saat açık kalsın, özellikle kasmaya başladıktan sonra tekrar bakın.", liste.Genislik));
+            var nedenler = Teshis.YavaslikNedenleri(sonM, sonL, sonB);
+            if (nedenler.Count > 0)
+            {
+                liste.Baslik("Yavaşlığın olası nedeni");
+                foreach (var n in nedenler) liste.EklePx(new UyariYazisi(n.Guven + ": " + n.Baslik + (n.Donanim ? " (donanım)" : "") + ". " + n.Kanit + " " + n.Oneri, liste.Genislik, false));
+                var baslangic = Teshis.YavaslikBaslangici(sonM);
+                if (baslangic != "") liste.EklePx(new UyariYazisi(baslangic, liste.Genislik, false));
+            }
+            liste.EklePx(new AracSatiri("Şu an ölç", "Takılma anında basın: 1 dakika izlenir, en olası neden yazılır.", Ik.Aktivite, liste.Genislik, Dugme("anlik", "", "Başlat", ButonTuru.Ikincil)));
             var asil = sonB.Where(x => x.Olasilik >= 1).ToList(); var bilgi = sonB.Where(x => x.Olasilik < 1).ToList();
             foreach (var b in asil) liste.EklePx(Kart(b, b == asil[0]));
             liste.Baslik("Son 2 gün");
             grafik.Size = new Size(liste.Genislik, Tema.S(178)); liste.EklePx(grafik);
             if (bilgi.Count > 0) { liste.Baslik("Bilgi ve bakım önerileri"); foreach (var b in bilgi) liste.EklePx(Kart(b, false)); }
+            var gizli = SaglikYoksay.Liste(pc.Ad);
+            if (gizli.Count > 0)
+            {
+                liste.Baslik("Gizlediğiniz uyarılar");
+                foreach (var (id, baslik) in gizli)
+                {
+                    var geri = new Buton("Geri aç", "", ButonTuru.Ikincil); var k = id;
+                    geri.Click += (s, e) => { SaglikYoksay.Kaldir(pc.Ad, k); Task.Run(Yukle); };
+                    liste.EklePx(new AracSatiri(baslik, "", Ik.Uyari, liste.Genislik, geri));
+                }
+            }
         }
 
         void GecmisSekmesi(List<IslemKaydi> l)
@@ -959,6 +1042,7 @@ namespace Sem.Yonetici
 
         static readonly (string grup, string islem, string ad, string aciklama, string ikon)[] araclar =
         {
+            ("Genel", "anlik", "Şu an ölç", "1 dakika boyunca işlemci, bellek ve disk izlenir, en olası yavaşlık nedeni yazılır. Bir şey değiştirmez.", Ik.Aktivite),
             ("Genel", "checkup", "Tam check-up", "Virüs, disk ve sistem dosyaları sırayla denetlenir. 1 saati bulabilir.", Ik.Kalp),
             ("Genel", "temp", "Geçici dosyaları temizle", "2 günden eski geçici dosyalar silinir.", Ik.Sil),
             ("Genel", "saat", "Saati eşitle", "Bilgisayarın saati internetten düzeltilir.", Ik.Saat),
@@ -997,10 +1081,19 @@ namespace Sem.Yonetici
 
         Control Kart(Bulgu b, bool ana)
         {
-            if (b.Coz == "") return new BulguSatiri(b, liste.Genislik, null, "", Renk.Yazi2);
+            Buton gizle = null;
+            if (SaglikYoksay.Gizlenebilir(b))
+            {
+                gizle = new Buton("Bu uyarıyı gösterme", "", ButonTuru.Sade);
+                gizle.Click += (s, e) => { SaglikYoksay.Ekle(pc.Ad, b.Id, b.Baslik); sonB = sonB.Where(x => x.Id != b.Id).ToList(); Doldur(true); };
+            }
+            if (b.Coz == "") return new BulguSatiri(b, liste.Genislik, null, "", Renk.Yazi2, gizle);
             var son = islemler.FirstOrDefault(x => x.Islem == b.Coz && !x.Suruyor && (b.Coz != "program" || x.Ad == b.CozAd));
             var c = Dugme(b.Coz, b.CozAd, son != null ? "Yeniden: " + b.CozMetin : b.CozMetin, ana && son == null ? ButonTuru.Birincil : ButonTuru.Ikincil);
-            return new BulguSatiri(b, liste.Genislik, c, son == null ? "" : "Son: " + SaglikForm.Zaman(son.Bit) + ", " + son.Sonuc, son != null && son.Durum != "t" ? Renk.HataKoyu : Renk.Yazi2);
+            // Onarım bitti ama uyarı duruyor: sıradaki adım söylenir
+            string not = son == null ? "" : "Son: " + SaglikForm.Zaman(son.Bit) + ", " + son.Sonuc;
+            if (son != null && son.Durum == "t" && (DateTime.Now - son.Bit).TotalDays < 7) not = "Denendi (" + SaglikForm.Zaman(son.Bit) + "), uyarı hâlâ görünüyor. " + OnarimSirasi.Sonraki(b.Coz).metin;
+            return new BulguSatiri(b, liste.Genislik, c, not, son != null && son.Durum != "t" ? Renk.HataKoyu : Renk.Yazi2, gizle);
         }
 
         void Baslat(string islem, string ad)

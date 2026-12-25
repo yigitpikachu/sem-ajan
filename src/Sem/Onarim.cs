@@ -23,7 +23,7 @@ namespace Sem.Ajan
 {
     static partial class Performans
     {
-        static readonly HashSet<string> Uzun = new HashSet<string> { "disk", "temp", "sfc", "dism", "defender", "wuonar", "aghafif", "checkup", "aygit", "sicaklik", "tamvirus" };
+        static readonly HashSet<string> Uzun = new HashSet<string> { "disk", "temp", "sfc", "dism", "defender", "wuonar", "aghafif", "checkup", "aygit", "sicaklik", "tamvirus", "anlik" };
 
         // ================================================================ Kontroller (salt okuma)
         static IEnumerable<EventRecord> Olaylar(string kayit, string sorgu, int en = 200)
@@ -265,6 +265,7 @@ namespace Sem.Ajan
         {
             void Dene(Action a) { try { a(); } catch { } }
             Dene(() => DiskWmi(r));
+            Dene(() => YavaslikBilgileri(r));
             Dene(() => DiskEgilim(r));
             Dene(() =>
             {
@@ -786,6 +787,9 @@ namespace Sem.Ajan
                 case "aghafif": x = AgHafif(r); break;
                 case "aygit": x = AygitTara(r); break;
                 case "checkup": x = Checkup(r); break;
+                case "anlik":
+                    r.Asama = "Ölçülüyor"; Yaz(r);
+                    x = (true, SuAnOlc(60, y => { r.Ilerleme = y.ToString(); Yaz(r); }), ""); break;
                 case "sicaklik":
                 {
                     r.Asama = "Sürücü indiriliyor ve kuruluyor"; r.Ilerleme = "30"; Yaz(r);

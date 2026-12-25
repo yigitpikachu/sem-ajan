@@ -770,6 +770,8 @@ namespace Sem.Ajan
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
                         string id = null;
+                        // "Yavaş" bildiriminde o an ölçülür (kilit dışında: diğer bildirimler beklemez)
+                        if (not == SorunBildir.YavasNotu) try { not += "\n\nÖlçüm: " + Performans.SuAnOlc(30); } catch (Exception e) { Gunluk.Yaz("Yavaşlık ölçümü: " + e.Message); }
                         lock (sorunlar)
                         {
                             if (istemciId != "" && sorunlar.TryGetValue(istemciId, out id)) { EkranaGonder("SORUN_SONUC", "1", istemciId); return; }

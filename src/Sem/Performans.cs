@@ -20,7 +20,7 @@ namespace Sem.Ajan
         static readonly object k = new object();
         static DateTime son = DateTime.MinValue;
         static int calisiyor;
-        static PerformanceCounter cpu, hiz, disk;
+        static PerformanceCounter cpu, hiz, disk, gecikme;
         static Dictionary<int, (string ad, TimeSpan t)> oncekiSure = new Dictionary<int, (string, TimeSpan)>();
         static DateTime oncekiZaman = DateTime.MinValue;
         static readonly Queue<(int c, int h, int ram, int sic)> sonOlcumler = new Queue<(int, int, int, int)>();
@@ -42,6 +42,7 @@ namespace Sem.Ajan
             catch { try { cpu = new PerformanceCounter("Processor", "% Processor Time", "_Total"); cpu.NextValue(); } catch { cpu = null; } }
             try { hiz = new PerformanceCounter("Processor Information", "% Processor Performance", "_Total"); hiz.NextValue(); } catch { hiz = null; }
             try { disk = new PerformanceCounter("PhysicalDisk", "% Idle Time", "_Total"); disk.NextValue(); } catch { disk = null; }
+            try { gecikme = new PerformanceCounter("PhysicalDisk", "Avg. Disk sec/Transfer", "_Total"); gecikme.NextValue(); } catch { gecikme = null; }
         }
 
         /// <summary>Ajanın zamanlayıcısından çağrılır; 5 dakikada bir ölçer.</summary>
@@ -87,7 +88,7 @@ namespace Sem.Ajan
         static void Olc()
         {
             Sayaclar();
-            float c = Oku(cpu), h = Oku(hiz), d = Oku(disk);
+            float c = Oku(cpu), h = Oku(hiz), d = Oku(disk), g = Oku(gecikme);
             int mx = MaxMhz();
             int mhz = h >= 0 && mx > 0 ? (int)(mx * h / 100) : -1;
             int ramYuzde = -1; long ramMb = 0, toplamMb = 0;
@@ -137,6 +138,7 @@ namespace Sem.Ajan
             var satir = string.Join("|", Satir.Zaman(DateTime.Now), (int)Math.Round(c), h < 0 ? -1 : (int)Math.Round(h), mhz, sic, ramYuzde, ramMb,
                 d < 0 ? -1 : (int)Math.Round(100 - Math.Min(100, d)), Satir.T(ustCpu) + ":" + (int)Math.Round(ustCpuY), Satir.T(ustRam) + ":" + ustRamMb);
             if (ilkOlcum && c <= 0) return; // sayaçların ilk değeri anlamsız
+            OzeteEkle((int)Math.Round(c), ramYuzde, d < 0 ? -1 : (int)Math.Round(100 - Math.Min(100, d)), g < 0 ? -1 : (int)Math.Round(g * 1000));
             lock (k)
             {
                 Directory.CreateDirectory(AjanAyar.Klasor);
@@ -292,6 +294,7 @@ namespace Sem.Ajan
                 r["olay_sicaklik"] = OlayAdet("System", "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=86 or EventID=88)" + zaman + "]]").ToString();
                 // Yavaş bilgiler (disk SMART, ping, güncelleme, lisans...) arka planda 30 dakikada bir toplanır; burada hazır değer kullanılır
                 try { YavasEkle(r); } catch { }
+                try { OzetVeriyeEkle(r); } catch { }
                 int sistemDisk = Envanter.SistemDiskNo(); r["sistem_disk"] = sistemDisk.ToString();
                 try { DiskOlaylari(r, sistemDisk, zaman); } catch { }
                 try { Kontrol(r); } catch { }
