@@ -39,7 +39,7 @@ namespace Sem.Ajan
         {
             try
             {
-                var p = new System.Diagnostics.Process { StartInfo = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, ekle ? "/isler /ekle" : "/isler") { UseShellExecute = false }, EnableRaisingEvents = true };
+                var p = Yonetici.IslerForm.Surec(ekle);
                 p.Exited += (s, e) => { try { gizli.BeginInvoke((Action)KartDenetle); } catch (InvalidOperationException) { } p.Dispose(); };
                 p.Start();
             }

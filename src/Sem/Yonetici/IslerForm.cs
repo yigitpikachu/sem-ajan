@@ -125,6 +125,14 @@ namespace Sem.Yonetici
             }
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int surec);
+        /// <summary>Pencereyi açacak süreç (başlatılmamış). Kart odak almadığından Windows yeni pencereyi arkada bırakabilir: tıklamayı alan bu süreç öne gelme iznini verir.</summary>
+        internal static System.Diagnostics.Process Surec(bool ekle)
+        {
+            AllowSetForegroundWindow(-1);
+            return new System.Diagnostics.Process { StartInfo = new System.Diagnostics.ProcessStartInfo(typeof(IslerForm).Assembly.Location, ekle ? "/isler /ekle" : "/isler") { UseShellExecute = false }, EnableRaisingEvents = true };
+        }
+
         internal void OnizlemeSec(int i) { tablo.Liste.SelectedIndex = i; Dugmeler(); }
     }
 
