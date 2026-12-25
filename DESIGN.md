@@ -38,6 +38,7 @@ Renkler `RenkTakimi.Acik` ve `RenkTakimi.Koyu` içinde aynı adlarla durur; `Ren
 - Yeni renk iki değeriyle `RenkTakimi`'ne eklenir. `Renk.X` static alanda ya da Paint işlevinin yakaladığı yerel değişkende saklanmaz: açık pencere koyuya dönünce eski renkte kalır.
 - Düz `Color.White` yalnız renkli dolgu üstündeki yazı ve simgede kullanılır. Yüzey için `Zemin` ya da `Yuzey`.
 - İpucu için `Ipucu`, yazı kutusu için `Giris` ya da `MetinKutusu`, klasör seçmek için `KlasorSecici` kullanılır; Windows'un kendi denetimi koyuda açık kalır.
+- Windows'un dosya ve klasör seçme penceresi, Windows'un kendi uygulama rengi koyuysa koyu açılır; Windows açıksa açık kalır.
 - Rapor sayfası, fotoğraf, uzak ekran ve panoya kopyalanan liste (`Renk.AcikCiz`) her görünümde olduğu gibidir.
 - Denetim: `SEM_ONIZLEME_TEMA=koyu` ile önizleme; `koyu-canli` pencereyi açık kurup çevirir, iki resim aynı olmalı.
 
