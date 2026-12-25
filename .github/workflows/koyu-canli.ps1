@@ -23,7 +23,8 @@ public static class F {
   public static Bitmap Al(int x, int y, int w, int h) { var b = new Bitmap(w, h, PixelFormat.Format32bppRgb); using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, b.Size); return b; }
   public static double Parlak(Bitmap b, int esik) { var d = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb); var p = new int[b.Width * b.Height]; Marshal.Copy(d.Scan0, p, 0, p.Length); b.UnlockBits(d); int n = 0; foreach (var c in p) if (((c >> 16 & 255) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114) / 1000 > esik) n++; return 100.0 * n / p.Length; }
   // Pencere görünür görünmez kareleri ölçer: açılışta beyaz parlama var mı
-  public static string Acilis(int pid, int ms) { var s = Stopwatch.StartNew(); double en = 0; long enMs = 0, ilk = -1; int kare = 0; while (s.ElapsedMilliseconds < ms) { var l = Pencereler(pid); if (l.Count == 0) continue; if (ilk < 0) ilk = s.ElapsedMilliseconds; foreach (var h in l) { R r; GetWindowRect(h, out r); if (r.L < 0 || r.T < 0) continue; using (var b = Al(r.L, r.T, r.Ri - r.L, r.B - r.T)) { double o = Parlak(b, 190); kare++; if (o > en) { en = o; enMs = s.ElapsedMilliseconds - ilk; } } } } return string.Format("{0} kare, en parlak an %{1:0.0} ({2} ms)", kare, en, enMs); }
+  public static Bitmap EnKare; public static string EnAd;
+  public static string Acilis(int pid, int ms) { var s = Stopwatch.StartNew(); EnAd = ""; double en = 0; long sure = 0; long enMs = 0, ilk = -1; int kare = 0; while (s.ElapsedMilliseconds < ms) { var l = Pencereler(pid); if (l.Count == 0) continue; if (ilk < 0) ilk = s.ElapsedMilliseconds; foreach (var h in l) { R r; GetWindowRect(h, out r); if (r.L < 0 || r.T < 0) continue; using (var b = Al(r.L, r.T, r.Ri - r.L, r.B - r.T)) { double o = Parlak(b, 190); kare++; if (o > en) { en = o; if (o > 20) { if (EnKare != null) EnKare.Dispose(); EnKare = (Bitmap)b.Clone(); EnAd = Ad(h) + " " + b.Size; } if (o > 20) sure = s.ElapsedMilliseconds; enMs = s.ElapsedMilliseconds - ilk; } } } } return string.Format("{0} kare, en parlak an %{1:0.0} ({2} ms) {3}", kare, en, enMs, EnAd); }
 }
 "@
 $k = "$env:LOCALAPPDATA\Sem"; $exe = (Resolve-Path "src\Sem\bin\Release\net48\Sem.exe").Path; $script:hata = 0
@@ -61,14 +62,16 @@ foreach ($t in "Koyu", "Acik") {
   $s = [F]::Acilis($q.Id, 6000); "panel acilis ${t}: $s"; $h = [F]::Pencereler($q.Id) | ? { $r = Yer $_; $r.Ri - $r.L -gt 700 } | select -First 1
   if (!$h) { Say "panel yok $t" $false; Resim "panel-yok-$t"; Get-Content "$k\panel.log" -Encoding UTF8 | select -Last 12; if (!$q.HasExited) { $q.Kill() }; continue }
   [F]::SetForegroundWindow($h) | Out-Null; Bekle 6000; Resim "panel-$t"; "parlak panel $t %{0:0.0}" -f (Oran $h)
-  foreach ($m in "Duyurular", "Yapılacaklar", "Raporlar", "Sağlık", "Yazıcı", "İnternet ve ağ", "Sorunlar", "Lisanslar", "Etkinlik", "Ayarlar") {
+  foreach ($m in "Duyurular", "Sem Paylaş", "Yapılacaklar", "Notlar", "Raporlar", "Polis Vakfı", "Evde Destek", "Sağlık", "Yazıcı", "İnternet ve ağ", "Sorunlar", "Lisanslar", "Etkinlik", "Güncellemeler", "Ayarlar") {
     if ($t -eq "Acik" -and $m -ne "Sağlık") { continue }
     $b = Bul $h $m; if (!$b) { Say "menü yok: $m" $false; continue }
-    Tik ([int]($b.X + 30)) ([int]($b.Y + $b.Height / 2)) $false; Bekle 1500; "parlak $m %{0:0.0}" -f (Oran $h); Resim ("sayfa-" + $m.Replace(" ", "_") + "-$t")
+    Tik ([int]($b.X + 30)) ([int]($b.Y + $b.Height / 2)) $false; $s = [F]::Acilis($q.Id, 1500); "acilirken ${m}: $s"; "parlak $m %{0:0.0}" -f (Oran $h); Resim ("sayfa-" + $m.Replace(" ", "_") + "-$t")
     foreach ($x in [F]::Pencereler($q.Id)) { if ($x -ne $h) { [F]::PostMessage($x, 0x10, 0, 0) | Out-Null; Bekle 600 } }
   }
   if ($t -eq "Koyu") { Sec "Acik"; "canli acik %{0:0.0}" -f (Oran $h); Resim "canli-acik"; Sec "Koyu"; "canli koyu %{0:0.0}" -f (Oran $h); Resim "canli-koyu" }
   if (!$q.HasExited) { $q.Kill() }; Bekle 800
 }
+[IO.File]::WriteAllText("$k\gorunum.txt", "Koyu"); $q = Start-Process $exe "/yonetim /tepsi" -PassThru; Bekle 5000; "tepside pencere: " + [F]::Pencereler($q.Id).Count; Start-Process $exe "/yonetim" | Out-Null; Bekle 3000
+$h = [F]::Pencereler($q.Id) | select -First 1; if ($h) { [F]::SetForegroundWindow($h) | Out-Null; Bekle 1000; [Windows.Forms.SendKeys]::SendWait("deneme1234{ENTER}"); $s = [F]::Acilis($q.Id, 5000); "tepsiden acilis: $s"; Resim "tepsiden" } else { Say "tepsiden giris yok" $false }; if (!$q.HasExited) { $q.Kill() }
 Get-Content "$k\panel.log" -Encoding UTF8 -ErrorAction SilentlyContinue | select -Last 20
 "$($script:hata) hata"; exit 0
