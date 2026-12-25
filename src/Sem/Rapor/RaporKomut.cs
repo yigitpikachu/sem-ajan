@@ -31,6 +31,7 @@ namespace Sem.Rapor
             // Raporlar penceresinin isteği: gönderen bilgisayarın Sem hizmeti adını okul anahtarıyla imzalı mesaja kendisi yazar
             // (kullanıcı değiştiremez). Şifresiz ağ keşfindeki ad taklit edilebildiği için pencere isteklerinde o kullanılır.
             if (m["pencere"] == "1" && kimden != "") { var mpc = (m["pc"] ?? "").Trim(); if (mpc != "") { pc = mpc; yonetici = false; } }
+            if (m["yedekten"] == "1") return YedektenOku(m, pc, yonetici);
             // Yönetim paneli: kurulumda "Yönetici bilgisayarı" seçilen bilgisayar ya da arşivi kuran panel (PanelAd).
             // Arşiv kurulmamışken ilk kurulum komutunu gönderen panel olarak kaydedilir (yönetici işaretli bilgisayar yoksa).
             bool kurulumKomutu = Array.IndexOf(new[] { "RAPOR_KISAYOL", "RAPOR_IZINLER", "RAPOR_GIRIS", "RAPOR_GRUPLAR", "RAPOR_GRUP", "RAPOR_YEDEK_VAR", "RAPOR_TASI_BASLA", "RAPOR_YEDEK", "RAPOR_DEVAM" }, m.Komut) >= 0;
@@ -147,8 +148,13 @@ namespace Sem.Rapor
         /// <summary>Raporlar penceresinin bilgisayarı için yetki: "", "gor", "yonet".</summary>
         static string Yetki(string pc)
         {
+            return IzinBul(ayar.Izinler, pc);
+        }
+
+        static string IzinBul(string izinler, string pc)
+        {
             if (string.IsNullOrEmpty(pc)) return "";
-            foreach (var x in (ayar.Izinler ?? "").Split(';'))
+            foreach (var x in (izinler ?? "").Split(';'))
             {
                 var p = x.Split('=');
                 if (p.Length == 2 && p[0].Equals(pc, StringComparison.OrdinalIgnoreCase)) return p[1];

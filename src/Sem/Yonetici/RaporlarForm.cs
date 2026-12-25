@@ -65,7 +65,7 @@ namespace Sem.Yonetici
     {
         public bool Acik, Bagli, GirisVar, GecmisBitti;
         public string YedekAd = "", SonYedek = "", YedekHata = "";
-        public string Grup = "", Hesap = "", Klasor = "", Makine = "", Paylasim = "", PaylasimDurum = "", Asama = "", Hata = "", SonKontrol = "", GirisAdimi = "", Yetki = "";
+        public string Yedekten = "", Grup = "", Hesap = "", Klasor = "", Makine = "", Paylasim = "", PaylasimDurum = "", Asama = "", Hata = "", SonKontrol = "", GirisAdimi = "", Yetki = "";
         public int Ilerleme, Toplam, Atlanan;
         public List<RKayit> Kayitlar = new List<RKayit>();
         public List<string[]> Olaylar = new List<string[]>(); // zaman | tür | metin
@@ -91,6 +91,21 @@ namespace Sem.Yonetici
         public PanelKanali(Pc host) { Host = host; }
         public string Ad => Host.Baslik;
         public Mesaj Gonder(Mesaj m, int zaman) => Baglanti.Gonder(Host.Ip, m, zaman);
+    }
+
+    /// <summary>Rapor bilgisayarı kapalıyken panel: yedek bilgisayarındaki kopyayı salt okunur gösterir.</summary>
+    class YedekKanali : IRaporKanal
+    {
+        readonly Pc yedek;
+        public YedekKanali(Pc yedek) { this.yedek = yedek; }
+        public string Ad => yedek.Baslik;
+        public Mesaj Gonder(Mesaj m, int zaman)
+        {
+            m["yedekten"] = "1";
+            var c = Baglanti.Gonder(yedek.Ip, m, zaman);
+            if (c.Tamam && c["yedekten"] != "1") return Mesaj.Hata(Ad + " bilgisayarındaki Sem güncellenmeli.");
+            return c;
+        }
     }
 
     /// <summary>Raporlar penceresi: istek yerel Sem hizmetine (SemAjanPaylas kanalı) gider, hizmet bu bilgisayarın adıyla iletir.</summary>
@@ -223,7 +238,7 @@ namespace Sem.Yonetici
             {
                 Acik = B(j, "acik"), Bagli = B(j, "bagli"), GirisVar = B(j, "girisVar"), GecmisBitti = B(j, "gecmisBitti"),
                 Grup = S(j, "grup"), Hesap = S(j, "hesap"), Klasor = S(j, "klasor"), Makine = S(j, "makine"), Paylasim = S(j, "paylasim"), PaylasimDurum = S(j, "paylasimDurum"),
-                YedekAd = S(j, "yedekAd"), SonYedek = S(j, "sonYedek"), YedekHata = S(j, "yedekHata"),
+                Yedekten = S(j, "yedekten"), YedekAd = S(j, "yedekAd"), SonYedek = S(j, "sonYedek"), YedekHata = S(j, "yedekHata"),
                 Asama = S(j, "asama"), Hata = S(j, "hata"), SonKontrol = S(j, "sonKontrol"), GirisAdimi = S(j, "girisAdimi"), Yetki = S(j, "yetki"),
                 Ilerleme = I(j, "ilerleme"), Toplam = I(j, "toplam"), Atlanan = I(j, "atlanan"),
                 ListeSayisi = I(j, "listeSayisi"), ListeZaman = S(j, "listeZaman"), SonDenetim = S(j, "sonDenetim"), Tekrar = I(j, "tekrar"), Sahiplik = I(j, "sahiplik"),
@@ -780,6 +795,8 @@ namespace Sem.Yonetici
             string tam = (d.Grup != "" ? "Grup: " + d.Grup + "\n" : "") + "Arşivde " + arsiv + " rapor" + (yedek != "" ? "\n" + yedek : "");
             if (bayat)
                 alt.Durum((kanal == null ? KanalYokMetni?.Invoke().baslik ?? "Rapor bilgisayarı kapalı" : "Bağlantı yok") + ", " + sonIyi.ToString("HH:mm") + " listesi gösteriliyor", Renk.Turuncu, Renk.TuruncuKoyu, sonHata != "" ? sonHata : tam);
+            else if (d.Yedekten != "")
+                alt.Durum("Rapor bilgisayarı kapalı: yedekten gösteriliyor (" + RaporIstemci.KisaZaman(d.Yedekten) + "), yalnız açma ve yazdırma", Renk.Turuncu, Renk.TuruncuKoyu, tam);
             else if (d.Asama != "")
             {
                 alt.Durum(d.Asama + (d.Toplam > 0 ? ", " + d.Ilerleme + " / " + d.Toplam : d.Ilerleme > 0 ? ", " + d.Ilerleme + " mesaj" : "") + "…", Renk.Mavi, Renk.Yazi2, tam + (d.Atlanan > 0 ? "\nRapor olmayan " + d.Atlanan + " dosya atlandı" : ""));
@@ -1566,7 +1583,12 @@ namespace Sem.Yonetici
         {
             SabitBoyut = true;
             RaporGorunumu g2 = null;
-            gor = g2 = new RaporGorunumu(() => { var h = RaporIstemci.Bul(pcler, ayarlar.RaporPc); return h != null ? new PanelKanali(h) : null; }, true, () =>
+            gor = g2 = new RaporGorunumu(() =>
+            {
+                var h = RaporIstemci.Bul(pcler, ayarlar.RaporPc);
+                if (h != null) return new PanelKanali(h);
+                return ayarlar.RaporPc != "" && RaporIstemci.YedekPc(pcler, ayarlar) is Pc y ? new YedekKanali(y) : (IRaporKanal)null;
+            }, true, () =>
             {
                 var h = RaporIstemci.Bul(pcler, ayarlar.RaporPc); var onceki = ayarlar.RaporPc;
                 using (var f = new RaporKurulumForm(pcler, ayarlar, h, g2.Durum, kaydet)) f.ShowDialog(Sahip);

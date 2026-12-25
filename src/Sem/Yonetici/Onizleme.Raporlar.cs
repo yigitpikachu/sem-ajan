@@ -185,6 +185,14 @@ namespace Sem.Arayuz
                 f.CreateControl(); f.Gorunum.OnizlemeSec("r1");
                 return Pencere(f);
             }));
+            l.Add(("33b-raporlar-yedekten", () =>
+            {
+                var dr = SahteRaporDurumu(); dr.Yedekten = DateTime.Now.ToString("yyyy-MM-dd") + " 08:40"; dr.Yetki = "gor";
+                RaporGorunumu.OnizlemeDurum = dr;
+                var f = new RaporPenceresi(null);
+                f.CreateControl(); f.Gorunum.OnizlemeSec("r1");
+                return Pencere(f);
+            }));
             l.Add(("33-raporlar-ogrenci-gecmisi", () =>
             {
                 RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();

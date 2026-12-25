@@ -904,6 +904,8 @@ namespace Sem.Ajan
                 else
                 {
                     zaman = Math.Max(5000, Math.Min(120000, zaman));
+                    try
+                    {
                     try { cevap = Ag.Gonder(ip, Ayar.Anahtar, m, zaman); }
                     catch (Exception) when (!(Ayar.Anahtar == null))
                     {
@@ -912,6 +914,13 @@ namespace Sem.Ajan
                         if (k == null) throw new Exception(ad + " (rapor bilgisayarı) kapalı ya da ağda görünmüyor.");
                         cevap = Ag.Gonder(k.Ip, Ayar.Anahtar, m, zaman);
                         try { Rapor.RaporArsivi.Kisayol(k.Ip + Rapor.RaporArsivi.KisayolHedef().Substring(ip.Length)); } catch { }
+                    }
+                    }
+                    catch (Exception)
+                    {
+                        // Rapor bilgisayarı kapalı: yedek bilgisayarındaki kopyadan (yalnız okuma)
+                        cevap = Rapor.RaporArsivi.YedektenSor(m, Ayar.Anahtar, ad, zaman);
+                        if (cevap == null) throw;
                     }
                 }
             }
