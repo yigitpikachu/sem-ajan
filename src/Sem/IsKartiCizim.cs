@@ -52,7 +52,8 @@ namespace Sem.Ajan
         const int UstH = 46, SatirH = 46, RaporH = 34, AltH = 38, AyH = 30, IleriH = 32, KapaliH = 52, Bosluk = 6;
         static readonly CultureInfo Tr = new CultureInfo("tr-TR");
 
-        class Palet
+        /// <summary>Masaüstü kartlarının renkleri.</summary>
+        internal class Palet
         {
             public Color Zemin, Kenar, Yazi, Yazi2, Cizgi, Halka, Uzerinde, Vurgu, Hata, Turuncu;
             // Yazı renkleri 254 alfa: Tema.YaziCiz bunları GDI+ ile çizer
@@ -111,23 +112,34 @@ namespace Sem.Ajan
             d.Bolgeler.Clear();
             using (var g = Graphics.FromImage(bmp))
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                g.TranslateTransform(pay, pay);
-                float yaricap = Math.Min(Tema.S(20), boy.Height / 2f);
-                var kutu = new RectangleF(0, 0, boy.Width, boy.Height);
-                for (float i = Tema.S(20), adim = i / 20; i > 0.01f; i -= adim)
-                    using (var yol = Tema.Yuvarlak(new RectangleF(-i / 2f, -i / 2f + Tema.S(3), boy.Width + i, boy.Height + i), yaricap + i / 2f))
-                    using (var b = new SolidBrush(Color.FromArgb(v.Koyu ? 7 : 3, 0, 0, 0))) g.FillPath(b, yol);
-                using (var yol = Tema.Yuvarlak(kutu, yaricap)) using (var b = new SolidBrush(p.Zemin)) g.FillPath(b, yol);
+                float yaricap = Zemin(g, boy, p, v.Koyu); var kutu = new RectangleF(0, 0, boy.Width, boy.Height);
                 var durum = g.Save();
                 using (var yol = Tema.Yuvarlak(kutu, yaricap)) g.SetClip(yol, CombineMode.Intersect);
                 d.Bolgeler.Add((kutu, KartBolge.Govde, ""));
                 if (Kucuk(v, d)) KucukCiz(g, v, d, p, boy); else TamCiz(g, v, d, p, boy);
                 g.Restore(durum);
-                using (var yol = Tema.Yuvarlak(new RectangleF(.5f, .5f, boy.Width - 1, boy.Height - 1), yaricap)) using (var k = new Pen(p.Kenar, 1f)) g.DrawPath(k, yol);
-                if (d.FareUstunde && v.Kapanir) KapatCiz(g, d, p);
+                Kenar(g, boy, p, yaricap);
+                if (d.FareUstunde && v.Kapanir) d.Bolgeler.Add((KapatCiz(g, d.Uzerinde.Tur == KartBolge.Kapat), KartBolge.Kapat, ""));
             }
             return bmp;
+        }
+
+        // Masaüstü kartlarının ortak parçaları (Yapılacaklar ve Notlar)
+        /// <summary>Çizimi hazırlar; gölgeyi ve zemini çizer. Köşe yarıçapını döndürür.</summary>
+        internal static float Zemin(Graphics g, Size boy, Palet p, bool koyu)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.TranslateTransform(Pay, Pay);
+            float yaricap = Math.Min(Tema.S(20), boy.Height / 2f);
+            for (float i = Tema.S(20), adim = i / 20; i > 0.01f; i -= adim)
+                using (var yol = Tema.Yuvarlak(new RectangleF(-i / 2f, -i / 2f + Tema.S(3), boy.Width + i, boy.Height + i), yaricap + i / 2f))
+                using (var b = new SolidBrush(Color.FromArgb(koyu ? 7 : 3, 0, 0, 0))) g.FillPath(b, yol);
+            using (var yol = Tema.Yuvarlak(new RectangleF(0, 0, boy.Width, boy.Height), yaricap)) using (var b = new SolidBrush(p.Zemin)) g.FillPath(b, yol);
+            return yaricap;
+        }
+        internal static void Kenar(Graphics g, Size boy, Palet p, float yaricap)
+        {
+            using (var yol = Tema.Yuvarlak(new RectangleF(.5f, .5f, boy.Width - 1, boy.Height - 1), yaricap)) using (var k = new Pen(p.Kenar, 1f)) g.DrawPath(k, yol);
         }
 
         static void KucukCiz(Graphics g, KartVerisi v, KartHali d, Palet p, Size boy)
@@ -227,26 +239,26 @@ namespace Sem.Ajan
             var gt = RectangleF.Intersect(geri, icerik); if (!gt.IsEmpty) d.Bolgeler.Add((gt, KartBolge.GeriAl, k.Id));
         }
 
-        /// <summary>"İş ekle" düğmesi: yuvarlak, sol kenarı x'te.</summary>
-        static void EkleCiz(Graphics g, KartHali d, Palet p, float x, float orta)
+        static void EkleCiz(Graphics g, KartHali d, Palet p, float x, float orta) => d.Bolgeler.Add((EkleCiz(g, p, x, orta, d.Uzerinde.Tur == KartBolge.Ekle), KartBolge.Ekle, ""));
+        /// <summary>Yuvarlak "+" düğmesi, sol kenarı x'te. Tıklama alanını döndürür.</summary>
+        internal static RectangleF EkleCiz(Graphics g, Palet p, float x, float orta, bool ust)
         {
-            var r = new RectangleF(x, orta - Tema.S(12), Tema.S(24), Tema.S(24)); d.Bolgeler.Add((RectangleF.Inflate(r, Tema.S(3), Tema.S(3)), KartBolge.Ekle, ""));
-            bool ust = d.Uzerinde.Tur == KartBolge.Ekle;
+            var r = new RectangleF(x, orta - Tema.S(12), Tema.S(24), Tema.S(24));
             using (var b = new SolidBrush(ust ? Renk.Mavi : p.Uzerinde)) g.FillEllipse(b, r);
             Tema.Ikon(g, Ik.Ekle, r, 14, ust ? Color.White : p.Vurgu, 2.2f);
+            return RectangleF.Inflate(r, Tema.S(3), Tema.S(3));
         }
 
-        /// <summary>Fare kartın üstündeyken sol üst köşede kapat düğmesi.</summary>
-        static void KapatCiz(Graphics g, KartHali d, Palet p)
+        /// <summary>Fare kartın üstündeyken sol üst köşede kapat düğmesi. Tıklama alanını döndürür.</summary>
+        internal static RectangleF KapatCiz(Graphics g, bool ust)
         {
             var r = new RectangleF(-Tema.S(6), -Tema.S(6), Tema.S(22), Tema.S(22));
-            d.Bolgeler.Add((r, KartBolge.Kapat, ""));
-            bool ust = d.Uzerinde.Tur == KartBolge.Kapat;
             using (var b = new SolidBrush(ust ? Color.FromArgb(255, 90, 96, 104) : Color.FromArgb(255, 118, 124, 132))) g.FillEllipse(b, r);
             Tema.Ikon(g, Ik.Kapat, r, 12, Color.White, 2.4f);
+            return r;
         }
 
-        static void Cizgi(Graphics g, Palet p, float x1, float x2, float y) { using (var b = new SolidBrush(p.Cizgi)) g.FillRectangle(b, x1, y, x2 - x1, 1); }
+        internal static void Cizgi(Graphics g, Palet p, float x1, float x2, float y) { using (var b = new SolidBrush(p.Cizgi)) g.FillRectangle(b, x1, y, x2 - x1, 1); }
         static void Yaz(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment hiza = StringAlignment.Near) => Tema.YaziCiz(g, s, f, c, r, hiza);
     }
 }

@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Sem.Arayuz;
 using Sem.Mantik;
@@ -14,19 +13,8 @@ using Sem.Yonetici;
 
 namespace Sem.Ajan
 {
-    class IsKarti : Form
+    class IsKarti : KatmanliKart
     {
-        [StructLayout(LayoutKind.Sequential)] struct NOKTA { public int x, y; }
-        [StructLayout(LayoutKind.Sequential, Pack = 1)] struct KARISIM { public byte Op, Flags, Alpha, Format; }
-        [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref NOKTA konum, ref NOKTA boyut, IntPtr src, ref NOKTA srcKonum, int renk, ref KARISIM k, int bayrak);
-        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
-        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
-        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
-        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
-        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
-        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string ad);
-        const int WM_MOUSEACTIVATE = 0x21, WM_DISPLAYCHANGE = 0x7E, WM_SETTINGCHANGE = 0x1A;
         const int AcilmaMs = 180, GeriAlMs = 5000;
 
         readonly Action ekle;
@@ -36,41 +24,21 @@ namespace Sem.Ajan
         readonly ToolTip ipucu = new ToolTip { InitialDelay = 600 };
         readonly List<(string Id, DateTime Gun, bool Gonderilen, DateTime Bitis)> bekleyen = new List<(string, DateTime, bool, DateTime)>();
         readonly Timer geriAl = new Timer { Interval = 500 }, acilma = new Timer { Interval = 15 };
-        readonly int gorevCubuguMesaji;
-        MasaustuKatmani katman;
         KartVerisi veri = new KartVerisi();
         string damga;
         /// <summary>Tam genişlikteki kartın sol üst köşesi. Küçük hâl, ekranın sağındaysa bunun sağ kenarına hizalanır.</summary>
         Point yer;
         Size boy, bas, son; DateTime acilmaBas;
-        Point? tutulan; Point tutulanYer; bool suruklendi;
 
         public IsKarti(Action ekle = null, Func<string, DateTime, bool> uzakIsaretle = null)
         {
             this.ekle = ekle; this.uzakIsaretle = uzakIsaretle;
-            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
             Text = AccessibleName = "Yapılacaklar kartı";
             geriAl.Tick += (s, e) => Kaydet(false);
             acilma.Tick += (s, e) => AcilmaAdimi();
-            try { gorevCubuguMesaji = RegisterWindowMessage("TaskbarCreated"); } catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
         }
 
-        protected override bool ShowWithoutActivation => true;
-        protected override CreateParams CreateParams
-        {
-            get { var p = base.CreateParams; p.ExStyle |= 0x80000 /*LAYERED*/ | 0x80 /*TOOLWINDOW: Alt+Tab'da yok*/ | 0x8000000 /*NOACTIVATE*/; return p; }
-        }
-
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == WM_MOUSEACTIVATE) { m.Result = (IntPtr)3; return; } // MA_NOACTIVATE: tıklayınca öne gelmesin, çalışılan program odağını yitirmesin
-            base.WndProc(ref m);
-            // Explorer yeniden başladı, ekran ya da görev çubuğu değişti: yer ve sıra yeniden kurulur
-            if (m.Msg == WM_DISPLAYCHANGE || m.Msg == WM_SETTINGCHANGE || (gorevCubuguMesaji != 0 && m.Msg == gorevCubuguMesaji))
-            {
-                if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (IsDisposed || tutulan != null) return; Yukle(); Boyutla(false); katman?.Yakinda(); }));
-            }
-        }
+        protected override void EkranDegisti() { Yukle(); Boyutla(false); Katman?.Yakinda(); }
 
         /// <summary>Kaydedilen yerde, programların altında açılır.</summary>
         public void Ac()
@@ -79,12 +47,11 @@ namespace Sem.Ajan
             hal.Genis = k.Genis;
             yer = new Point(k.X ?? alan.Right - IsKartiCizim.TamGenislik - Tema.S(20), k.Y ?? alan.Top + Tema.S(20));
             Yukle(); Boyutla(false);
-            Show();
-            katman = new MasaustuKatmani(this); katman.Denetle(); katman.Yakinda();
+            Goster();
         }
 
         /// <summary>10 saniyede bir: dosyalar, gün ya da tema değiştiyse yeniden çizer; masaüstü sırasını denetler.</summary>
-        public void Denetle() { if (Yukle()) Boyutla(false); katman?.Denetle(); }
+        public void Denetle() { if (Yukle()) Boyutla(false); Katman?.Denetle(); }
 
         /// <summary>Değişen bir şey varsa okur ve true döner.</summary>
         public bool Yukle()
@@ -134,21 +101,8 @@ namespace Sem.Ajan
             int pay = IsKartiCizim.Pay; var k = Kose(boy);
             using (var resim = IsKartiCizim.Ciz(veri, hal, boy))
             {
-                SetBounds(k.X - pay, k.Y - pay, resim.Width, resim.Height);
                 AccessibleDescription = veri.Yakin.Count == 0 ? "Yaklaşan iş yok" : string.Join(", ", veri.Yakin.Select(x => x.Is.Ad + " " + IsMantik.Kalan(x.Gun, veri.Bugun)));
-                try
-                {
-                    var ekran = GetDC(IntPtr.Zero); var dc = CreateCompatibleDC(ekran);
-                    var hb = resim.GetHbitmap(Color.FromArgb(0)); var eski = SelectObject(dc, hb);
-                    try
-                    {
-                        var konum = new NOKTA { x = k.X - pay, y = k.Y - pay }; var boyut = new NOKTA { x = resim.Width, y = resim.Height }; var sifir = new NOKTA();
-                        var kar = new KARISIM { Alpha = 255, Format = 1 };
-                        UpdateLayeredWindow(Handle, ekran, ref konum, ref boyut, dc, ref sifir, 0, ref kar, 2);
-                    }
-                    finally { SelectObject(dc, eski); DeleteObject(hb); DeleteDC(dc); ReleaseDC(IntPtr.Zero, ekran); }
-                }
-                catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
+                ResmiVer(resim, new Point(k.X - pay, k.Y - pay));
             }
         }
 
@@ -169,29 +123,9 @@ namespace Sem.Ajan
             if (!acilma.Enabled) Bas();
         }
 
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            if (tutulan != null)
-            {
-                var i = Cursor.Position; int dx = i.X - tutulan.Value.X, dy = i.Y - tutulan.Value.Y;
-                if (!suruklendi && Math.Abs(dx) + Math.Abs(dy) < Tema.S(5)) return;
-                suruklendi = true;
-                Location = new Point(tutulanYer.X + dx, tutulanYer.Y + dy);
-                return;
-            }
-            Uzerinde(true, Bul(e.Location));
-        }
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (tutulan == null) Uzerinde(false, (KartBolge.Yok, "")); }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left || acilma.Enabled) return; tutulan = Cursor.Position; tutulanYer = Location; suruklendi = false; }
-        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture && tutulan != null && !suruklendi) tutulan = null; }
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            if (tutulan == null || e.Button != MouseButtons.Left) { base.OnMouseUp(e); return; }
-            bool birak = suruklendi; tutulan = null; suruklendi = false;
-            if (birak) { Birak(); return; }
-            Tikla(Bul(e.Location));
-        }
+        protected override bool TutmaKapali => acilma.Enabled;
+        protected override void FareUstunde(Point? p) => Uzerinde(p != null, p == null ? (KartBolge.Yok, "") : Bul(p.Value));
+        protected override void Tiklandi(Point p) => Tikla(Bul(p));
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             base.OnMouseWheel(e);
@@ -199,7 +133,7 @@ namespace Sem.Ajan
             if (yeni != hal.Kaydirma && !acilma.Enabled) { hal.Kaydirma = yeni; Bas(); }
         }
 
-        void Birak()
+        protected override void Birakildi()
         {
             int pay = IsKartiCizim.Pay, tam = IsKartiCizim.TamGenislik; var kose = new Point(Left + pay, Top + pay);
             var a = Screen.FromRectangle(new Rectangle(kose, boy)).WorkingArea;
@@ -207,7 +141,7 @@ namespace Sem.Ajan
             int sagdan = kose.X + boy.Width - tam;
             yer = new Point(boy.Width < tam && sagdan + tam / 2 > a.Left + a.Width / 2 ? sagdan : kose.X, kose.Y);
             yer = Kose(new Size(tam, boy.Height));
-            DurumYaz(IslerDeposu.Kart().Acik); Boyutla(false); katman?.Yakinda();
+            DurumYaz(IslerDeposu.Kart().Acik); Boyutla(false); Katman?.Yakinda();
         }
 
         void DurumYaz(bool acik) { IslerDeposu.KartYaz(acik, yer.X, yer.Y, hal.Genis); }
@@ -249,7 +183,7 @@ namespace Sem.Ajan
         protected override void OnFormClosing(FormClosingEventArgs e) { Kaydet(true); base.OnFormClosing(e); }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { katman?.Dispose(); geriAl.Dispose(); acilma.Dispose(); ipucu.Dispose(); }
+            if (disposing) { geriAl.Dispose(); acilma.Dispose(); ipucu.Dispose(); }
             base.Dispose(disposing);
         }
     }

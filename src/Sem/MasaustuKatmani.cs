@@ -30,7 +30,9 @@ namespace Sem.Ajan
         const uint BAYRAK = 0x1 | 0x2 | 0x10 | 0x200; // NOSIZE | NOMOVE | NOACTIVATE | NOOWNERZORDER
         static readonly IntPtr EnAlt = new IntPtr(1), HepUst = new IntPtr(-1);
 
-        readonly Form pencere;
+        readonly Form pencere; IntPtr kol;
+        /// <summary>Bu süreçteki masaüstü kartları: üst üste gelirlerse birbirini "program" sanıp sırayı değiştirip durmasınlar.</summary>
+        static readonly System.Collections.Generic.HashSet<IntPtr> kartlar = new System.Collections.Generic.HashSet<IntPtr>();
         readonly OlayIsleyici isleyici; // çöp toplayıcı silmesin
         readonly IntPtr kancaOn, kancaKucult;
         // Kabuk sırayı olaydan biraz sonra değiştirir: olaydan sonra dört kez bakılır, sonra durur
@@ -59,7 +61,7 @@ namespace Sem.Ajan
             if (pencere.IsDisposed || !pencere.IsHandleCreated) return;
             try
             {
-                var h = pencere.Handle;
+                var h = kol = pencere.Handle; kartlar.Add(h);
                 if (IsIconic(h) || !IsWindowVisible(h)) ShowWindow(h, 4 /* SHOWNOACTIVATE */);
                 var on = GetForegroundWindow();
                 bool programOnde = on != IntPtr.Zero && !KabukMu(on);
@@ -106,13 +108,13 @@ namespace Sem.Ajan
         {
             int n = 0;
             for (var p = GetWindow(h, SONRAKI); p != IntPtr.Zero && n < 5000; p = GetWindow(p, SONRAKI), n++)
-                if (IsWindowVisible(p) && !IsIconic(p) && !KabukMu(p) && Kesisir(p, h)) return true;
+                if (!kartlar.Contains(p) && IsWindowVisible(p) && !IsIconic(p) && !KabukMu(p) && Kesisir(p, h)) return true;
             return false;
         }
 
         public void Dispose()
         {
-            zaman.Dispose();
+            zaman.Dispose(); kartlar.Remove(kol);
             try { if (kancaOn != IntPtr.Zero) UnhookWinEvent(kancaOn); if (kancaKucult != IntPtr.Zero) UnhookWinEvent(kancaKucult); } catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
         }
     }
