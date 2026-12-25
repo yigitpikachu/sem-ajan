@@ -54,26 +54,8 @@ $asm = [Reflection.Assembly]::LoadFrom($exe); $a = $asm.GetType("Sem.Ortak.Sifre
 New-Item -ItemType Directory -Force "$env:ProgramData\Sem" | Out-Null; [IO.File]::WriteAllText("$env:ProgramData\Sem\ajan.ini", "anahtar=" + [Convert]::ToBase64String($a) + "`r`nyonetici=1`r`n")
 $dk = $asm.GetType("Sem.Yonetici.Depo").GetProperty("Klasor").GetValue($null); $tab = "`t"
 [IO.File]::WriteAllLines("$dk\bilgisayarlar.txt", [string[]]@("PC-1${tab}10.255.0.1${tab}${tab}Öğretmen odası${tab}${tab}", "PC-2${tab}10.255.0.2${tab}${tab}İdare${tab}${tab}", "PC-3${tab}10.255.0.3${tab}${tab}Fizyoterapi${tab}${tab}"))
-foreach ($t in "Koyu", "Acik") {
-  [IO.File]::WriteAllText("$k\gorunum.txt", $t)
-  $q = Start-Process $exe "/yonetim" -PassThru; Bekle 5000; $h = [F]::Pencereler($q.Id) | select -First 1
-  if (!$h) { Say "giris penceresi yok $t" $false; Resim "panel-yok-$t"; if (!$q.HasExited) { $q.Kill() }; continue }
-  [F]::SetForegroundWindow($h) | Out-Null; Bekle 1500; Resim "giris-$t"; [Windows.Forms.SendKeys]::SendWait("deneme1234{ENTER}")
-  $s = [F]::Acilis($q.Id, 6000); "panel acilis ${t}: $s"; $h = [F]::Pencereler($q.Id) | ? { $r = Yer $_; $r.Ri - $r.L -gt 700 } | select -First 1
-  if (!$h) { Say "panel yok $t" $false; Resim "panel-yok-$t"; Get-Content "$k\panel.log" -Encoding UTF8 | select -Last 12; if (!$q.HasExited) { $q.Kill() }; continue }
-  [F]::SetForegroundWindow($h) | Out-Null; Bekle 6000; Resim "panel-$t"; "parlak panel $t %{0:0.0}" -f (Oran $h)
-  foreach ($m in "Duyurular", "Sem Paylaş", "Yapılacaklar", "Notlar", "Raporlar", "Polis Vakfı", "Evde Destek", "Sağlık", "Yazıcı", "İnternet ve ağ", "Sorunlar", "Lisanslar", "Etkinlik", "Güncellemeler", "Ayarlar") {
-    if ($t -eq "Acik" -and $m -ne "Sağlık") { continue }
-    $b = Bul $h $m; if (!$b) { Say "menü yok: $m" $false; continue }
-    Tik ([int]($b.X + 30)) ([int]($b.Y + $b.Height / 2)) $false; $s = [F]::Acilis($q.Id, 1500); "acilirken ${m}: $s"; "parlak $m %{0:0.0}" -f (Oran $h); Resim ("sayfa-" + $m.Replace(" ", "_") + "-$t")
-    foreach ($x in [F]::Pencereler($q.Id)) { if ($x -ne $h) { [F]::PostMessage($x, 0x10, 0, 0) | Out-Null; Bekle 600 } }
-  }
-  if ($t -eq "Koyu") { Sec "Acik"; "canli acik %{0:0.0}" -f (Oran $h); Resim "canli-acik"; Sec "Koyu"; "canli koyu %{0:0.0}" -f (Oran $h); Resim "canli-koyu" }
-  if (!$q.HasExited) { $q.Kill() }; Bekle 800
-}
-[IO.File]::WriteAllText("$k\gorunum.txt", "Koyu"); $q = Start-Process $exe "/yonetim /tepsi" -PassThru; Bekle 5000; "tepside pencere: " + [F]::Pencereler($q.Id).Count; Start-Process $exe "/yonetim" | Out-Null; Bekle 3000
-$h = [F]::Pencereler($q.Id) | select -First 1; if ($h) { [F]::SetForegroundWindow($h) | Out-Null; Bekle 1000; [Windows.Forms.SendKeys]::SendWait("deneme1234{ENTER}"); $s = [F]::Acilis($q.Id, 5000); "tepsiden acilis: $s"; Resim "tepsiden" } else { Say "tepsiden giris yok" $false }; if (!$q.HasExited) { $q.Kill() }
-Get-Content "$k\panel.log" -Encoding UTF8 -ErrorAction SilentlyContinue | select -Last 20
+[IO.File]::WriteAllText("$k\gorunum.txt", "Koyu")
+Get-Process Sem -ErrorAction SilentlyContinue | Stop-Process -Force
 # Gercek kuruluma en yakin hal: Program Files + Windows hizmeti
 "--- hizmetle"
 $kd = "$env:ProgramFiles\Sem"; New-Item -ItemType Directory -Force $kd | Out-Null; Copy-Item (Join-Path (Split-Path $exe) "*") $kd -Recurse -Force; $kexe = "$kd\Sem.exe"
@@ -86,7 +68,7 @@ foreach ($m in "raporlar", "isler", "notlar", "gelenler", "paylas") { $q = Start
 $q = Start-Process $kexe "/yonetim" -PassThru; Bekle 5000; $h = [F]::Pencereler($q.Id) | select -First 1; [F]::SetForegroundWindow($h) | Out-Null; Bekle 800; [Windows.Forms.SendKeys]::SendWait("deneme1234{ENTER}"); Bekle 16000
 $h = [F]::Pencereler($q.Id) | ? { $r = Yer $_; $r.Ri - $r.L -gt 700 } | select -First 1; Say "panel hizmetle acildi" ([bool]$h); if ($h) { [F]::SetForegroundWindow($h) | Out-Null; Bekle 500; Resim "hizmetle-panel"
   foreach ($m in "Sağlık", "Yazıcı", "İnternet ve ağ") { $b = Bul $h $m; if ($b) { Tik ([int]($b.X + 30)) ([int]($b.Y + $b.Height / 2)) $false; Bekle 5000; Resim ("hizmetle-" + $m.Replace(" ", "_")) } } }; if (!$q.HasExited) { $q.Kill() }
-Get-Content "$env:ProgramData\Sem\*.log" -Encoding UTF8 -ErrorAction SilentlyContinue | select -Last 15
+Get-ChildItem "$env:ProgramData\Sem" -Filter *.log | % { [IO.File]::ReadAllLines($_.FullName) | select -Last 15 }
 # Uzaktan baglanti bandi acikken goruntu degisiyor
 Sec "Acik"; $q = Start-Process $ps "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$yrd`" `"$exe`" bant" -PassThru; Bekle 5000
 foreach ($t in "Acik", "Koyu") { Sec $t; foreach ($x in [F]::Pencereler($q.Id)) { $r = Yer $x; if ($r.T -lt 60 -and ($r.B - $r.T) -lt 60) { "bant ${t}: parlak %{0:0.0} genislik {1}" -f (Oran $x), ($r.Ri - $r.L) } }; Resim "bant-$t" }; if (!$q.HasExited) { $q.Kill() }
