@@ -41,7 +41,7 @@ namespace Sem.Yonetici
             ad = new FormAlan(Icerik, "Ad soyad", k.Ad, "Ör. Deniz Yılmaz", 0, y, yarim);
             tc = new FormAlan(Icerik, "TC kimlik no", k.Tc, "11 hane", sag, y, yarim); y = ad.Son;
             veli = new FormAlan(Icerik, "Veli adı soyadı", k.Veli, "", 0, y, yarim);
-            telefon = new FormAlan(Icerik, "Telefon", k.Telefon, "05xx xxx xx xx", sag, y, yarim); y = veli.Son;
+            telefon = new FormAlan(Icerik, "Telefon", k.Telefon, "05xx xxx xx xx", sag, y, yarim); telefon.TelefonBicimi(); y = veli.Son;
             if (!evde) sicil = new FormAlan(Icerik, "Sicil no", k.Sicil, "6 hane", 0, y, yarim);
             veliTc = new FormAlan(Icerik, "Veli TC", k.VeliTc, "", evde ? 0 : sag, y, yarim, "İsteğe bağlı"); y = veliTc.Son;
             adres = new FormAlan(Icerik, "Adres", k.Adres, "Mahalle, sokak, no, ilçe", 0, y, g); y = adres.Son;

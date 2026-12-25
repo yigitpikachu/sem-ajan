@@ -285,7 +285,7 @@ namespace Sem.Yonetici
             PvEk.RamEsle(sonuc, kisiler, raporlar);
             satirlar = kisiler.Select(k => PvSatir.Kur(k, false, tumu, tarandi, raporlar)).ToList();
             if (depoHatasi == "") satirlar.AddRange(tumu.Ogrenciler.Where(o => !kisiler.Any(k => PvYazi.AyniAd(k.Ad, o.Ad))).Select(o => PvSatir.Kur(new PvKisi { Ad = o.Ad }, true, tumu, tarandi, raporlar)));
-            Yenile();
+            Yenile(); BekleyeniAc();
         }
 
         void Sayilar()
@@ -535,6 +535,32 @@ namespace Sem.Yonetici
             }
             catch (Exception e) { if (!IsDisposed) Bilgi("Liste yenilenemedi: " + e.Message, true); }
             finally { mesgul = false; if (!IsDisposed) Tara(); }
+        }
+
+        /// <summary>Raporlar'daki öğrencinin Polis Vakfı'ndaki adı (TC ya da ad eşleşir; yalnız klasörü olanlar da); yoksa "".</summary>
+        public static string OgrenciAdi(string tc, string ad)
+        {
+            try
+            {
+                var kok = KokKlasor(); if (!Directory.Exists(kok)) return "";
+                var k = PvDepo.Yukle(kok).FirstOrDefault(x => tc != "" && x.Tc == tc) ?? PvDepo.Yukle(kok).FirstOrDefault(x => PvYazi.AyniAd(x.Ad, ad));
+                if (k != null) return k.Ad;
+                var klasor = Directory.GetDirectories(kok).Select(Path.GetFileName).FirstOrDefault(x => PvYazi.AyniAd(x, ad));
+                return klasor ?? "";
+            }
+            catch { return ""; }
+        }
+
+        string acilacak = "";
+        /// <summary>Başka sayfadan gelindi: öğrenci listedeyse hemen, değilse liste okununca seçilir.</summary>
+        public void Goster(string ad) { acilacak = ad; BekleyeniAc(); }
+        void BekleyeniAc()
+        {
+            if (acilacak == "") return;
+            var s = satirlar.FirstOrDefault(x => PvYazi.AyniAd(x.Kisi.Ad, acilacak)); if (s == null) return;
+            var ad = acilacak; acilacak = "";
+            if (s.Evde != evde) Bolum(s.Evde);
+            Sec(ad);
         }
 
         /// <summary>Öğrenciyi, hangi bölüm ve sekmedeyse orada gösterir.</summary>

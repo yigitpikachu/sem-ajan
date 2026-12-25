@@ -139,7 +139,7 @@ namespace Sem.Rapor
                 v.Veliler.TryGetValue(kaynak, out var x);
                 // TC sonradan öğrenildiyse ad anahtarlı kayıt TC'ye taşınır
                 if (kaynak != a) { v.Veliler.Remove(kaynak); v.Veliler[a] = x; VeliKaydet(); }
-                r["ad"] = x?.Ad ?? ""; r["tel"] = x?.Tel ?? ""; r["adres"] = x?.Adres ?? ""; r["elle"] = x != null && x.Elle ? "1" : "0";
+                r["ad"] = x?.Ad ?? ""; r["tel"] = Mantik.Bicim.Telefon(x?.Tel); r["adres"] = Mantik.Bicim.Adres(x?.Adres); r["elle"] = x != null && x.Elle ? "1" : "0";
             }
             return r;
         }
@@ -191,7 +191,7 @@ namespace Sem.Rapor
             lock (veliKilit)
             {
                 var a = VeliAnahtar(tc, ad);
-                var yeni = new VeliKaydi { Ad = RaporOkuyucu.AdDuzelt((vAd ?? "").Trim()), Tel = (tel ?? "").Trim(), Adres = System.Text.RegularExpressions.Regex.Replace((adres ?? "").Trim(), @"\s+", " "), Elle = true, Zaman = Simdi() };
+                var yeni = new VeliKaydi { Ad = RaporOkuyucu.AdDuzelt((vAd ?? "").Trim()), Tel = Mantik.Bicim.Telefon(tel), Adres = Mantik.Bicim.Adres(adres), Elle = true, Zaman = Simdi() };
                 if (yeni.Ad.Length > 80 || yeni.Tel.Length > 40 || yeni.Adres.Length > 300) return Mesaj.Hata("Bilgi çok uzun.");
                 if (v.Veliler.TryGetValue(a, out var eski)) yeni.Tarih = eski.Tarih;
                 v.Veliler[a] = yeni; // boşsa da kalır: "Elle" işareti rapordan yeniden doldurmayı engeller

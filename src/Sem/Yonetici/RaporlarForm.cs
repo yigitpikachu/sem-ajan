@@ -1,4 +1,4 @@
-﻿// Rapor arşivi (ÇÖZGER / RAM): veri, bağlantı (panel ya da Raporlar penceresi), ortak görünüm (arama + tablo),
+// Rapor arşivi (ÇÖZGER / RAM): veri, bağlantı (panel ya da Raporlar penceresi), ortak görünüm (arama + tablo),
 // panel sayfası, "Sem Raporlar" penceresi, kurulum sihirbazı, kontrol / düzeltme penceresi.
 using System;
 using System.Collections.Generic;
@@ -417,7 +417,7 @@ namespace Sem.Yonetici
         readonly Giris ara;
         readonly List<Hap> haplar = new List<Hap>(); readonly Hap diger; readonly List<Hap> tasan = new List<Hap>();
         readonly HashSet<Hap> gizli = new HashSet<Hap>();
-        readonly Panel ogrBar; readonly Label ogrAd, ogrAlt; string ogrenciTc = ""; // öğrenci geçmişi görünümü
+        readonly Panel ogrBar; readonly Label ogrAd, ogrAlt; readonly Buton pvBtn; string pvOgrenci = ""; string ogrenciTc = ""; // öğrenci geçmişi görünümü
         readonly Buton geriAl; string geriAlId = "";
         readonly TabloBaslik tbas;
         readonly RaporTablosu tablo;
@@ -441,6 +441,9 @@ namespace Sem.Yonetici
         /// <summary>Üst şeritteki kısa bilgi ("20 rapor, 16 öğrenci").</summary>
         public string BaslikBilgi { get; private set; } = "";
         public event Action BaslikDegisti;
+        /// <summary>(TC, ad) → Polis Vakfı'ndaki öğrenci adı; yoksa "".</summary>
+        public Func<string, string, string> PolisBul;
+        public Action<string> PolisAc;
 
         public RaporGorunumu(Func<IRaporKanal> kanalBul, bool panelde, Action ayarlar, Action<string, int> kaydet)
         {
@@ -495,12 +498,16 @@ namespace Sem.Yonetici
             ogrAd = Yazi.Etiket("", Tema.Pt.Govde, true, Renk.Yazi, false); ogrAd.AutoEllipsis = true;
             ogrAlt = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); ogrAlt.AutoEllipsis = true;
             ogrAd.TextAlign = ogrAlt.TextAlign = ContentAlignment.MiddleLeft;
-            ogrBar.Controls.AddRange(new Control[] { geriBtn, ogrAd, ogrAlt });
+            pvBtn = new Buton("Polis Vakfı", Ik.Belge, ButonTuru.Ikincil) { Height = Tema.S(30), Visible = false };
+            pvBtn.Click += (s, e) => PolisAc?.Invoke(pvOgrenci);
+            ogrBar.Controls.AddRange(new Control[] { geriBtn, ogrAd, ogrAlt, pvBtn });
             ogrBar.Layout += (s, e) =>
             {
-                int bos = ogrBar.Width - geriBtn.Right - Tema.S(16);
+                int sag = ogrBar.Width - (pvOgrenci != "" ? pvBtn.Width + Tema.S(8) : 0);
+                pvBtn.Location = new Point(ogrBar.Width - pvBtn.Width, 0);
+                int bos = sag - geriBtn.Right - Tema.S(16);
                 ogrAd.SetBounds(geriBtn.Right + Tema.S(14), 0, Math.Min(Math.Max(Tema.S(60), bos * 6 / 10), TextRenderer.MeasureText(ogrAd.Text, ogrAd.Font).Width + Tema.S(4)), Tema.S(30));
-                ogrAlt.SetBounds(ogrAd.Right + Tema.S(8), 0, Math.Max(0, ogrBar.Width - ogrAd.Right - Tema.S(8)), Tema.S(30));
+                ogrAlt.SetBounds(ogrAd.Right + Tema.S(8), 0, Math.Max(0, sag - ogrAd.Right - Tema.S(8)), Tema.S(30));
             };
 
             tbas = new TabloBaslik();
@@ -925,6 +932,9 @@ namespace Sem.Yonetici
                 var ilk = liste.FirstOrDefault();
                 ogrAd.Text = ilk?.Ad ?? "";
                 ogrAlt.Text = string.Join(", ", new[] { "RAM", "ÇÖZGER" }.Select(t => (t, n: liste.Count(k => k.Tur == t))).Where(z => z.n > 0).Select(z => z.n + " " + z.t)) + " raporu" + (ilk != null && ilk.Tc != "" && !ilk.Tc.StartsWith("AD:") ? ", TC " + ilk.Tc : "");
+                // Aynı öğrencinin Polis Vakfı kaydı varsa oraya geçiş (yalnız yönetim panelinde)
+                var pv = PolisBul != null && ilk != null ? PolisBul(ilk.Tc, ilk.Ad) : "";
+                pvOgrenci = pv; pvBtn.Visible = pv != "";
                 ogrBar.PerformLayout();
             }
             alt.Sag = ogr ? "En yenisi üstte" : filtre == "sure"
@@ -1577,6 +1587,8 @@ namespace Sem.Yonetici
     // ================================================================== Panel sayfası (Merkez > Raporlar)
     class RaporlarForm : ModernForm
     {
+        /// <summary>Öğrenci profilinden Polis Vakfı sayfasına geçiş (ana pencere bağlar).</summary>
+        public Action<string> PolisAc;
         readonly RaporGorunumu gor;
         internal RaporGorunumu Gorunum => gor;
         public RaporlarForm(List<Pc> pcler, YonetimAyar ayarlar, Action<string, int> kaydet) : base("Raporlar", 880, 580)
@@ -1603,6 +1615,8 @@ namespace Sem.Yonetici
                         : ("Rapor bilgisayarı kapalı", (pcler.FirstOrDefault(p => string.Equals(p.Ad, ayarlar.RaporPc, StringComparison.OrdinalIgnoreCase))?.Baslik ?? ayarlar.RaporPc) + " açıldığında raporlar burada görünür. Bu arada gruba atılanlar kaybolmaz.", false),
                 KurYazisi = () => ayarlar.RaporPc != "" ? "Yedekten kur" : "Kur",
                 Kurulu = () => ayarlar.RaporPc != "",
+                PolisBul = PolisVakfiForm.OgrenciAdi,
+                PolisAc = ad => PolisAc?.Invoke(ad),
             };
             Icerik.Controls.Add(gor);
         }

@@ -28,8 +28,8 @@ namespace Sem.PolisVakfi
                 l.Add(new PvKisi
                 {
                     Ad = PvMantik.AdBicimi((string)e.Attribute("ad")), Tc = (string)e.Attribute("tc") ?? "", Veli = PvMantik.AdBicimi((string)e.Attribute("veli")),
-                    VeliTc = (string)e.Attribute("veliTc") ?? "", Sicil = (string)e.Attribute("sicil") ?? "", Telefon = (string)e.Attribute("telefon") ?? "",
-                    Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1", Eklenme = (string)e.Attribute("eklenme") ?? "", Adres = (string)e.Attribute("adres") ?? ""
+                    VeliTc = (string)e.Attribute("veliTc") ?? "", Sicil = (string)e.Attribute("sicil") ?? "", Telefon = Mantik.Bicim.Telefon((string)e.Attribute("telefon")),
+                    Not = (string)e.Attribute("not") ?? "", Pasif = ((string)e.Attribute("pasif") ?? "") == "1", Eklenme = (string)e.Attribute("eklenme") ?? "", Adres = Mantik.Bicim.Adres((string)e.Attribute("adres"))
                 });
             return l;
         }
@@ -142,7 +142,7 @@ namespace Sem.PolisVakfi
             if (k == null) return false;
             bool degisti = false;
             if (k.Veli == "" && !string.IsNullOrWhiteSpace(veli)) { k.Veli = PvMantik.AdBicimi(veli); degisti = true; }
-            if (k.Telefon == "" && !string.IsNullOrWhiteSpace(telefon)) { k.Telefon = telefon.Trim(); degisti = true; }
+            if (k.Telefon == "" && !string.IsNullOrWhiteSpace(telefon)) { k.Telefon = Mantik.Bicim.Telefon(telefon); degisti = true; }
             if (k.Adres == "" && !string.IsNullOrWhiteSpace(adres)) { k.Adres = adres.Trim(); degisti = true; }
             if (degisti) Kaydet(kok, liste);
             return degisti;
@@ -167,7 +167,7 @@ namespace Sem.PolisVakfi
                         Directory.Move(klasor, hedef);
                     }
                 }
-                k.Ad = PvMantik.AdBicimi(yeni.Ad); k.Tc = yeni.Tc; k.Veli = PvMantik.AdBicimi(yeni.Veli); k.VeliTc = yeni.VeliTc; k.Sicil = yeni.Sicil; k.Telefon = yeni.Telefon.Trim(); k.Not = yeni.Not; k.Adres = (yeni.Adres ?? "").Trim();
+                k.Ad = PvMantik.AdBicimi(yeni.Ad); k.Tc = yeni.Tc; k.Veli = PvMantik.AdBicimi(yeni.Veli); k.VeliTc = yeni.VeliTc; k.Sicil = yeni.Sicil; k.Telefon = Mantik.Bicim.Telefon(yeni.Telefon); k.Not = yeni.Not; k.Adres = Mantik.Bicim.Adres(yeni.Adres);
                 Kaydet(kok, liste);
                 return null;
             }

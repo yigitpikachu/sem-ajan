@@ -791,7 +791,7 @@ namespace Sem.Yonetici
                 else if (i == 9) f = new PolisVakfiForm((s, t) => Kaydet(s, t), () => { lock (pcKilit) return pcler.ToList(); }, () => ayarlar.RaporPc, evde);
                 else f = new LisansForm(h);
                 SayfaIcerigi(sayfalar[i], f);
-                if (f is RaporlarForm rf) RaporUstu(rf);
+                if (f is RaporlarForm rf) { rf.PolisAc = ad => { SayfaGoster(9); PolisSayfasi?.Goster(ad); }; RaporUstu(rf); }
                 if (f is IUstluSayfa us) SayfaUstu(sayfalar[i], us);
                 if (f is PolisVakfiForm pf) { pf.BaslikDegisti += () => PolisBasligi(pf); PolisUstu(pf); }
                 if (i == 5) SorunRozeti();

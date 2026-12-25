@@ -89,6 +89,8 @@ namespace Sem.Yonetici
     {
         public readonly Label Etiket, Alt; public readonly Giris Kutu;
         string yardim;
+        /// <summary>Alandan çıkınca telefon "05xx xxx xx xx" biçimine getirilir.</summary>
+        public void TelefonBicimi() => Kutu.Kutu.Leave += (s, e) => { var y = Sem.Mantik.Bicim.Telefon(Kutu.Text); if (y != Kutu.Text.Trim()) Kutu.Text = y; };
         public FormAlan(Control kap, string etiket, string metin, string ipucu, int x, int y, int w, string yardim = "", int satir = 1)
         {
             this.yardim = yardim;
@@ -418,7 +420,7 @@ namespace Sem.Yonetici
                 u.SetBounds(off, y, g, Tema.S(22)); Icerik.Controls.Add(u); y += Tema.S(32);
             }
             veli = new FormAlan(Icerik, "Veli adı soyadı", vAd, "Ör. Ayşe Yılmaz", off, y, g); y = veli.Son;
-            tel = new FormAlan(Icerik, "Telefon", vTel, "05xx xxx xx xx", off, y, g); y = tel.Son;
+            tel = new FormAlan(Icerik, "Telefon", vTel, "05xx xxx xx xx", off, y, g); tel.TelefonBicimi(); y = tel.Son;
             adres = new FormAlan(Icerik, "Adres", vAdres, "Mahalle, sokak, no, ilçe", off, y, g, "Yalnız rapor bilgisayarında saklanır.", 3); y = adres.Son;
             tel.Kutu.TextChanged += (s, e) => TelBak(); TelBak();
             durum = Yazi.Etiket("", Tema.Pt.Govde, false, Renk.Yazi2, false); durum.SetBounds(off, y, g, Tema.S(40)); Icerik.Controls.Add(durum);

@@ -200,6 +200,13 @@ namespace Sem.Arayuz
                 f.CreateControl(); f.Gorunum.OnizlemeOgrenci("r2"); f.Gorunum.OnizlemeFoto(SahteFoto());
                 return Pencere(f);
             }));
+            l.Add(("33c-raporlar-profil-pv", () =>
+            {
+                RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();
+                var f = new RaporPenceresi(null);
+                f.CreateControl(); f.Gorunum.PolisBul = (tc, ad) => ad; f.Gorunum.OnizlemeOgrenci("r2"); f.Gorunum.OnizlemeFoto(SahteFoto());
+                return Pencere(f);
+            }));
             l.Add(("34-raporlar-suresi-yaklasan", () =>
             {
                 RaporGorunumu.OnizlemeDurum = SahteRaporDurumu();

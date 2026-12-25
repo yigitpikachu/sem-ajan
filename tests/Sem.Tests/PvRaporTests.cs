@@ -131,7 +131,7 @@ namespace Sem.Tests
                 var k = PvDepo.Yukle(kok).Single();
                 Assert.Equal("Elif Sınama", k.Veli);
                 Assert.Equal("0555 000 00 00", k.Telefon);
-                Assert.Equal("Deneme Mah. 1. Sk. No 2", k.Adres);
+                Assert.Equal("Deneme Mah. 1. Sk. No:2", k.Adres);
                 Assert.False(PvDepo.Doldur(kok, "10000000146", "Başka", "1", "2"));
             }
             finally { Directory.Delete(kok, true); }

@@ -1505,7 +1505,7 @@ namespace Sem.Rapor
             {
                 k.Tur = tur; k.Ad = ad; k.Tc = tc; k.AdKaynak = "elle";
                 k.AltTur = tur == "RAM" ? RaporOkuyucu.AltTurNormal(m["alt"]) : "";
-                if (m.Alan.ContainsKey("no")) k.No = m["no"].Trim();
+                if (m.Alan.ContainsKey("no")) k.No = Mantik.Bicim.RaporNo(m["no"]);
                 k.Tarih = m["tarih"]; k.Bitis = m["bitis"]; k.Surekli = m["surekli"] == "1";
                 k.Neden = ""; k.Metin = ""; k.Durum = "";
                 // Elle düzeltilen: liste uyuşmazlığı yeniden bakılır; tarih/süre eksikse işaret kalır
