@@ -28,7 +28,7 @@ namespace Sem
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Arayuz.Gorunus.Baslat();
+            Arayuz.Gorunus.Baslat(dinle: mod != "/yonetim"); // panel önce kendi ayarlarını yapar, sonra dinler
 
             // Geliştirici önizlemesi (Linux'ta ekran görüntüsü): yalnız SEM_ONIZLEME=1 ortam değişkeniyle
             if (mod == "/raporoku" && Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1")
@@ -106,6 +106,7 @@ namespace Sem
                     GorevCubugu.PaneliHazirla();
                     // Panel sessizce çökmesin: hata panel.log'a yazılır; arka plan iş parçacığında çökerse kendini yeniden açar
                     Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                    Arayuz.Gorunus.Dinle();
                     Application.ThreadException += (s, e) => PanelHatasi("hata (ekran): " + e.Exception);
                     AppDomain.CurrentDomain.UnhandledException += (s, e) =>
                     {

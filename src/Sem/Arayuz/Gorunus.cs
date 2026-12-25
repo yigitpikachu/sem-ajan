@@ -36,12 +36,21 @@ namespace Sem.Arayuz
 
         static Dinleyici dinleyici; static int ileti;
 
-        /// <summary>İlk pencere açılmadan bir kez çağrılır.</summary>
-        public static void Baslat()
+        /// <summary>İlk pencere açılmadan bir kez çağrılır. dinle: false ise değişiklikleri izleyen gizli pencere sonra Dinle ile açılır.</summary>
+        public static void Baslat(bool dinle = true)
         {
             if (onizleme != null) { if (onizleme == "koyu") { Secim = GorunusSecimi.Koyu; Renk.Takim = RenkTakimi.Koyu; } if (windows) SistemiAyarla(); return; }
             Secim = Oku(); Renk.Takim = Istenen(); SistemiAyarla();
-            if (!windows) return;
+            if (dinle) Dinle();
+        }
+
+        /// <summary>
+        /// Gizli bir pencere açar. İlk pencereden önce yapılması gereken ayarlar (Application.SetUnhandledExceptionMode, uygulama kimliği)
+        /// bundan önce yapılmalıdır; sonraya kalırsa program açılışta hata verip kapanır.
+        /// </summary>
+        public static void Dinle()
+        {
+            if (!windows || onizleme != null || dinleyici != null) return;
             try { ileti = RegisterWindowMessage("SemGorunumDegisti"); dinleyici = new Dinleyici(); } catch { }
         }
 
