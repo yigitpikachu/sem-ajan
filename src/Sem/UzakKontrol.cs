@@ -99,6 +99,8 @@ namespace Sem.Ajan
             Region = Region.FromHrgn(Hap.Bolge(Width, Height));
         }
 
+        // Zemin BackColor'dan değil buradan: açık görünümde yazı rengiyle aynı olduğu için canlı geçişte yanlış renge çevrilirdi
+        protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(Renk.HapZemin);
         protected override void OnPaint(PaintEventArgs e) => Hap.Ciz(e.Graphics, Width, Height, Metin, "");
     }
 
@@ -130,6 +132,8 @@ namespace Sem.Ajan
             t.Start();
         }
 
+        // Zemin BackColor'dan değil buradan: açık görünümde yazı rengiyle aynı olduğu için canlı geçişte yanlış renge çevrilirdi
+        protected override void OnPaintBackground(PaintEventArgs e) => e.Graphics.Clear(Renk.HapZemin);
         protected override void OnPaint(PaintEventArgs e) => Hap.Ciz(e.Graphics, Width, Height, metin, Ik.Goz);
     }
 

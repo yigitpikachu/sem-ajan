@@ -389,7 +389,7 @@ namespace Sem.Yonetici
             liste.Doldur(l.Select(c =>
             {
                 DateTime d; Izleme.Zaman(c[5], out d); bool s = Simdi(d), yeni = c[6] == "y"; if (s) agda++;
-                return new TabloSatiri(c, new Hucre(CihazAdi(c) + (yeni ? " (yeni)" : ""), null, yeni), new Hucre(c[1], null, false, IpSira(c[1])), new Hucre(s ? "Şu an ağda" : Merkez.Kisa(d), null, false, d)) { Nokta = yeni ? Renk.Turuncu : s ? Renk.Yesil : Renk.Cizgi, Soluk = !s && !yeni };
+                return new TabloSatiri(c, new Hucre(CihazAdi(c) + (yeni ? " (yeni)" : ""), null, yeni), new Hucre(c[1], null, false, IpSira(c[1])), new Hucre(s ? "Şu an ağda" : Merkez.Kisa(d), null, false, d)) { Nokta = yeni ? Renk.Turuncu : s ? Renk.Yesil : Renk.AlanKenar, Soluk = !s && !yeni };
             }).ToList());
             for (int i = 0; secim != null && i < liste.Liste.Items.Count; i++) if (((string[])((TabloSatiri)liste.Liste.Items[i]).Etiket)[0] == secim) { liste.Liste.SelectedIndex = i; break; }
             sekme.Sayi(1, l.Count.ToString());
@@ -552,7 +552,7 @@ namespace Sem.Yonetici
             liste.Doldur(kayitlar.Select(x =>
             {
                 DateTime z; Izleme.Zaman(x.Zaman, out z); bool g = x.Durum == "goruldu"; var not = x.Not.Trim().Replace("\r", " ").Replace("\n", " ");
-                return new TabloSatiri(Anahtar(x), new Hucre(x.Pc, null, !g), not == "" ? "Yalnız ekran görüntüsü" : not, new Hucre(Merkez.Kisa(z), null, false, z)) { Nokta = g ? Renk.Cizgi : Renk.Turuncu };
+                return new TabloSatiri(Anahtar(x), new Hucre(x.Pc, null, !g), not == "" ? "Yalnız ekran görüntüsü" : not, new Hucre(Merkez.Kisa(z), null, false, z)) { Nokta = g ? Renk.AlanKenar : Renk.Turuncu };
             }));
             bool var_ = kayitlar.Count > 0; liste.Visible = ayrinti.Visible = var_; bos.Visible = !var_;
             Diz(); if (var_) Merkez.IlkiniSec(liste); ayrinti.Kur(Secili);

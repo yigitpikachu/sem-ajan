@@ -137,7 +137,7 @@ namespace Sem.Arayuz
             public void Gez(object kok)
             {
                 sira.Push(kok);
-                while (sira.Count > 0) { var o = sira.Pop(); if (o != null && !o.GetType().IsValueType && gezilen.Add(o)) try { Isle(o); } catch (InvalidOperationException) { } } // başka iş parçacığı listeyi değiştirdi
+                while (sira.Count > 0) { var o = sira.Pop(); if (o != null && !o.GetType().IsValueType && gezilen.Add(o)) try { Isle(o); } catch { } } // başka iş parçacığı listeyi değiştirdi ya da öğe sildi: öteki nesneler yine çevrilir
             }
 
             void Isle(object o)
