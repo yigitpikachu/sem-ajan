@@ -73,10 +73,11 @@ namespace Sem.Arayuz
                 l.Add(("74d-not-panel-yaz" + ek, () => Panel(9, "ornek0", false)));
                 l.Add(("74e-not-hizli" + ek, () => Panel(0, "", true)));
             }
-            Bitmap Pencere_(int kac, Action<NotlarForm> yap = null) => NotOrtami(kac, () => { if (kac > 0) NotDeposu.KartDegistir(k => k.Acik = true); var f = new NotlarForm(); return Canli(f, 300, () => { yap?.Invoke(f); Pompala(100); }); });
+            Bitmap Pencere_(int kac, Action<NotlarForm> yap = null, bool oteki = false) => NotOrtami(kac, () => { if (oteki) NotlarForm.OnizlemePcler = new List<(string, string)>(); if (kac > 0) NotDeposu.KartDegistir(k => k.Acik = true); var f = new NotlarForm(); return Canli(f, 300, () => { yap?.Invoke(f); Pompala(100); }); });
             l.Add(("74f-notlar", () => Pencere_(9)));
             l.Add(("74g-notlar-ara", () => Pencere_(9, f => f.OnizlemeAra("0212"))));
             l.Add(("74h-notlar-bos", () => Pencere_(0)));
+            l.Add(("74h2-notlar-oteki", () => Pencere_(9, null, true)));
             l.Add(("74i-notlar-silinenler", () => Pencere_(9, f => f.OnizlemeBolum(1))));
             l.Add(("74j-not-gonder", () => Pencere(new NotGonderForm(new NotKaydi { Id = "a", Metin = "Cuma 16.00 toplantı" }, SahtePcler().Where(p => p.Ad != "MUDUR").Select(p => (p.Ad, p.Baslik)).ToList()))));
         }
@@ -122,6 +123,13 @@ namespace Sem.Arayuz
             {
                 NotDeposu.MetinYaz("cok", "Kargo\n0532 000 00 11\nTR00 0000 0000 0000 0000 0000 01\nornek@ornek.com", null); var h = NotKartHali.Kur(NotDeposu.Liste(), false); NotKartiCizim.Ciz(h, 700, out var boy).Dispose();
                 var c = h.Bolgeler.Where(b => b.Tur == NotBolge.Kopya).ToList(); Beklenen("kartta telefon, IBAN ve e-posta düğmesinin üçü de sığar", c.Count == 3 && c.All(b => b.Alan.Right < boy.Width && b.Alan.Bottom < boy.Height));
+            });
+            NotOrtami(1, () =>
+            {
+                Beklenen("yönetim bilgisayarında F8 açık gelir", NotDeposu.Kart().Kisayol == (int)Keys.F8);
+                NotlarForm.OnizlemePcler = new List<(string, string)>(); NotDeposu.KartDegistir(k => k.X = 5); Beklenen("öbür bilgisayarda kapalı gelir", NotDeposu.Kart().Kisayol == 0);
+                NotDeposu.KartDegistir(k => k.Kisayol = (int)Keys.F8); Beklenen("öbür bilgisayarda açılınca açık kalır", NotDeposu.Kart().Kisayol == (int)Keys.F8);
+                NotlarForm.OnizlemePcler = SahtePcler().Select(p => (p.Ad, p.Baslik)).ToList(); NotDeposu.KartDegistir(k => k.Kisayol = 0); Beklenen("yönetimde kapatılınca kapalı kalır", NotDeposu.Kart().Kisayol == 0);
             });
             Beklenen("kısayol: F8 olur, tek harf ve F5 olmaz", NotKisayolu.Uygunsuz(Keys.F8) == null && NotKisayolu.Uygunsuz(Keys.N) != null && NotKisayolu.Uygunsuz(Keys.Control | Keys.C) != null && NotKisayolu.Uygunsuz(Keys.F5) != null);
             Beklenen("kısayol: Alt + N olur", NotKisayolu.Uygunsuz(Keys.Alt | Keys.N) == null);

@@ -22,6 +22,8 @@ namespace Sem
             if (mod == "/guncelle") return Kurulum.KendiniGuncelle();
 
             Mantik.NotDeposu.AnaKlasor = () => Yonetici.Depo.Klasor;
+            // F8 yalnız yönetim bilgisayarında açık gelir; ötekiler isterse Notlar penceresinden açar
+            Mantik.NotDeposu.VarsayilanKisayol = () => Yonetici.NotlarForm.Pcler().Count > 0 ? Mantik.NotKartDurumu.F8 : 0;
             Mantik.NotDeposu.GelenDosya = () => System.IO.Path.Combine(AjanAyar.OrtakKlasor, "notlar.txt");
 
             Application.EnableVisualStyles();

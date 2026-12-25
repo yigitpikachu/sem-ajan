@@ -207,7 +207,7 @@ namespace Sem.Yonetici
                 Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), ustunde && !dinliyor ? Renk.Hover : Renk.Yuzey, dinliyor ? Renk.Mavi : Renk.CizgiKoyu); Tema.YaziCiz(g, s, f, dinliyor ? Renk.Vurgu : Renk.Yazi, r, StringAlignment.Center);
                 if (OdakGorunur && !dinliyor) Tema.OdakCiz(g, r, Tema.S(Olcu.Yaricap));
                 float o = Height / 2f, yg = r.X - Tema.S(10); Tema.YaziCiz(g, "Hızlı not kısayolu", f, Renk.Yazi, new RectangleF(0, o - Tema.S(19), yg, Tema.S(20)));
-                Tema.YaziCiz(g, hata != "" ? hata : dinliyor ? "Esc: vazgeç, Sil: kapat" : "Her yerden boş not açar.", Tema.Yazi(Tema.Pt.Ikincil), hata != "" ? Renk.HataKoyu : Renk.Yazi2, new RectangleF(0, o + Tema.S(1), yg, Tema.S(18)));
+                Tema.YaziCiz(g, hata != "" ? hata : dinliyor ? "Esc: vazgeç, Sil: kapat" : secili == 0 ? "Açmak için tıklayıp F8'e basın." : "Her yerden boş not açar.", Tema.Yazi(Tema.Pt.Ikincil), hata != "" ? Renk.HataKoyu : Renk.Yazi2, new RectangleF(0, o + Tema.S(1), yg, Tema.S(18)));
             }
         }
     }

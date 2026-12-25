@@ -15,8 +15,10 @@ namespace Sem.Mantik
     {
         public bool Acik; public int? X, Y;
         /// <summary>Hızlı not kısayolu (WinForms Keys değeri; 0 = kapalı). Hata: başka program kullandığı için alınamadı.</summary>
-        public int Kisayol = VarsayilanKisayol; public bool KisayolHata;
-        public const int VarsayilanKisayol = 0x77; // F8: tek tuş, Office ve tarayıcıda pek kullanılmaz
+        public int Kisayol { get => KisayolSecimi ?? NotDeposu.VarsayilanKisayol(); set => KisayolSecimi = value; }
+        /// <summary>Kullanıcının seçimi; null: hiç seçilmedi, bilgisayarın varsayılanı geçerli.</summary>
+        public int? KisayolSecimi; public bool KisayolHata;
+        public const int F8 = 0x77; // tek tuş, Office ve tarayıcıda pek kullanılmaz
         /// <summary>Yönetimden gelen notlardan: daha önce haber verilenler, kaldırılanlar, masaüstünde gösterilmeyenler.</summary>
         public HashSet<string> Gorulen = new HashSet<string>(), Kaldirilan = new HashSet<string>(), Gizli = new HashSet<string>();
     }
@@ -26,6 +28,8 @@ namespace Sem.Mantik
         /// <summary>Kullanıcının Sem klasörü ve yönetimin gönderdiği notların dosyası (program açılırken verilir; önizleme ve testte başka klasör).</summary>
         public static Func<string> AnaKlasor = () => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sem");
         public static Func<string> GelenDosya = () => null;
+        /// <summary>Hiç seçilmemişken hızlı not tuşu. 0: kapalı, tuş alınmaz ve başka programlar kullanır.</summary>
+        public static Func<int> VarsayilanKisayol = () => 0;
 
         static string Klasor => Path.Combine(AnaKlasor(), "notlar");
         static string Yol(string id) => Path.Combine(Klasor, id + ".not");
@@ -165,7 +169,7 @@ namespace Sem.Mantik
         public static void KartDegistir(Action<NotKartDurumu> f) => Kilitli(() =>
         {
             var d = Kart(); f(d); Func<int?, string> s = i => i?.ToString(CultureInfo.InvariantCulture) ?? "";
-            DiskeYaz(KartDosya, string.Join("\n", "acik=" + (d.Acik ? 1 : 0), "x=" + s(d.X), "y=" + s(d.Y), "kisayol=" + s(d.Kisayol), "kisayol_hata=" + (d.KisayolHata ? 1 : 0), "gorulen=" + string.Join(";", d.Gorulen), "kaldirilan=" + string.Join(";", d.Kaldirilan), "gizli=" + string.Join(";", d.Gizli), "")); return 0;
+            DiskeYaz(KartDosya, string.Join("\n", "acik=" + (d.Acik ? 1 : 0), "x=" + s(d.X), "y=" + s(d.Y), "kisayol=" + s(d.KisayolSecimi), "kisayol_hata=" + (d.KisayolHata ? 1 : 0), "gorulen=" + string.Join(";", d.Gorulen), "kaldirilan=" + string.Join(";", d.Kaldirilan), "gizli=" + string.Join(";", d.Gizli), "")); return 0;
         });
 
         /// <summary>Kartın okuduğu yerlerin değişme zamanı: değişmediyse hiçbir not açılmaz (her yazış klasörün zamanını da değiştirir).</summary>
