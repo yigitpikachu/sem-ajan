@@ -67,7 +67,18 @@ namespace Sem.Yonetici
         internal static string UzakKlasor;
         public static string UzakDosya => Path.Combine(UzakKlasor ?? Sem.Ajan.AjanAyar.OrtakKlasor, "isler.txt");
         public static bool UzakVar => File.Exists(UzakDosya);
-        public static List<IsKaydi> UzakOku() => IsMantik.Oku(File.ReadAllLines(UzakDosya, System.Text.Encoding.UTF8));
+        public static List<IsKaydi> UzakOku()
+        {
+            if (!UzakVar) return new List<IsKaydi>();
+            var l = IsMantik.Oku(File.ReadAllLines(UzakDosya, System.Text.Encoding.UTF8)); foreach (var k in l) k.Gonderilen = true; return l;
+        }
+
+        /// <summary>İşi listeye ekler. kartAc: listenin ilk işiyse kart kendiliğinden açılır; sonra kapatılırsa kapalı kalır.</summary>
+        public static void Ekle(IsKaydi k, bool kartAc)
+        {
+            bool ilk = false; Degistir(l => { ilk = l.Count == 0; l.Add(k); });
+            if (ilk && kartAc) { var d = Kart(); if (!d.Acik) KartYaz(true, d.X, d.Y, d.Genis); }
+        }
 
         /// <summary>Kartın okuduğu dosyaların değişme zamanları: değişmediyse hiçbiri açılmaz.</summary>
         public static string KartDamgasi() =>

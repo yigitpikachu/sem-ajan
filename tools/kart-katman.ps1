@@ -27,8 +27,8 @@ $depo = $asm.GetType("Sem.Yonetici.IslerDeposu"); $depo.GetField("Klasor", $st).
 $b = Get-Date
 [IO.File]::WriteAllLines("$veri\isler.txt", [string[]]@("# yapilacaklar", ("1`tSGK bildirgesi`t{0:yyyy-MM-dd}`taylik`t3`t" -f $b), ("2`tServis muayenesi`t{0:yyyy-MM-dd}`tyillik`t3`t" -f $b.AddDays(40))))
 [IO.File]::WriteAllLines("$veri\isler-kart.txt", [string[]]@("acik=1"))
-$tur = $asm.GetType("Sem.Ajan.IsKarti")
-$kart = [Activator]::CreateInstance($tur, [object[]]@($false, $null)); $tur.GetMethod("Ac").Invoke($kart, @()) | Out-Null
+$script:ekle = 0; $script:giden = ""; $tur = $asm.GetType("Sem.Ajan.IsKarti")
+$kart = [Activator]::CreateInstance($tur, [object[]]@([Action]{ $script:ekle++ }, [Func[string,DateTime,bool]]{ param($i, $g) $script:giden += $i; $true })); $tur.GetMethod("Ac").Invoke($kart, @()) | Out-Null
 function Bekle([int]$ms) { $s = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $s) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 } }
 $script:hata = 0; $script:no = 0
 function Bak([string]$ad, [bool]$gorunmeli) {
@@ -68,5 +68,10 @@ $h = $kart.Height; Tikla "Ac" ""; Bekle 600; Say "genişledi ($h -> $($kart.Heig
 Tikla "Isaret" "1"; Bekle 1500; Say "geri al süresinde yazılmadı" (!(Yapildi)); Bak "işaretli" $true
 Tikla "GeriAl" "1"; Bekle 5500; Say "geri alındı" (!(Yapildi))
 Tikla "Isaret" "1"; Bekle 6200; Say "yapıldı listeye yazıldı" (Yapildi); Bak "yapıldıktan sonra" $true
+# Yönetimin gönderdiği iş, kendi işlerinin yanında
+New-Item -ItemType Directory -Force "$veri\yok" | Out-Null; [IO.File]::WriteAllLines("$veri\yok\isler.txt", [string[]]@("# P:1", ("u`tGönderilen iş`t{0:yyyy-MM-dd}`ttek`t3`t`t" -f $b.AddDays(2))))
+$tur.GetMethod("Denetle").Invoke($kart, @()) | Out-Null; Bekle 1000; Bak "gönderilen iş" $true; Say "gönderilen iş varken kapatılamaz" (!($tur.GetField("veri", [Reflection.BindingFlags]"Instance,NonPublic").GetValue($kart).Kapanir))
+$once = [IO.File]::ReadAllText("$veri\isler.txt"); Tikla "Isaret" "u"; Bekle 6200; Say "gönderilen iş hizmete bildirildi: $($script:giden)" ($script:giden -eq "u"); Say "kendi listesine dokunulmadı" ([IO.File]::ReadAllText("$veri\isler.txt") -eq $once)
+Tikla "Ekle" ""; Say "artı düğmesi" ($script:ekle -eq 1)
 $kart.Close()
 if ($script:hata) { "$($script:hata) HATA"; exit 1 } else { "Hepsi tamam" }

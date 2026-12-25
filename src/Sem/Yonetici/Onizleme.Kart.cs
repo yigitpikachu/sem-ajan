@@ -45,8 +45,10 @@ namespace Sem.Arayuz
             else
             {
                 kartlar.Add(Kart(KartVerisi.Kur(KartIsleri(true), (2, 5), false, koyu), new KartHali()));
-                var isaretli = new KartHali { FareUstunde = true }; isaretli.Isaretli.Add("1");
-                kartlar.Add(Kart(KartVerisi.Kur(KartIsleri(true), (0, 0), false, koyu), isaretli));
+                var isaretli = new KartHali(); isaretli.Isaretli.Add("1");
+                // Başka bilgisayar: kendi işi ile yönetimin gönderdiği iş birlikte
+                var karma = KartIsleri(true).Where(k => k.Id != "4").ToList(); karma.First(k => k.Id == "2").Ad = "Ayşe'nin BEP dosyası"; karma.First(k => k.Id == "3").Ad = "Dönem sonu gelişim raporları"; karma.First(k => k.Id == "3").Gonderilen = true;
+                kartlar.Add(Kart(KartVerisi.Kur(karma, (0, 0), false, koyu), isaretli));
             }
             int ara = Tema.S(12), kenar = Tema.S(24);
             var r = bos ? new Bitmap(kartlar.Max(x => x.Width) + kenar * 2, kartlar.Sum(x => x.Height) + kenar * 2 + ara * 2) : new Bitmap(kartlar.Sum(x => x.Width) + kenar * 2 + ara, kartlar.Max(x => x.Height) + kenar * 2);

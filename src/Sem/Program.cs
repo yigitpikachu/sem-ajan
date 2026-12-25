@@ -76,6 +76,8 @@ namespace Sem
                 return 0;
             }
 
+            if (mod == "/isler") { Yonetici.IslerForm.Calistir(args.Contains("/ekle")); return 0; }
+
             if (mod == "/gelenler") { Ajan.Gelenler.Calistir(); return 0; }
 
             if (mod == "/yonetim")

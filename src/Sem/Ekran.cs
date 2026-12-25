@@ -34,16 +34,28 @@ namespace Sem.Ajan
 
         IsKarti kart;
         readonly System.Windows.Forms.Timer kartZaman;
+        /// <summary>Yapılacaklar penceresi ayrı süreçte açılır; kapanınca kart hemen yenilenir.</summary>
+        void IslerAc(bool ekle)
+        {
+            try
+            {
+                var p = new System.Diagnostics.Process { StartInfo = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, ekle ? "/isler /ekle" : "/isler") { UseShellExecute = false }, EnableRaisingEvents = true };
+                p.Exited += (s, e) => { try { gizli.BeginInvoke((Action)KartDenetle); } catch (InvalidOperationException) { } p.Dispose(); };
+                p.Start();
+            }
+            catch (Exception e) { Gunluk.Yaz("Yapılacaklar penceresi açılamadı: " + e.Message); }
+        }
+
         string kartHatasi;
         void KartDenetle()
         {
             try
             {
-                // Panelin bilgisayarında kullanıcının açtığı kart; öbürlerinde panelin bu bilgisayara gönderdiği işler
-                bool yerel = Yonetici.IslerDeposu.Kart().Acik, uzak = !yerel && Yonetici.IslerDeposu.UzakVar;
-                if (kart != null && (kart.IsDisposed || !yerel && !uzak || kart.Uzak != uzak)) { if (!kart.IsDisposed) kart.Close(); kart.Dispose(); kart = null; }
-                if (!yerel && !uzak) return;
-                if (kart == null) { kart = new IsKarti(uzak, (id, gun) => { var i = Sem.Mantik.IsMantik.Isaret(id, gun).Split('|'); return Gonder("IS_YAPILDI", i[0], i[1]); }); kart.Ac(); }
+                // Kullanıcı kartı açtıysa ya da yönetim bu bilgisayara iş gönderdiyse görünür
+                bool acik = Yonetici.IslerDeposu.Kart().Acik || Yonetici.IslerDeposu.UzakVar;
+                if (kart != null && (kart.IsDisposed || !acik)) { if (!kart.IsDisposed) kart.Close(); kart.Dispose(); kart = null; }
+                if (!acik) return;
+                if (kart == null) { kart = new IsKarti(() => IslerAc(true), (id, gun) => { var i = Sem.Mantik.IsMantik.Isaret(id, gun).Split('|'); return Gonder("IS_YAPILDI", i[0], i[1]); }); kart.Ac(); }
                 else kart.Denetle();
             }
             catch (Exception e) { if (kartHatasi != e.Message) { kartHatasi = e.Message; Gunluk.Yaz("Yapılacaklar kartı: " + e.Message); } } // bu süreçte yakalanmayan hata pencereleri de düşürür; kart bir sonraki turda yeniden denenir
@@ -56,7 +68,7 @@ namespace Sem.Ajan
             duvarBekci = new System.Windows.Forms.Timer { Interval = 60000 };
             duvarBekci.Tick += (s, e) => { if (duvarKip != "" && (duvarGunu != DateTime.Today || (duvarTon == "otomatik" && Duvar.WindowsKoyu() != duvarKoyuCizildi))) DuvarCiz(); DuvarKontrol(false); };
             duvarBekci.Start();
-            // Yapılacaklar kartı: panelde açıldıysa ya da panel bu bilgisayara iş gönderdiyse
+            // Yapılacaklar kartı: kullanıcı açtıysa ya da yönetim bu bilgisayara iş gönderdiyse
             // İlk bakış oturum açılır açılmaz, sonra 10 saniyede bir (yalnız dosya zamanlarına bakılır)
             kartZaman = new System.Windows.Forms.Timer { Interval = 1500 };
             kartZaman.Tick += (s, e) => { kartZaman.Interval = 10000; KartDenetle(); };
@@ -170,12 +182,13 @@ namespace Sem.Ajan
         ToolStripItem[] paylasimOgeleri = new ToolStripItem[0];
 
         /// <summary>Tepsi menüsünün öğeleri (önizleme de bunu kullanır). Döndürdükleri paylaşım kapalıyken gizlenir.</summary>
-        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar, Action yavas = null)
+        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar, Action yavas = null, Action isler = null)
         {
             var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => paylas());
             var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => klasorAc());
             m.Ekle("Gelenler", Ik.Indir, (s, e) => gelenler());
             m.Ayrac();
+            m.Ekle("Yapılacaklar", Ik.Takvim, (s, e) => isler?.Invoke());
             // Raporlar erişimi verilen bilgisayarlarda masaüstü kısayolunun yanında burada da (kısayol silinse de bulunur)
             raporlar = m.Ekle("Raporlar", Ik.Belge, (s, e) => raporAc());
             m.Ekle("Sorun bildir…", Ik.Uyari, (s, e) => sorun());
@@ -195,7 +208,7 @@ namespace Sem.Ajan
                 tepsi = new NotifyIcon { Icon = ModernForm.UygulamaIkonu };
                 var m = new TepsiMenusu(); ToolStripItem raporlar;
                 paylasimOgeleri = TepsiDoldur(m, PaylasAc, () => KlasorAc(kokKlasor), Gelenler.Ac,
-                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar, YavasBildir);
+                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar, YavasBildir, () => IslerAc(false));
                 raporlar.Visible = RaporErisimiVar();
                 m.Opening += (s, e) => raporlar.Visible = RaporErisimiVar();
                 tepsi.ContextMenuStrip = m;

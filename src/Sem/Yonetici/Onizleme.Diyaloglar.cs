@@ -116,6 +116,8 @@ namespace Sem.Arayuz
                 finally { IslerDeposu.Klasor = eski; }
             }
             l.Add(("73i-yapilacaklar", () => { Bitmap r = null; Isler(() => { var f = new IslerForm(IsPc()); r = Canli(f, 400, () => { f.OnizlemeSec(1); Pompala(50); }); }); return r; }));
+            l.Add(("73i2-yapilacaklar-oteki", () => { Bitmap r = null; Isler(() => { var f = new IslerForm(); r = Canli(f, 400, () => { f.OnizlemeSec(1); Pompala(50); }); }); return r; }));
+            l.Add(("73j2-is-ekle-oteki", () => Pencere(new IsDuzenleForm(null))));
             l.Add(("73j-is-ekle", () => Pencere(new IsDuzenleForm(null, IsPc()))));
             foreach (var koyu in new[] { false, true })
             {

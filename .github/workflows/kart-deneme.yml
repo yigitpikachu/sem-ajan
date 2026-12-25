@@ -1,0 +1,29 @@
+# Geçici: masaüstü kartının pencere sırasını gerçek Windows'ta dener (yayından önce kaldırılır).
+name: Kart denemesi
+on:
+  push:
+    branches: ['claude/project-thread-5s6o1p']
+permissions:
+  contents: read
+jobs:
+  kart:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build src/Sem/Sem.csproj -c Release -v q
+      - run: powershell -ExecutionPolicy Bypass -File tools\kart-katman.ps1 -Cikti kart
+      - if: always()
+        run: powershell -ExecutionPolicy Bypass -File .github\workflows\pencere-deneme.ps1
+      - if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in 3, 14, 15) {
+            $b = New-Object Drawing.Bitmap "$pwd\kart\$n.png"; $k = $b.Clone((New-Object Drawing.Rectangle ($b.Width - 350), 0, 350, 280), $b.PixelFormat); $m = New-Object IO.MemoryStream
+            $k.Save($m, [Drawing.Imaging.ImageFormat]::Png); "RESIM$n " + [Convert]::ToBase64String($m.ToArray())
+          }

@@ -18,6 +18,8 @@ namespace Sem.Mantik
         public DateTime Yapilan;
         /// <summary>İşin kartında ayrıca görüneceği bilgisayarların adları; boşsa yalnız panelin bilgisayarında görünür.</summary>
         public List<string> Pcler = new List<string>();
+        /// <summary>Bu bilgisayara panelden gönderildi (kullanıcının kendi işi değil). Dosyaya yazılmaz.</summary>
+        public bool Gonderilen;
     }
 
     public static class IsMantik

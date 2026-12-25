@@ -19,18 +19,18 @@ namespace Sem.Ajan
         public List<(IsKaydi Is, DateTime Gun)> Yakin = new List<(IsKaydi, DateTime)>(), Ileri = new List<(IsKaydi, DateTime)>();
         public int Gecen, Yaklasan;
         public DateTime Bugun = DateTime.Today;
-        /// <summary>Panelin gönderdiği kart (başka bilgisayar): kapatılamaz, panelden kaldırılır.</summary>
-        public bool Uzak;
+        /// <summary>Yönetimin gönderdiği iş varken kart kapatılamaz.</summary>
+        public bool Kapanir = true;
         public bool Koyu;
 
-        public static KartVerisi Kur(List<IsKaydi> l, (int Gecen, int Yaklasan) rapor, bool uzak, bool koyu) => new KartVerisi
+        public static KartVerisi Kur(List<IsKaydi> l, (int Gecen, int Yaklasan) rapor, bool kapanir, bool koyu) => new KartVerisi
         {
             Yakin = IsMantik.Yaklasanlar(l, DateTime.Today), Ileri = IsMantik.Ileridekiler(l, DateTime.Today),
-            Gecen = rapor.Gecen, Yaklasan = rapor.Yaklasan, Uzak = uzak, Koyu = koyu
+            Gecen = rapor.Gecen, Yaklasan = rapor.Yaklasan, Kapanir = kapanir, Koyu = koyu
         };
     }
 
-    enum KartBolge { Yok, Govde, Ac, Isaret, GeriAl, Kapat }
+    enum KartBolge { Yok, Govde, Ac, Ekle, Isaret, GeriAl, Kapat }
 
     /// <summary>Kartın anlık hâli ve son çizimde oluşan tıklama bölgeleri (kart köşesine göre).</summary>
     class KartHali
@@ -91,7 +91,7 @@ namespace Sem.Ajan
             if (Kucuk(v, d))
             {
                 d.Kaydirma = d.KaydirmaSiniri = 0;
-                return new Size(Tema.S(AltSatir(v) != "" ? 260 : 180), Tema.S(AltSatir(v) != "" ? KapaliH : 44));
+                return new Size(Tema.S(AltSatir(v) != "" ? 284 : 204), Tema.S(AltSatir(v) != "" ? KapaliH : 44));
             }
             int sabit = Tema.S(UstH) + (RaporVar(v) ? Tema.S(RaporH) : 0) + (Acilir(v) ? Tema.S(AltH) : Tema.S(Bosluk));
             int ic = Icerik(v, genis), gorunen = Math.Min(ic, Math.Max(Tema.S(SatirH), Math.Min(Tema.S(400), enCokYukseklik - sabit)));
@@ -125,7 +125,7 @@ namespace Sem.Ajan
                 if (Kucuk(v, d)) KucukCiz(g, v, d, p, boy); else TamCiz(g, v, d, p, boy);
                 g.Restore(durum);
                 using (var yol = Tema.Yuvarlak(new RectangleF(.5f, .5f, boy.Width - 1, boy.Height - 1), yaricap)) using (var k = new Pen(p.Kenar, 1f)) g.DrawPath(k, yol);
-                if (d.FareUstunde && !v.Uzak) KapatCiz(g, d, p);
+                if (d.FareUstunde && v.Kapanir) KapatCiz(g, d, p);
             }
             return bmp;
         }
@@ -138,7 +138,7 @@ namespace Sem.Ajan
             var daire = new RectangleF(x, (boy.Height - cap) / 2f, cap, cap);
             using (var b = new SolidBrush(Color.FromArgb(v.Koyu ? 44 : 26, uyari ? p.Hata : p.Vurgu))) g.FillEllipse(b, daire);
             Tema.Ikon(g, uyari ? Ik.Belge : Ik.Tik, daire, 14, uyari ? p.Hata : p.Vurgu, 2.2f);
-            float yx = daire.Right + Tema.S(10), yg = boy.Width - yx - Tema.S(acilir ? 34 : 14);
+            float yx = daire.Right + Tema.S(10), yg = boy.Width - yx - Tema.S(acilir ? 64 : 42);
             var baslik = v.Ileri.Count == 0 && !RaporVar(v) ? "Yapılacak iş yok" : "Yaklaşan iş yok";
             if (alt == "") Yaz(g, baslik, Tema.YaziKalin(Tema.Pt.Govde), p.Yazi, new RectangleF(yx, 0, yg, boy.Height));
             else
@@ -146,6 +146,7 @@ namespace Sem.Ajan
                 Yaz(g, baslik, Tema.YaziKalin(Tema.Pt.Govde), p.Yazi, new RectangleF(yx, Tema.S(8), yg, Tema.S(18)));
                 Yaz(g, alt, Tema.Yazi(Tema.Pt.Ikincil), uyari ? p.Hata : p.Yazi2, new RectangleF(yx, Tema.S(26), yg, Tema.S(17)));
             }
+            EkleCiz(g, d, p, boy.Width - Tema.S(acilir ? 60 : 38), boy.Height / 2f);
             if (acilir) Tema.Ikon(g, Ik.AsagiOk, new RectangleF(boy.Width - Tema.S(32), 0, Tema.S(18), boy.Height), 14, d.Uzerinde.Tur == KartBolge.Ac ? p.Yazi : p.Yazi2, 2f);
         }
 
@@ -153,8 +154,11 @@ namespace Sem.Ajan
         {
             bool genis = Genis(v, d); int x = Tema.S(18), sag = boy.Width - x;
             Yaz(g, "Yapılacaklar", Tema.YaziKalin(Tema.Pt.Baslik), p.Yazi, new RectangleF(x, Tema.S(4), Tema.S(180), Tema.S(UstH - 4)));
+            EkleCiz(g, d, p, sag - Tema.S(24), Tema.S(4) + Tema.S(UstH - 4) / 2f); sag -= Tema.S(34);
             if (v.Yakin.Count > 0) Yaz(g, v.Yakin.Count.ToString(), Tema.YaziKalin(Tema.Pt.Buyuk), p.Vurgu, new RectangleF(sag - Tema.S(60), Tema.S(4), Tema.S(60), Tema.S(UstH - 4)), StringAlignment.Far);
             else Yaz(g, "Yaklaşan iş yok", Tema.Yazi(Tema.Pt.Ikincil), p.Yazi2, new RectangleF(sag - Tema.S(110), Tema.S(4), Tema.S(110), Tema.S(UstH - 4)), StringAlignment.Far);
+
+            sag += Tema.S(34);
 
             // Alt bölüm sabit durur; ortadaki işler kayar
             int alt = boy.Height - (Acilir(v) ? Tema.S(AltH) : Tema.S(Bosluk)), icAlt = alt - (RaporVar(v) ? Tema.S(RaporH) : 0), icUst = Tema.S(UstH);
@@ -216,11 +220,20 @@ namespace Sem.Ajan
             var ad = new RectangleF(yx, y + Tema.S(6), gen, Tema.S(18));
             Yaz(g, k.Ad, Tema.Yazi(Tema.Pt.Govde), isaretli ? p.Yazi2 : p.Yazi, ad);
             double kalan = (gun - v.Bugun).TotalDays;
-            Yaz(g, isaretli ? "Yapıldı" : IsMantik.Kalan(gun, v.Bugun), Tema.Yazi(Tema.Pt.Ikincil), isaretli ? p.Yazi2 : kalan < 0 ? p.Hata : kalan <= 1 ? p.Turuncu : p.Yazi2, new RectangleF(yx, y + Tema.S(24), gen, Tema.S(16)));
+            Yaz(g, isaretli ? "Yapıldı" : IsMantik.Kalan(gun, v.Bugun) + (k.Gonderilen ? " · yönetimden" : ""), Tema.Yazi(Tema.Pt.Ikincil), isaretli ? p.Yazi2 : kalan < 0 ? p.Hata : kalan <= 1 ? p.Turuncu : p.Yazi2, new RectangleF(yx, y + Tema.S(24), gen, Tema.S(16)));
             if (!isaretli) return;
             var geri = new RectangleF(sag - Tema.S(52), y, Tema.S(52), h);
             Yaz(g, "Geri al", Tema.YaziKalin(Tema.Pt.Ikincil), p.Vurgu, geri, StringAlignment.Far);
             var gt = RectangleF.Intersect(geri, icerik); if (!gt.IsEmpty) d.Bolgeler.Add((gt, KartBolge.GeriAl, k.Id));
+        }
+
+        /// <summary>"İş ekle" düğmesi: yuvarlak, sol kenarı x'te.</summary>
+        static void EkleCiz(Graphics g, KartHali d, Palet p, float x, float orta)
+        {
+            var r = new RectangleF(x, orta - Tema.S(12), Tema.S(24), Tema.S(24)); d.Bolgeler.Add((RectangleF.Inflate(r, Tema.S(3), Tema.S(3)), KartBolge.Ekle, ""));
+            bool ust = d.Uzerinde.Tur == KartBolge.Ekle;
+            using (var b = new SolidBrush(ust ? Renk.Mavi : p.Uzerinde)) g.FillEllipse(b, r);
+            Tema.Ikon(g, Ik.Ekle, r, 14, ust ? Color.White : p.Vurgu, 2.2f);
         }
 
         /// <summary>Fare kartın üstündeyken sol üst köşede kapat düğmesi.</summary>

@@ -144,9 +144,9 @@ namespace Sem.Arayuz
             using (var m = new TepsiMenusu())
             {
                 var acilan = new List<string>(); ToolStripItem rapor;
-                var paylasim = Sem.Ajan.Ekran.TepsiDoldur(m, () => acilan.Add("p"), () => acilan.Add("k"), () => acilan.Add("g"), () => acilan.Add("r"), () => acilan.Add("s"), out rapor);
+                var paylasim = Sem.Ajan.Ekran.TepsiDoldur(m, () => acilan.Add("p"), () => acilan.Add("k"), () => acilan.Add("g"), () => acilan.Add("r"), () => acilan.Add("s"), out rapor, null, () => acilan.Add("i"));
                 foreach (ToolStripItem o in m.Items) o.PerformClick();
-                Beklenen("tepsi menüsünde her öğe kendi işini açıyor", string.Concat(acilan) == "pkgrs" && rapor.Text == "Raporlar");
+                Beklenen("tepsi menüsünde her öğe kendi işini açıyor", string.Concat(acilan) == "pkgirs" && rapor.Text == "Raporlar");
                 Beklenen("paylaşım kapanınca yalnız gönderme ve klasör gizleniyor", paylasim.Select(o => o.Text).SequenceEqual(new[] { "Dosya gönder…", "Sem Dosyalar" }));
             }
         }

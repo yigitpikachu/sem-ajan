@@ -29,13 +29,12 @@ namespace Sem.Ajan
         const int WM_MOUSEACTIVATE = 0x21, WM_DISPLAYCHANGE = 0x7E, WM_SETTINGCHANGE = 0x1A;
         const int AcilmaMs = 180, GeriAlMs = 5000;
 
-        /// <summary>İşleri panel gönderir (başka bilgisayar): kart kapatılamaz, rapor sayısı gösterilmez.</summary>
-        readonly bool uzak;
-        /// <summary>Başka bilgisayardaki kartta işaretlenen iş hizmete bildirilir; gönderilemezse false.</summary>
+        readonly Action ekle;
+        /// <summary>Yönetimin gönderdiği iş işaretlenince hizmete bildirilir; gönderilemezse false.</summary>
         readonly Func<string, DateTime, bool> uzakIsaretle;
         readonly KartHali hal = new KartHali();
         readonly ToolTip ipucu = new ToolTip { InitialDelay = 600 };
-        readonly List<(string Id, DateTime Gun, DateTime Bitis)> bekleyen = new List<(string, DateTime, DateTime)>();
+        readonly List<(string Id, DateTime Gun, bool Gonderilen, DateTime Bitis)> bekleyen = new List<(string, DateTime, bool, DateTime)>();
         readonly Timer geriAl = new Timer { Interval = 500 }, acilma = new Timer { Interval = 15 };
         readonly int gorevCubuguMesaji;
         MasaustuKatmani katman;
@@ -46,11 +45,9 @@ namespace Sem.Ajan
         Size boy, bas, son; DateTime acilmaBas;
         Point? tutulan; Point tutulanYer; bool suruklendi;
 
-        public bool Uzak => uzak;
-
-        public IsKarti(bool uzak = false, Func<string, DateTime, bool> uzakIsaretle = null)
+        public IsKarti(Action ekle = null, Func<string, DateTime, bool> uzakIsaretle = null)
         {
-            this.uzak = uzak; this.uzakIsaretle = uzakIsaretle;
+            this.ekle = ekle; this.uzakIsaretle = uzakIsaretle;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
             Text = AccessibleName = "Yapılacaklar kartı";
             geriAl.Tick += (s, e) => Kaydet(false);
@@ -95,10 +92,11 @@ namespace Sem.Ajan
             bool koyu = Duvar.WindowsKoyu();
             var yeni = DateTime.Today.Ticks + "|" + koyu + "|" + IslerDeposu.KartDamgasi();
             if (yeni == damga) return false;
-            var l = uzak ? IslerDeposu.UzakOku() : IslerDeposu.OkuKesin();
-            veri = KartVerisi.Kur(l, uzak ? (0, 0) : IslerDeposu.Rapor(), uzak, koyu);
+            // Kullanıcının kendi işleri ile yönetimin gönderdikleri tek listede; gönderilen iş varken kart kapatılamaz
+            var gonderilen = IslerDeposu.UzakOku();
+            veri = KartVerisi.Kur(IslerDeposu.OkuKesin().Concat(gonderilen).ToList(), IslerDeposu.Rapor(), !IslerDeposu.UzakVar, koyu);
             damga = yeni;
-            hal.Isaretli.IntersectWith(bekleyen.Select(x => x.Id));
+            hal.Isaretli.IntersectWith(bekleyen.Select(x => x.Id)); // hizmetin yazdığı liste geldiyse işaret artık listededir
             return true;
         }
 
@@ -167,7 +165,7 @@ namespace Sem.Ajan
             if (ustunde == hal.FareUstunde && b == hal.Uzerinde) return;
             hal.FareUstunde = ustunde; hal.Uzerinde = b;
             Cursor = b.Tur == KartBolge.Yok || b.Tur == KartBolge.Govde ? Cursors.Default : Cursors.Hand;
-            ipucu.SetToolTip(this, b.Tur == KartBolge.Isaret ? "Yapıldı olarak işaretle" : b.Tur == KartBolge.Kapat ? "Kapat (panelde Yapılacaklar'dan yeniden açılır)" : "");
+            ipucu.SetToolTip(this, b.Tur == KartBolge.Isaret ? "Yapıldı olarak işaretle" : b.Tur == KartBolge.Kapat ? "Kapat (Yapılacaklar'dan yeniden açılır)" : b.Tur == KartBolge.Ekle ? "İş ekle" : "");
             if (!acilma.Enabled) Bas();
         }
 
@@ -209,7 +207,7 @@ namespace Sem.Ajan
             int sagdan = kose.X + boy.Width - tam;
             yer = new Point(boy.Width < tam && sagdan + tam / 2 > a.Left + a.Width / 2 ? sagdan : kose.X, kose.Y);
             yer = Kose(new Size(tam, boy.Height));
-            DurumYaz(!uzak); Boyutla(false); katman?.Yakinda();
+            DurumYaz(IslerDeposu.Kart().Acik); Boyutla(false); katman?.Yakinda();
         }
 
         void DurumYaz(bool acik) { IslerDeposu.KartYaz(acik, yer.X, yer.Y, hal.Genis); }
@@ -218,10 +216,11 @@ namespace Sem.Ajan
         {
             switch (b.Tur)
             {
-                case KartBolge.Ac: hal.Genis = !hal.Genis; hal.Kaydirma = 0; DurumYaz(!uzak); Boyutla(true); break;
+                case KartBolge.Ac: hal.Genis = !hal.Genis; hal.Kaydirma = 0; DurumYaz(IslerDeposu.Kart().Acik); Boyutla(true); break;
+                case KartBolge.Ekle: ekle?.Invoke(); break;
                 case KartBolge.Isaret:
                     var x = veri.Yakin.FirstOrDefault(y => y.Is.Id == b.Id); if (x.Is == null) break;
-                    hal.Isaretli.Add(b.Id); bekleyen.Add((b.Id, x.Gun, DateTime.UtcNow.AddMilliseconds(GeriAlMs))); geriAl.Start(); Bas(); break;
+                    hal.Isaretli.Add(b.Id); bekleyen.Add((b.Id, x.Gun, x.Is.Gonderilen, DateTime.UtcNow.AddMilliseconds(GeriAlMs))); geriAl.Start(); Bas(); break;
                 case KartBolge.GeriAl: hal.Isaretli.Remove(b.Id); bekleyen.RemoveAll(y => y.Id == b.Id); Bas(); break;
                 case KartBolge.Kapat: DurumYaz(false); Close(); break;
             }
@@ -235,17 +234,13 @@ namespace Sem.Ajan
             if (biten.Count == 0) return;
             try
             {
-                if (uzak)
-                {
-                    // Hizmet dosyayı yenileyene kadar satır işaretli kalır; hizmete ulaşılamadıysa işaret kalkar
-                    foreach (var x in biten) if (uzakIsaretle == null || !uzakIsaretle(x.Id, x.Gun)) hal.Isaretli.Remove(x.Id);
-                    if (!IsDisposed) Bas();
-                    return;
-                }
-                IslerDeposu.Degistir(l => { foreach (var x in biten) IsMantik.YapildiGun(l, x.Id, x.Gun, DateTime.Today); });
+                // Hizmet dosyayı yenileyene kadar satır işaretli kalır; hizmete ulaşılamadıysa işaret kalkar
+                foreach (var x in biten.Where(x => x.Gonderilen)) if (uzakIsaretle == null || !uzakIsaretle(x.Id, x.Gun)) hal.Isaretli.Remove(x.Id);
+                if (biten.Any(x => !x.Gonderilen)) IslerDeposu.Degistir(l => { foreach (var x in biten.Where(x => !x.Gonderilen)) IsMantik.YapildiGun(l, x.Id, x.Gun, DateTime.Today); });
             }
             catch (IOException) { } catch (UnauthorizedAccessException) { }
-            foreach (var x in biten) hal.Isaretli.Remove(x.Id);
+            foreach (var x in biten.Where(x => !x.Gonderilen)) hal.Isaretli.Remove(x.Id);
+            if (biten.All(x => x.Gonderilen)) { if (!IsDisposed && !Disposing) Bas(); return; }
             if (IsDisposed || Disposing) return;
             damga = null; try { Yukle(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             Boyutla(true);
