@@ -99,6 +99,8 @@ namespace Sem.Yonetici
         /// <summary>Baslik kısa başlık, Kanit tek satırlık ayrıntı, Oneri somut öneri, Coz tek tıkla çözüm işlemi (yoksa boş).</summary>
         public string Baslik, Kanit, Oneri, Coz = "", CozAd = "", CozMetin = "Çöz";
         public int Olasilik;
+        /// <summary>Kanıtın en yeni zamanı (bilinmiyorsa null).</summary>
+        public DateTime? SonKanit;
         public bool Donanim;
         /// <summary>Panelde: önceki taramada görülmemiş (henüz doğrulanmadı; rozeti değiştirmez).</summary>
         public bool Yeni;
@@ -114,7 +116,7 @@ namespace Sem.Yonetici
         static bool Var(Mesaj m, string k) => m.Alan.ContainsKey(k) && m[k] != "";
         static string Ghz(int mhz) => (mhz / 1000.0).ToString("0.0", Tr) + " GHz";
         static int Medyan(IEnumerable<int> l) { var a = l.OrderBy(x => x).ToList(); return a.Count == 0 ? -1 : a[a.Count / 2]; }
-        static readonly string[] Windows = { "msmpeng", "tiworker", "trustedinstaller", "wuauserv", "searchindexer", "system", "svchost", "compattelrunner", "mrt", "msiexec" };
+        internal static readonly string[] Windows = { "msmpeng", "tiworker", "trustedinstaller", "wuauserv", "searchindexer", "system", "svchost", "compattelrunner", "mrt", "msiexec" };
         static List<string[]> Parca(string s) => s.Split(';').Where(x => x.Trim() != "").Select(x => x.Split(':')).ToList();
         static string Tarih(DateTime d) => d.ToString("d MMMM yyyy", Tr);
 
@@ -232,12 +234,13 @@ namespace Sem.Yonetici
             int gecikme = WindowsGuncellik.GecikmeGun(m["son_guncelleme"], DateTime.Today);
             DateTime sonGun; string sonMetin = DateTime.TryParseExact(m["son_guncelleme"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out sonGun) ? Tarih(sonGun) : "";
             string esu = win10 ? " Windows 10'da güncellemenin sürmesi için ek güvenlik güncellemesi (ESU) kaydı gerekir; kurum kullanımında ücretli lisans ister." : "";
-            if (gecikme > 0)
-                Ekle(b, "windows_destek", 1, "Güvenlik güncellemesi gelmiyor", "En son güncelleme " + sonMetin + " tarihinde kurulmuş (" + gecikme + " gün önce)." + esu, win10 ? yukselt : "Ayarlar > Windows Update'ten güncellemeleri denetleyin; hata veriyorsa Windows Update'i onarın.", "wuonar", "Windows Update'i onar");
-            else if (win10 && build < 19045)
-                Ekle(b, "windows_destek", 1, "Eski Windows 10 sürümü", "Bu sürüm güvenlik güncellemesi almıyor.", "Windows Update'ten 22H2 sürümüne yükseltin.");
-            else if (win10)
-                Ekle(b, "windows_destek", 0, "Windows 10 kullanılıyor", "Microsoft'un genel desteği 14 Ekim 2025'te bitti." + (sonMetin != "" ? " Son güncelleme " + sonMetin + " tarihinde kurulmuş." : "") + esu, "Şimdilik bir şey yapmak gerekmiyor; bilgisayar yenilenirken Windows 11 tercih edin.");
+            // Windows 10'da güncellemenin kesilmesi desteğin bitmesindendir: yalnız bilgi (renge ve sayıya girmez).
+            // Sarı uyarı, alması gerektiği halde alamayana kalır (desteklenen sürüm, LTSC ya da kurulum hatası kuralı).
+            if (win10 && destek.bitis.HasValue)
+                Ekle(b, "windows_destek", 0, "Windows 10 kullanılıyor", "Microsoft'un genel desteği 14 Ekim 2025'te bitti." + (sonMetin != "" ? " Son güncelleme " + sonMetin + " tarihinde kurulmuş" + (gecikme > 0 ? " (" + gecikme + " gün önce)" : "") + "." : "") + esu,
+                    build < 19045 ? "Bilgisayar yenilenirken Windows 11 tercih edin; şimdilik 22H2 sürümüne yükseltilebilir." : "Şimdilik bir şey yapmak gerekmiyor; bilgisayar yenilenirken Windows 11 tercih edin.");
+            else if (gecikme > 0)
+                Ekle(b, "windows_destek", 1, "Güvenlik güncellemesi gelmiyor", "En son güncelleme " + sonMetin + " tarihinde kurulmuş (" + gecikme + " gün önce)." + esu, "Ayarlar > Windows Update'ten güncellemeleri denetleyin; hata veriyorsa Windows Update'i onarın.", "wuonar", "Windows Update'i onar");
             else if (destek.bitis.HasValue)
             {
                 int kalan = (int)(destek.bitis.Value - DateTime.Today).TotalDays;
@@ -268,7 +271,7 @@ namespace Sem.Yonetici
             // Güncelleme yalnızca gerçekten kurulamıyorsa
             if (m["wu_v"] == "2")
             {
-                var kalanlar = m["wu_liste"].Split(';').Select(x => x.Split('|')).Where(x => x.Length == 3 && Tam2(x[2]) >= 2).ToList();
+                var kalanlar = m["wu_liste"].Split(';').Select(x => x.Split('|')).Where(x => x.Length >= 3 && Tam2(x[2]) >= 2).ToList();
                 if (kalanlar.Count > 0)
                 {
                     var (anlam, coz) = GuncellemeHatalari.Kod(kalanlar[0][1]);
@@ -276,6 +279,9 @@ namespace Sem.Yonetici
                         string.Join(", ", kalanlar.Take(3).Select(x => x[0] + " (" + x[2] + " kez)")) + (kalanlar[0][1] != "" ? ". Hata " + kalanlar[0][1] + (anlam != "" ? ": " + anlam : "") : "") + ".",
                         coz == "temp" ? "Önce diskte yer açılır." : coz == "dism" ? "Önce Windows bileşenleri onarılır." : coz == "aghafif" ? "Önce ağ onarılır." : "Önce Windows Update onarılır.",
                         coz, coz == "temp" ? "Geçici dosyaları temizle" : coz == "dism" ? "Windows'u onar" : coz == "aghafif" ? "Ağı onar" : "Windows Update'i onar");
+                    DateTime z;
+                    var son = kalanlar.Where(x => x.Length > 3).Select(x => DateTime.TryParseExact(x[3], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out z) ? z : DateTime.MinValue).DefaultIfEmpty().Max();
+                    if (son > DateTime.MinValue) b[b.Count - 1].SonKanit = son;
                 }
             }
             else if (Tam(m, "wu_hata") >= 3) // eski sürümlü bilgisayar: yalnız sayı bilinir
@@ -1079,20 +1085,25 @@ namespace Sem.Yonetici
             return c;
         }
 
+        /// <summary>O anki durumdan okunan uyarılar: taze taramada duruyorsa sorun gerçekten sürüyor.</summary>
+        static readonly HashSet<string> AnlikDurum = new HashSet<string> { "disk_bos", "aygit", "antivirus_imza", "dns", "ag_kayip", "yazici" };
+
         Control Kart(Bulgu b, bool ana)
         {
             Buton gizle = null;
             if (SaglikYoksay.Gizlenebilir(b))
             {
                 gizle = new Buton("Bu uyarıyı gösterme", "", ButonTuru.Sade);
-                gizle.Click += (s, e) => { SaglikYoksay.Ekle(pc.Ad, b.Id, b.Baslik); sonB = sonB.Where(x => x.Id != b.Id).ToList(); Doldur(true); };
+                gizle.Click += (s, e) => { SaglikYoksay.Ekle(pc.Ad, b.Id, b.Baslik, b.Olasilik); sonB = sonB.Where(x => x.Id != b.Id).ToList(); Doldur(true); };
             }
             if (b.Coz == "") return new BulguSatiri(b, liste.Genislik, null, "", Renk.Yazi2, gizle);
             var son = islemler.FirstOrDefault(x => x.Islem == b.Coz && !x.Suruyor && (b.Coz != "program" || x.Ad == b.CozAd));
             var c = Dugme(b.Coz, b.CozAd, son != null ? "Yeniden: " + b.CozMetin : b.CozMetin, ana && son == null ? ButonTuru.Birincil : ButonTuru.Ikincil);
             // Onarım bitti ama uyarı duruyor: sıradaki adım söylenir
             string not = son == null ? "" : "Son: " + SaglikForm.Zaman(son.Bit) + ", " + son.Sonuc;
-            if (son != null && son.Durum == "t" && (DateTime.Now - son.Bit).TotalDays < 7) not = "Denendi (" + SaglikForm.Zaman(son.Bit) + "), uyarı hâlâ görünüyor. " + OnarimSirasi.Sonraki(b.Coz).metin;
+            // Geçmiş kayda dayanan uyarı onarım biter bitmez silinmez: yalnız yeni kanıt varsa sıradaki adıma geçilir
+            if (son != null && son.Durum == "t" && (DateTime.Now - son.Bit).TotalDays < 7)
+                not = "Denendi (" + SaglikForm.Zaman(son.Bit) + "), " + (AnlikDurum.Contains(b.Id) || b.SonKanit > son.Bit ? "uyarı hâlâ görünüyor. " + OnarimSirasi.Sonraki(b.Coz).metin : "sonuç bekleniyor.");
             return new BulguSatiri(b, liste.Genislik, c, not, son != null && son.Durum != "t" ? Renk.HataKoyu : Renk.Yazi2, gizle);
         }
 

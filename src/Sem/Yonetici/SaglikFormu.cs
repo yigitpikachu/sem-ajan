@@ -47,30 +47,34 @@ namespace Sem.Yonetici
         static readonly object k = new object();
         static string Dosya => Path.Combine(Depo.Klasor, "saglik_yoksay.txt");
 
-        static List<string[]> Oku()
-        {
-            try { return File.Exists(Dosya) ? File.ReadAllLines(Dosya, System.Text.Encoding.UTF8).Select(x => x.Split('\t')).Where(x => x.Length == 3).ToList() : new List<string[]>(); }
-            catch { return new List<string[]>(); }
-        }
+        // Satır: bilgisayar, kural, başlık, gizlendiği andaki seviye
+        static List<string[]> Oku() => Depo.GuvenliOku(Dosya).Select(x => x.Split('\t')).Where(x => x.Length == 4).ToList();
         static void Yaz(List<string[]> l)
         {
-            try { Directory.CreateDirectory(Depo.Klasor); File.WriteAllLines(Dosya, l.Select(x => string.Join("\t", x)), System.Text.Encoding.UTF8); } catch { }
+            try { Directory.CreateDirectory(Depo.Klasor); Depo.GuvenliYaz(Dosya, l.Select(x => string.Join("\t", x))); } catch { }
         }
         static bool Bu(string[] x, string pc) => x[0].Equals(pc, StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>Arızalanan disk, etkin virüs ve bellek hatası gizlenemez.</summary>
-        public static bool Gizlenebilir(Bulgu b) => b.Olasilik >= 0 && b.Id != "disk_ariza" && b.Id != "tehdit_aktif" && b.Id != "bellek_test";
+        /// <summary>"Sorun" düzeyindeki hiçbir uyarı gizlenemez.</summary>
+        public static bool Gizlenebilir(Bulgu b) => b.Olasilik >= 0 && b.Olasilik < 2;
 
-        public static void Ekle(string pc, string id, string baslik)
+        public static void Ekle(string pc, string id, string baslik, int seviye)
         {
-            lock (k) { var l = Oku(); l.RemoveAll(x => Bu(x, pc) && x[1] == id); l.Add(new[] { pc, id, (baslik ?? "").Replace("\t", " ").Replace("\n", " ") }); Yaz(l); }
+            lock (k) { var l = Oku(); l.RemoveAll(x => Bu(x, pc) && x[1] == id); l.Add(new[] { pc, id, (baslik ?? "").Replace("\t", " ").Replace("\n", " "), seviye.ToString() }); Yaz(l); }
         }
         public static void Kaldir(string pc, string id) { lock (k) { var l = Oku(); l.RemoveAll(x => Bu(x, pc) && x[1] == id); Yaz(l); } }
         public static List<(string id, string baslik)> Liste(string pc) { lock (k) return Oku().Where(x => Bu(x, pc)).Select(x => (x[1], x[2])).ToList(); }
+        static Dictionary<string, int> Seviyeler(string pc)
+        {
+            lock (k) return Oku().Where(x => Bu(x, pc)).GroupBy(x => x[1]).ToDictionary(x => x.Key, x => { int n; return int.TryParse(x.Last()[3], out n) ? n : -1; });
+        }
+        /// <summary>Gizlendiği andakinden ağırlaşan uyarı geri gelir.</summary>
+        static bool Gizli(Dictionary<string, int> gizli, Bulgu b) { int s; return Gizlenebilir(b) && gizli.TryGetValue(b.Id, out s) && b.Olasilik <= s; }
+
         public static List<Bulgu> Suz(string pc, List<Bulgu> b)
         {
-            var gizli = new HashSet<string>(Liste(pc).Select(x => x.id));
-            return gizli.Count == 0 ? b : b.Where(x => !gizli.Contains(x.Id) || !Gizlenebilir(x)).ToList();
+            var gizli = Seviyeler(pc);
+            return gizli.Count == 0 ? b : b.Where(x => !Gizli(gizli, x)).ToList();
         }
     }
 
@@ -104,7 +108,9 @@ namespace Sem.Yonetici
             }
             else if (d.Hata == "") { d.SonOkuma = d.Zaman; Dogrula(d, once); }
             // Gizlenen uyarı rozet ve özetten de hemen düşer
-            foreach (var (id, _) in SaglikYoksay.Liste(p.Ad)) if (id != "disk_ariza") { d.Ham.Remove(id); d.Etkin.Remove(id); d.Bulgular = d.Bulgular.Where(x => x.Id != id).ToList(); }
+            var kalan = SaglikYoksay.Suz(p.Ad, d.Bulgular);
+            foreach (var x in d.Bulgular.Except(kalan)) { d.Ham.Remove(x.Id); d.Etkin.Remove(x.Id); }
+            d.Bulgular = kalan;
             Son[p.Ad] = d;
             Kaydet();
             return d;

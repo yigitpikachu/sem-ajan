@@ -23,8 +23,9 @@ namespace Sem.Ajan
 
         static List<GunOzeti> OzetOku()
         {
-            try { return File.Exists(OzetDosya) ? File.ReadAllLines(OzetDosya).Select(GunOzeti.Oku).Where(x => x != null).ToList() : new List<GunOzeti>(); }
-            catch { return new List<GunOzeti>(); }
+            foreach (var y in new[] { OzetDosya, OzetDosya + ".yedek" })
+                if (File.Exists(y)) return File.ReadAllLines(y).Select(GunOzeti.Oku).Where(x => x != null).ToList(); // okunamazsa hata: geçmişin üzerine yazılmasın
+            return new List<GunOzeti>();
         }
 
         /// <summary>5 dakikalık ölçüm günün özetine eklenir (ek ölçüm yapılmaz).</summary>
@@ -38,14 +39,15 @@ namespace Sem.Ajan
                     if (g == null) l.Add(g = new GunOzeti { Gun = DateTime.Today });
                     g.Ekle(cpu, ram, disk, diskMs);
                     Directory.CreateDirectory(AjanAyar.Klasor);
-                    File.WriteAllLines(OzetDosya, l.Where(x => (DateTime.Today - x.Gun).TotalDays <= OzetGun).OrderBy(x => x.Gun).Select(x => x.Yaz()));
+                    File.WriteAllLines(OzetDosya + ".tmp", l.Where(x => (DateTime.Today - x.Gun).TotalDays <= OzetGun).OrderBy(x => x.Gun).Select(x => x.Yaz()));
+                    if (File.Exists(OzetDosya)) File.Replace(OzetDosya + ".tmp", OzetDosya, OzetDosya + ".yedek", true); else File.Move(OzetDosya + ".tmp", OzetDosya);
                 }
                 catch { }
         }
 
         static void OzetVeriyeEkle(Mesaj r)
         {
-            lock (ozk) r["gunluk"] = string.Join(";", OzetOku().Select(x => x.Yaz()));
+            lock (ozk) try { r["gunluk"] = string.Join(";", OzetOku().Select(x => x.Yaz())); } catch { }
         }
 
         // ------------------------------------------------------------ Yavaş bilgiler (30 dakikada bir, önbellekten)
@@ -94,7 +96,7 @@ namespace Sem.Ajan
                 var l = new List<GuncellemeOlayi>();
                 foreach (var e in Olaylar("System", "*[System[Provider[@Name='Microsoft-Windows-WindowsUpdateClient'] and (EventID=19 or EventID=20)" + Zaman(30) + "]]", 1000))
                     using (e) l.Add(new GuncellemeOlayi { Zaman = e.TimeCreated ?? DateTime.Now, Basarili = e.Id == 19, Baslik = XmlVeri(e, "updateTitle"), Kimlik = XmlVeri(e, "updateGuid"), Kod = XmlVeri(e, "errorCode") });
-                r["wu_liste"] = string.Join(";", GuncellemeHatalari.Coz(l).Take(5).Select(x => x.Ad.Replace(";", " ").Replace("|", " ") + "|" + x.Kod + "|" + x.Adet));
+                r["wu_liste"] = string.Join(";", GuncellemeHatalari.Coz(l).Take(5).Select(x => x.Ad.Replace(";", " ").Replace("|", " ") + "|" + x.Kod + "|" + x.Adet + "|" + x.Son.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
                 r["wu_v"] = "2";
             });
         }
@@ -103,6 +105,17 @@ namespace Sem.Ajan
         [StructLayout(LayoutKind.Sequential)]
         struct IoSayac { public ulong OkumaAdet, YazmaAdet, DigerAdet, OkumaBayt, YazmaBayt, DigerBayt; }
         [DllImport("kernel32.dll")] static extern bool GetProcessIoCounters(IntPtr islem, out IoSayac sayac);
+        [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint erisim, bool devral, int id);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+        /// <summary>Sınırlı erişimle okunur (korumalı süreçlerde tam erişim reddedilir); okunamazsa 0.</summary>
+        static ulong Io(int id)
+        {
+            var h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, id);
+            if (h == IntPtr.Zero) return 0;
+            try { return GetProcessIoCounters(h, out var io) ? io.OkumaBayt + io.YazmaBayt : 0; }
+            finally { CloseHandle(h); }
+        }
 
         class Izlenen { public string Ad; public TimeSpan Cpu; public ulong Io; }
 
@@ -118,8 +131,8 @@ namespace Sem.Ajan
                         if (ram != null) { ram.TryGetValue(p.ProcessName, out var m); ram[p.ProcessName] = m + p.WorkingSet64 / 1048576; }
                         var x = new Izlenen { Ad = p.ProcessName };
                         x.Cpu = p.TotalProcessorTime;
-                        if (GetProcessIoCounters(p.Handle, out var io)) x.Io = io.OkumaBayt + io.YazmaBayt;
                         d[p.Id] = x;
+                        try { x.Io = Io(p.Id); } catch { }
                     }
                     catch { }
                 }
@@ -166,14 +179,19 @@ namespace Sem.Ajan
                     cpuP.TryGetValue(o.Ad, out var a); cpuP[o.Ad] = a + (kv.Value.Cpu - o.Cpu).TotalSeconds / gecen / Environment.ProcessorCount * 100;
                     ioP.TryGetValue(o.Ad, out var i); ioP[o.Ad] = i + (kv.Value.Io >= o.Io ? (kv.Value.Io - o.Io) / gecen / 1048576 : 0);
                 }
-                string Ust(Dictionary<string, double> d, double enAz) { var x = d.OrderByDescending(v => v.Value).FirstOrDefault(); return x.Key != null && x.Value >= enAz ? x.Key : ""; }
+                // Windows'un kendi süreçleri "kapatın" diye önerilmez
+                bool Sistem(string ad) => Sem.Yonetici.Teshis.Windows.Contains(ad.ToLowerInvariant());
+                string Ust(Dictionary<string, double> d, double enAz) { var x = d.Where(v => !Sistem(v.Key)).OrderByDescending(v => v.Value).FirstOrDefault(); return x.Key != null && x.Value >= enAz ? x.Key : ""; }
+                var bilgi = new Mesaj(); try { YavasEkle(bilgi); } catch { }
                 hizlar.Sort();
                 var girdi = new YavaslikGirdisi
                 {
                     Olcum = ozet.Olcum, CpuOran = ozet.Olcum == 0 ? 0 : (double)ozet.CpuDolu / ozet.Olcum, RamOran = ozet.Olcum == 0 ? 0 : (double)ozet.RamDolu / ozet.Olcum,
                     DiskOran = ozet.Olcum == 0 ? 0 : (double)ozet.DiskDolu / ozet.Olcum, DiskMs = gecS == null ? -1 : ozet.DiskMs,
                     HizYuzde = hizlar.Count >= 3 ? hizlar[hizlar.Count / 2] : -1, Sicaklik = Sicaklik(), RamGb = toplamMb / 1024.0,
-                    CpuProgram = Ust(cpuP, 15), DiskProgram = Ust(ioP, 2), RamProgram = ram.OrderByDescending(x => x.Value).Select(x => x.Key).FirstOrDefault() ?? ""
+                    CpuProgram = Ust(cpuP, 15), DiskProgram = Ust(ioP, 2), RamProgram = ram.Where(x => !Sistem(x.Key)).OrderByDescending(x => x.Value).Select(x => x.Key).FirstOrDefault() ?? "",
+                    Hdd = bilgi["sistem_disk_tur"] == "HDD",
+                    DiskAriza = bilgi["smart_uyari"] == "1" || bilgi["sistem_disk_saglik"] == "Arızalı" || bilgi["sistem_disk_saglik"] == "Arızalanıyor"
                 };
                 try { var d = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)); girdi.BosYerKritik = d.AvailableFreeSpace < Saglik.KritikBosGb * 1073741824.0; } catch { }
                 var tr = CultureInfo.GetCultureInfo("tr-TR");

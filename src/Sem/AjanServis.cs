@@ -770,8 +770,6 @@ namespace Sem.Ajan
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
                         string id = null;
-                        // "Yavaş" bildiriminde o an ölçülür (kilit dışında: diğer bildirimler beklemez)
-                        if (not == SorunBildir.YavasNotu) try { not += "\n\nÖlçüm: " + Performans.SuAnOlc(30); } catch (Exception e) { Gunluk.Yaz("Yavaşlık ölçümü: " + e.Message); }
                         lock (sorunlar)
                         {
                             if (istemciId != "" && sorunlar.TryGetValue(istemciId, out id)) { EkranaGonder("SORUN_SONUC", "1", istemciId); return; }
@@ -780,6 +778,8 @@ namespace Sem.Ajan
                         }
                         EkranaGonder("SORUN_SONUC", id != null ? "1" : "0", istemciId);
                         if (id != null) try { SorunBildir.Ekle(id, ip); } catch (Exception e) { Gunluk.Yaz("Sorun bildir (ek bilgi): " + e.Message); }
+                        // "Yavaş" bildirimi önce kaydedilir (yeniden başlatılsa da kaybolmaz), ölçüm sonra eklenir
+                        if (id != null && not == SorunBildir.YavasNotu) try { SorunBildir.OlcumEkle(id, Performans.SuAnOlc(30), kim); } catch (Exception e) { Gunluk.Yaz("Yavaşlık ölçümü: " + e.Message); }
                     });
                     break;
                 }

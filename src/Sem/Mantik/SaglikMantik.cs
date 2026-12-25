@@ -26,7 +26,7 @@ namespace Sem.Mantik
         public DateTime Zaman; public bool Basarili; public string Baslik = "", Kimlik = "", Kod = "";
     }
 
-    public class KurulamayanGuncelleme { public string Ad = "", Kod = ""; public int Adet; }
+    public class KurulamayanGuncelleme { public string Ad = "", Kod = ""; public int Adet; public DateTime Son; }
 
     public static class GuncellemeHatalari
     {
@@ -37,17 +37,31 @@ namespace Sem.Mantik
             var m = Kb.Match(o.Baslik ?? "");
             return m.Success ? m.Value.ToUpperInvariant() : o.Kimlik != "" ? o.Kimlik : o.Baslik;
         }
+        static readonly Regex Magaza = new Regex(@"^[0-9A-Z]{12}-");
+        /// <summary>Aylık toplu güncellemenin türü (Windows / .NET / önizleme); toplu değilse "".</summary>
+        static string Toplu(string baslik)
+        {
+            var b = baslik ?? "";
+            if (b.IndexOf("Cumulative Update", StringComparison.OrdinalIgnoreCase) < 0 && b.IndexOf("Toplu Güncelleştirme", StringComparison.OrdinalIgnoreCase) < 0) return "";
+            return (b.Contains(".NET") ? "net" : "win") + (b.IndexOf("Preview", StringComparison.OrdinalIgnoreCase) >= 0 || b.IndexOf("Önizleme", StringComparison.OrdinalIgnoreCase) >= 0 ? "-on" : "");
+        }
+
         /// <summary>Başarısız olup sonradan kurulamamış güncellemeler; sonradan kurulanlar sayılmaz.</summary>
         public static List<KurulamayanGuncelleme> Coz(IEnumerable<GuncellemeOlayi> olaylar)
         {
             var l = new List<KurulamayanGuncelleme>();
-            foreach (var g in olaylar.GroupBy(Anahtar))
+            var hepsi = olaylar.Where(o => !Magaza.IsMatch(o.Baslik ?? "")).ToList(); // Mağaza uygulaması güncellemeleri Windows güncellemesi değil
+            // Toplu güncellemede sonraki ayın kurulması öncekinin yerine geçer
+            var topluBasari = hepsi.Where(o => o.Basarili && Toplu(o.Baslik) != "").GroupBy(o => Toplu(o.Baslik)).ToDictionary(x => x.Key, x => x.Max(o => o.Zaman));
+            foreach (var g in hepsi.GroupBy(Anahtar))
             {
                 var sonBasari = g.Where(x => x.Basarili).Select(x => x.Zaman).DefaultIfEmpty(DateTime.MinValue).Max();
+                DateTime t; var tur = g.Select(x => Toplu(x.Baslik)).FirstOrDefault(x => x != "");
+                if (tur != null && topluBasari.TryGetValue(tur, out t) && t > sonBasari) sonBasari = t;
                 var hata = g.Where(x => !x.Basarili && x.Zaman > sonBasari).OrderByDescending(x => x.Zaman).ToList();
                 if (hata.Count == 0) continue;
                 var kb = Kb.Match(hata[0].Baslik ?? "");
-                l.Add(new KurulamayanGuncelleme { Ad = kb.Success ? kb.Value.ToUpperInvariant() : hata[0].Baslik, Kod = hata[0].Kod, Adet = hata.Count });
+                l.Add(new KurulamayanGuncelleme { Ad = kb.Success ? kb.Value.ToUpperInvariant() : hata[0].Baslik, Kod = hata[0].Kod, Adet = hata.Count, Son = hata[0].Zaman });
             }
             return l.OrderByDescending(x => x.Adet).ToList();
         }
@@ -83,7 +97,7 @@ namespace Sem.Mantik
             {
                 var n = i.Groups[2].Value;
                 // 4 haneli: ilk hane nesil (i5-8400 = 8); 5 haneli ya da 10xx (mobil G serisi): ilk iki hane
-                int nesil = n.Length == 5 || n.StartsWith("10") || n.StartsWith("11") ? int.Parse(n.Substring(0, 2)) : n[0] - '0';
+                int nesil = n.Length == 5 || n[0] == '1' ? int.Parse(n.Substring(0, 2)) : n[0] - '0';
                 if (nesil >= 8) return Uygunluk.Uygun;
                 return nesil == 7 ? Uygunluk.Bilinmiyor : Uygunluk.UygunDegil; // 7. nesilde birkaç istisna var
             }
@@ -106,13 +120,14 @@ namespace Sem.Mantik
     {
         public DateTime Gun;
         public int Olcum, CpuDolu, RamDolu, DiskDolu, DiskYavas; // o günkü ölçüm sayısı ve eşiği aşanlar
-        public int DiskMs; // ortalama disk yanıt süresi
+        public long MsToplam; public int MsAdet; // ortalama tamsayıya yuvarlanarak takılmasın diye toplam saklanır
+        public int DiskMs => MsAdet == 0 ? 0 : (int)Math.Round((double)MsToplam / MsAdet);
 
         public const int CpuEsik = 85, RamEsik = 90, DiskEsik = 80, DiskMsEsik = 25;
 
         public void Ekle(int cpu, int ram, int disk, int diskMs)
         {
-            DiskMs = diskMs < 0 ? DiskMs : (DiskMs * Olcum + diskMs) / (Olcum + 1);
+            if (diskMs >= 0) { MsToplam += diskMs; MsAdet++; }
             Olcum++;
             if (cpu >= CpuEsik) CpuDolu++;
             if (ram >= RamEsik) RamDolu++;
@@ -120,14 +135,15 @@ namespace Sem.Mantik
             if (diskMs >= DiskMsEsik) DiskYavas++;
         }
 
-        public string Yaz() => string.Join("|", Gun.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Olcum, CpuDolu, RamDolu, DiskDolu, DiskYavas, DiskMs);
+        public string Yaz() => string.Join("|", Gun.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Olcum, CpuDolu, RamDolu, DiskDolu, DiskYavas, MsToplam, MsAdet);
 
         public static GunOzeti Oku(string satir)
         {
-            var p = (satir ?? "").Split('|'); var g = new GunOzeti(); int[] n = new int[6];
-            if (p.Length < 7 || !DateTime.TryParseExact(p[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out g.Gun)) return null;
-            for (int i = 0; i < 6; i++) if (!int.TryParse(p[i + 1], out n[i])) return null;
-            g.Olcum = n[0]; g.CpuDolu = n[1]; g.RamDolu = n[2]; g.DiskDolu = n[3]; g.DiskYavas = n[4]; g.DiskMs = n[5];
+            var p = (satir ?? "").Split('|'); var g = new GunOzeti(); int[] n = new int[5]; long ms; int adet;
+            if (p.Length < 8 || !DateTime.TryParseExact(p[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out g.Gun)) return null;
+            for (int i = 0; i < 5; i++) if (!int.TryParse(p[i + 1], out n[i])) return null;
+            if (!long.TryParse(p[6], out ms) || !int.TryParse(p[7], out adet)) return null;
+            g.Olcum = n[0]; g.CpuDolu = n[1]; g.RamDolu = n[2]; g.DiskDolu = n[3]; g.DiskYavas = n[4]; g.MsToplam = ms; g.MsAdet = adet;
             return g;
         }
 
@@ -176,7 +192,7 @@ namespace Sem.Mantik
 
             if (g.DiskAriza) Ekle(100, "Disk arızalanıyor", "Disk hata bildiriyor.", "Yedek alın ve diski değiştirin.", true);
             bool diskGec = g.DiskMs >= GunOzeti.DiskMsEsik;
-            if (g.Olcum > 0 && (g.DiskOran >= 0.2 || diskGec))
+            if (g.Olcum > 0 && (g.DiskOran >= 0.2 || diskGec && g.DiskOran >= 0.05)) // boşta duran diskin tek tük geç yanıtı yetmez
             {
                 var kanit = (g.DiskOran >= 0.2 ? "Disk " + Yuzde(g.DiskOran) + " tam meşgul" : "Disk geç yanıt veriyor") + (g.DiskMs >= 0 ? ", yanıt süresi " + g.DiskMs + " ms" : "") + ".";
                 if (g.Hdd) Ekle(60 + (int)(g.DiskOran * 40), "Klasik disk (HDD) yetişemiyor", kanit, "SSD takılmalı; en büyük hız farkını bu yapar.", true);

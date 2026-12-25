@@ -107,5 +107,37 @@ namespace Sem.Tests
             Assert.Equal("agtam", OnarimSirasi.Sonraki("aghafif").islem);
             Assert.Equal("", OnarimSirasi.Sonraki("temp").islem);
         }
+
+    static GuncellemeOlayi T(int gunOnce, bool ok, string baslik) => new GuncellemeOlayi { Zaman = DateTime.Today.AddDays(-gunOnce), Basarili = ok, Baslik = baslik };
+
+    [Fact]
+    public void SonrakiTopluGuncellemeOncekininYerineGecer() => Assert.Empty(GuncellemeHatalari.Coz(new[] {
+        T(30, false, "2026-11 x64 tabanlı Sistemler için Windows 10 Toplu Güncelleştirme (KB5000001)"), T(29, false, "2026-11 x64 tabanlı Sistemler için Windows 10 Toplu Güncelleştirme (KB5000001)"),
+        T(2, true, "2026-12 x64 tabanlı Sistemler için Windows 10 Toplu Güncelleştirme (KB5000002)") }));
+
+    [Fact]
+    public void DotNetToplusuWindowsToplusununYerineGecmez() => Assert.Single(GuncellemeHatalari.Coz(new[] {
+        T(30, false, "Cumulative Update for Windows 11 (KB5000001)"), T(2, true, "Cumulative Update for .NET Framework (KB5000003)") }));
+
+    [Fact]
+    public void MagazaUygulamasiSayilmaz() => Assert.Empty(GuncellemeHatalari.Coz(new[] { T(3, false, "9NBLGGH4NNS1-Microsoft.DesktopAppInstaller") }));
+
+    [Theory]
+    [InlineData("12th Gen Intel(R) Core(TM) i5-1235U")]
+    [InlineData("13th Gen Intel(R) Core(TM) i5-1335U")]
+    [InlineData("Intel(R) Core(TM) i5-1035G1 CPU")]
+    public void DortHaneliYeniNesilUygun(string ad) => Assert.Equal(Uygunluk.Uygun, Win11Islemci.Bak(ad));
+
+    [Fact]
+    public void DiskYanitiOrtalamasiTakilmaz()
+    {
+        var g = new GunOzeti { Gun = DateTime.Today };
+        for (int i = 0; i < 60; i++) g.Ekle(0, 0, 0, 10);
+        for (int i = 0; i < 60; i++) g.Ekle(0, 0, 0, 60);
+        Assert.Equal(35, GunOzeti.Oku(g.Yaz()).DiskMs);
+    }
+
+    [Fact]
+    public void BostaDiskinGecYanitiSsdOnermez() => Assert.Empty(Yavaslik.Nedenler(new YavaslikGirdisi { Olcum = 100, DiskOran = 0, DiskMs = 26, Hdd = true, RamGb = 16 }));
     }
 }

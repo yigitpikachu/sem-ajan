@@ -394,7 +394,7 @@ namespace Sem.Ajan
             Yaz(r); lock (ik) suren.Remove(r.Id);
             Gunluk.Yaz("İşlem " + r.Islem + ": " + sonuc);
             // Onarım sonrası taramada eski (önbellekteki) değerler görünmesin
-            YavasGecersiz();
+            if (r.Islem != "anlik") YavasGecersiz(); // ölçüm salt okur
         }
 
         /// <summary>Servis başlarken çağrılır: önceki çalışmadan "sürüyor" kalan kayıtlar yarıda kalmıştır.</summary>

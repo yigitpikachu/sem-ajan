@@ -660,6 +660,17 @@ namespace Sem.Ajan
             return id;
         }
 
+        /// <summary>Ölçümü bildirime ekler. Panel bildirimi bu arada alıp sildiyse ölçüm ayrı bildirim olarak gider.</summary>
+        public static void OlcumEkle(string id, string olcum, string kullanici)
+        {
+            var f = Path.Combine(Klasor, id + ".txt");
+            var not = "not=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(YavasNotu + "\n\nÖlçüm: " + olcum));
+            if (File.Exists(f))
+                try { File.WriteAllLines(f, File.ReadAllLines(f).Select(x => x.StartsWith("not=") ? not : x).ToArray()); return; }
+                catch (IOException) { }
+            Kaydet("Yavaşlık ölçümü (az önceki \"bilgisayarım yavaş\" bildirimi): " + olcum, "", kullanici);
+        }
+
         /// <summary>Kaydedilmiş bildirime yazıcı ve sağlık durumunu ekler (WMI/SNMP yavaş olabilir).</summary>
         public static void Ekle(string id, string yaziciIp)
         {
