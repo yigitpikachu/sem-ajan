@@ -247,6 +247,8 @@ namespace Sem.Yonetici
         public string ToplantiBitis = "";
         // Kapalı bilgisayarlara duyuru: açılınca bu kadar saat içinde gönderilir
         public int DuyuruGecerlilikSaat = 24;
+        // "Yeni bilgisayarı hazırla" ekranında son seçilen programlar (winget kimlikleri, virgüllü)
+        public string HazirlaProgramlar = "", IsBildirim = "";
         // Sabah durum kartı (Müdür panelinde, her açık gün bir kez)
         public bool SabahKart = true; public string SabahKartSaat = "09:15", SabahKartGun = "";
         // Akşam bakımı: haftanın günü (DayOfWeek) ve saat; varsayılan kapalı
@@ -314,6 +316,8 @@ namespace Sem.Yonetici
                 if (d.TryGetValue("rapor_pc", out u)) a.RaporPc = u;
                 if (d.TryGetValue("rapor_bildirim", out u)) a.RaporBildirim = u;
                 if (d.TryGetValue("rapor_yedek", out u)) a.RaporYedek = u;
+                if (d.TryGetValue("hazirla_programlar", out u)) a.HazirlaProgramlar = u;
+                if (d.TryGetValue("is_bildirim", out u)) a.IsBildirim = u;
                 if (d.TryGetValue("toplanti_bitis", out u)) a.ToplantiBitis = u;
                 if (d.TryGetValue("duyuru_gecerlilik", out u) && int.TryParse(u, out n) && n >= 1 && n <= 24 * 14) a.DuyuruGecerlilikSaat = n;
                 a.SabahKart = b("sabah_kart", true);
@@ -351,6 +355,7 @@ namespace Sem.Yonetici
                 for (int g = 0; g < 7; g++) l.Add("acilis_" + AjanAyar.GunKod[g] + "=" + Acilis[g]);
                 l.Add("acilis_ozel=" + SozlukYaz(AcilisOzel)); l.Add("kapanis_ozel=" + SozlukYaz(KapanisOzel)); l.Add("yonetici_ayarli=" + b(YoneticiAyarli)); l.Add("alt_q_tanimli=" + b(AltQTanimli)); l.Add("alt_q=" + string.Join(";", AltQ));
                 l.Add("paylasim_hedef=" + Paylasim); l.Add("telefon_hedef=" + Telefon); l.Add("oto_guncelle_hedef=" + OtoGuncelle);
+                l.Add("hazirla_programlar=" + HazirlaProgramlar); l.Add("is_bildirim=" + IsBildirim);
                 l.Add("toplanti_bitis=" + ToplantiBitis); l.Add("duyuru_gecerlilik=" + DuyuruGecerlilikSaat);
                 l.Add("sabah_kart=" + b(SabahKart)); l.Add("sabah_kart_saat=" + SabahKartSaat); l.Add("sabah_kart_gun=" + SabahKartGun);
                 l.Add("bakim=" + b(BakimAcik)); l.Add("bakim_wu=" + b(BakimWu)); l.Add("bakim_kapat=" + b(BakimKapat)); l.Add("bakim_gun=" + BakimGun); l.Add("bakim_saat=" + BakimSaat); l.Add("bakim_son=" + BakimSon);

@@ -32,6 +32,20 @@ namespace Sem.Ajan
         NotifyIcon tepsi;
         string kokKlasor = "";
 
+        IsKarti kart;
+        readonly System.Windows.Forms.Timer kartZaman;
+        void KartDenetle()
+        {
+            try
+            {
+                bool acik = Yonetici.IslerDeposu.Kart().Acik;
+                if (!acik) { kart?.Close(); kart = null; return; }
+                if (kart == null || kart.IsDisposed) { kart = new IsKarti(); kart.Ac(); }
+                else kart.Yukle();
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+        }
+
         public Ekran()
         {
             gizli = new Form { ShowInTaskbar = false, WindowState = FormWindowState.Minimized, Opacity = 0 };
@@ -39,6 +53,10 @@ namespace Sem.Ajan
             duvarBekci = new System.Windows.Forms.Timer { Interval = 60000 };
             duvarBekci.Tick += (s, e) => { if (duvarKip != "" && (duvarGunu != DateTime.Today || (duvarTon == "otomatik" && Duvar.WindowsKoyu() != duvarKoyuCizildi))) DuvarCiz(); DuvarKontrol(false); };
             duvarBekci.Start();
+            // Yapılacaklar kartı: yalnız panelin bu kullanıcıda açtırdığı bilgisayarda (küçük iki dosya okunur)
+            kartZaman = new System.Windows.Forms.Timer { Interval = 10000 };
+            kartZaman.Tick += (s, e) => KartDenetle();
+            kartZaman.Start();
             new Thread(Dongu) { IsBackground = true }.Start();
             try { GonderMenusu(); } catch { }
             try { SagTikMenusu(); } catch { }
@@ -192,6 +210,8 @@ namespace Sem.Ajan
                 tepsi = null;
                 menu?.Dispose();
                 duvarBekci.Dispose();
+                kartZaman.Dispose();
+                kart?.Dispose();
                 gizli.Dispose();
             }
             base.Dispose(disposing);

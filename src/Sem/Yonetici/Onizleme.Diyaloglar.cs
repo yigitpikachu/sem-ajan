@@ -93,6 +93,30 @@ namespace Sem.Arayuz
             l.Add(("73b-dosyalar-klasor", () => Dosya("", @"C:\Users\Ogretmen\Documents\2026-2027 Eğitim öğretim yılı\Bireysel eğitim programları\Kasım", f => { var t = Hepsi(f).OfType<TabloKutusu>().First(); t.Liste.SetSelected(1, true); t.Liste.SetSelected(2, true); })));
             l.Add(("73c-dosyalar-bos", () => Dosya("bos", @"C:\Users\Ogretmen\Downloads", null)));
             l.Add(("73d-dosyalar-aktarim", () => Dosya("", @"C:\Users\Ogretmen\Documents", f => f.OnizlemeAktarim(3, 12, "veli-izin.pdf"))));
+            l.Add(("73f-dosya-bul", () => Pencere(new DosyaBulForm(SahtePcler()))));
+            l.Add(("73g-dosya-bul-sonuc", () => { var f = new DosyaBulForm(SahtePcler()); return Canli(f, 400, () => { var p = SahtePcler(); f.OnizlemeDoldur("veli izin", new[] {
+                (p[0], "F|C:\\Users\\Ogretmen\\Desktop\\veli izin formu.docx|24576|18.12.2026 10:42"), (p[1], "F|C:\\Users\\Ayse\\Documents\\2026-2027\\Veli İzin Dilekçesi.pdf|183000|02.11.2026 15:03\nF|D:\\Arsiv\\veli-izin-gezi.pdf|92000|14.05.2026 09:12") }); Pompala(100); }); }));
+            l.Add(("73h-bilgisayar-hazirla", () => Pencere(new HazirlaForm("Terapi 3", "", true))));
+            void Isler(Action a)
+            {
+                var eski = IslerDeposu.Klasor; var k = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "sem-onizleme-isler");
+                System.IO.Directory.CreateDirectory(k); IslerDeposu.Klasor = k;
+                try
+                {
+                    var b = DateTime.Today;
+                    IslerDeposu.Yaz(new[] {
+                        new Sem.Mantik.IsKaydi { Id = "1", Ad = "SGK bildirgesi", Tarih = b.AddDays(-1), Tekrar = "aylik" },
+                        new Sem.Mantik.IsKaydi { Id = "2", Ad = "Kira ödemesi", Tarih = b.AddDays(2), Tekrar = "aylik" },
+                        new Sem.Mantik.IsKaydi { Id = "3", Ad = "Servis aracı muayenesi", Tarih = b.AddDays(9), Tekrar = "yillik", UyariGun = 15 },
+                        new Sem.Mantik.IsKaydi { Id = "4", Ad = "MEB yıl sonu raporu", Tarih = b.AddDays(120), Tekrar = "tek" } });
+                    IslerDeposu.RaporYaz(2, 5);
+                    a();
+                }
+                finally { IslerDeposu.Klasor = eski; }
+            }
+            l.Add(("73i-yapilacaklar", () => { Bitmap r = null; Isler(() => { var f = new IslerForm(); r = Canli(f, 400, () => { f.OnizlemeSec(1); Pompala(50); }); }); return r; }));
+            l.Add(("73j-is-ekle", () => Pencere(new IsDuzenleForm(null))));
+            l.Add(("73k-hatirlatici-karti", () => { Bitmap r = null; Isler(() => { var f = new Sem.Ajan.IsKarti(); f.Yukle(); r = Pencere(f); }); return r; }));
             l.Add(("73e-dosyalar-hata", () => Dosya("hata", @"C:\Users\Ogretmen\Documents", null)));
             Bitmap Teshis(string senaryo, int sekme = 0, bool kapali = false)
             {

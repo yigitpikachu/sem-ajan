@@ -32,7 +32,7 @@ namespace Sem.Yonetici
 
         // Görünüm (Tasarım B): yan menü | araç çubuğu + sayfa. Bilgisayarlar sayfası: liste + denetçi (varsayılan) ya da kart ızgarası.
         readonly Panel yan, arac, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis;
-        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuPaylas, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis, menuEvde;
+        readonly MenuOgesi menuPc, menuDuyuru, menuKayit, menuPaylas, menuGuncelle, menuAyar, menuYazici, menuAg, menuSorun, menuLisans, menuSaglik, menuRapor, menuPolis, menuEvde, menuIs;
         readonly Label ogrenciBaslik, bakimBaslik;
         readonly Panel menuCizgi;
         readonly UyariSeridi serit;
@@ -93,6 +93,7 @@ namespace Sem.Yonetici
             menuPc = menu("Bilgisayarlar", Ik.Masaustu); menuPc.Aktif = true;
             menuDuyuru = menu("Duyurular", Ik.Megafon);
             menuPaylas = menu("Sem Paylaş", Ik.Paylas);
+            menuIs = menu("Yapılacaklar", Ik.Takvim); menuIs.RozetUyari = true;
             ogrenciBaslik = Yazi.Bolum("Öğrenciler"); yan.Controls.Add(ogrenciBaslik);
             menuRapor = menu("Raporlar", Ik.Belge); menuRapor.RozetUyari = true;
             menuPolis = menu("Polis Vakfı", Ik.Kitap);
@@ -240,6 +241,7 @@ namespace Sem.Yonetici
             menuPolis.Click += (s, e) => SayfaGoster(9);
             menuEvde.Click += (s, e) => SayfaGoster(10);
             menuPaylas.Click += (s, e) => PaylasAc();
+            menuIs.Click += (s, e) => Guvenli(() => { if (!Yetki()) return; using (var f = new IslerForm()) f.ShowDialog(this); IsKontrol(); });
             menuGuncelle.Click += (s, e) => Guvenli(Guncellemeler);
             menuAyar.Click += (s, e) => Guvenli(AyarlariAc);
 
@@ -257,7 +259,7 @@ namespace Sem.Yonetici
             tepsi.BalloonTipClicked += (s, e) => Guvenli(PaneliAc);
 
             yenile = new System.Windows.Forms.Timer { Interval = 10000 };
-            yenile.Tick += (s, e) => { Yenile(); SurumDenetle(); };
+            yenile.Tick += (s, e) => { Yenile(); SurumDenetle(); IsKontrol(); };
             onizlemeZaman = new System.Windows.Forms.Timer { Interval = 20000 };
             onizlemeZaman.Tick += (s, e) => OnizlemeYenile();
 
@@ -624,6 +626,7 @@ namespace Sem.Yonetici
                 .Ekle("Yenile", Ik.Yenile, () => { Yenile(); OnizlemeYenile(); }, false, "F5")
                 .Ekle(hepsi ? "Seçimi kaldır" : "Tümünü seç", Ik.HepsiniSec, TumunuSec, false, hepsi ? "Esc" : "Ctrl A")
                 .Ayrac()
+                .Ekle("Dosya bul…", Ik.Ara, () => Guvenli(DosyaBul))
                 .Ekle("Bilgisayar ekle…", Ik.Ekle, () => Guvenli(BilgisayarEkle))
                 .Ekle("Grupları düzenle…", Ik.Etiket, () => Guvenli(GruplariDuzenle))
                 .Ekle("Şifre değiştir…", Ik.Kilit, () => Guvenli(SifreDegistir));
@@ -686,6 +689,25 @@ namespace Sem.Yonetici
         string engelKaydi = "";
         bool gecisHatasiKaydedildi;
         KartPanel surumKarti;
+
+        DateTime sonIsKontrol;
+        /// <summary>Yapılacaklar: menüdeki sayı; kart kapalıysa günde bir kez köşede hatırlatma.</summary>
+        void IsKontrol()
+        {
+            try
+            {
+                if (!IslerDeposu.Var) return;
+                var l = Sem.Mantik.IsMantik.Yaklasanlar(IslerDeposu.Oku(), DateTime.Today);
+                var rz = l.Count > 0 ? l.Count.ToString() : "";
+                if (menuIs.Rozet != rz) { menuIs.Rozet = rz; menuIs.Invalidate(); }
+                var bugun = DateTime.Today.ToString("yyyy-MM-dd");
+                if (l.Count == 0 || IslerDeposu.Kart().Acik || ayarlar.IsBildirim == bugun || DateTime.Now.Hour < 8) return;
+                ayarlar.IsBildirim = bugun; ayarlar.Yaz();
+                var metin = string.Join(", ", l.Take(3).Select(x => x.Is.Ad + " (" + Sem.Mantik.IsMantik.Kalan(x.Gun, DateTime.Today) + ")")) + (l.Count > 3 ? " ve " + (l.Count - 3) + " iş daha" : "");
+                new Sem.Ajan.BildirimForm("Yapılacaklar", metin, Ik.Takvim, Renk.Turuncu, () => Guvenli(() => { PaneliAc(); using (var f = new IslerForm()) f.ShowDialog(this); IsKontrol(); })).Show();
+            }
+            catch (Exception e) { if ((DateTime.Now - sonIsKontrol).TotalHours > 1) { sonIsKontrol = DateTime.Now; Kaydet("Yapılacaklar okunamadı: " + e.Message, 2); } }
+        }
 
         /// <summary>Bilgisayar güncellenince (Program Files'taki Sem.exe yenilenince) panel kendini yeni sürümle açar.
         /// Geçemezse "Yeni sürüm hazır" kartı çıkar, tek tıkla yeniden açılır.</summary>
@@ -939,6 +961,7 @@ namespace Sem.Yonetici
                     int n = kontrol + yaklasan + gecen;
                     var rz = n > 0 ? n.ToString() : "";
                     if (menuRapor.Rozet != rz) { menuRapor.Rozet = rz; menuRapor.Invalidate(); }
+                    IslerDeposu.RaporYaz(gecen, yaklasan); // masaüstündeki kart buradan okur
                     // Süresi dolan / 30 gün içinde dolacak raporlar: günde bir kez, sabah 8'den sonra
                     var bugun = DateTime.Today.ToString("yyyy-MM-dd");
                     if (yaklasan + gecen > 0 && ayarlar.RaporBildirim != bugun && DateTime.Now.Hour >= 8)
@@ -1037,7 +1060,7 @@ namespace Sem.Yonetici
         void MenuyuDiz()
         {
             if (menuAyar == null) return;
-            var ust = new List<MenuOgesi> { menuPc }; if (ayarlar.Duyurular) ust.Add(menuDuyuru); ust.Add(menuPaylas);
+            var ust = new List<MenuOgesi> { menuPc }; if (ayarlar.Duyurular) ust.Add(menuDuyuru); ust.Add(menuPaylas); ust.Add(menuIs);
             var ogrenci = new[] { menuRapor, menuPolis, menuEvde };
             var bakim = new List<MenuOgesi> { menuSaglik }; if (ayarlar.Yazici) bakim.Add(menuYazici); bakim.AddRange(new[] { menuAg, menuSorun, menuLisans });
             var alt = new[] { menuKayit, menuGuncelle, menuAyar };
@@ -1261,11 +1284,13 @@ namespace Sem.Yonetici
             }
             else if (secili.Count > 1) m.Bolum(secili.Count + " bilgisayar").Ekle("Grubunu değiştir", Ik.Etiket, () => Guvenli(GrupDegistir));
             m.Ekle("Grupları düzenle", Ik.Etiket, () => Guvenli(GruplariDuzenle));
+            m.Ekle("Dosya bul", Ik.Ara, () => Guvenli(DosyaBul));
             m.Bolum("Zamanlama")
              .Ekle("Bugün kapanmasın", Ik.Duraklat, () => Guvenli(BugunKapatma))
              .Ekle("Açılış ve kapanış", Ik.Takvim, () => Guvenli(AcilisKapanis))
              .Ekle("Uyandır", Ik.Gunes, () => Guvenli(Uyandir));
             m.Bolum("Kurulum");
+            m.Ekle("Yeni bilgisayarı hazırla", Ik.Parilti, () => Guvenli(BilgisayarHazirla));
             if (ayarlar.Yazici) m.AltMenu("Yazıcı", Ik.YaziciIk, a => a.Ekle("Yazıcı kur", Ik.YaziciIk, () => Guvenli(YaziciKur))
                                                                      .Ekle("Yazıcıyı onar", Ik.Anahtar_, () => Guvenli(YaziciOnar))
                                                                      .Ekle("Yazıcıyı sabitle", Ik.Kalkan, () => Guvenli(YaziciSabitle)));
@@ -2316,20 +2341,53 @@ namespace Sem.Yonetici
         /// Ana bilgisayarda kurulu Canon yazıcının sürücüsünü alır ve seçili bilgisayarlara aynı ad ve IP ile kurar.
         /// Ana bilgisayarda yazıcı yoksa elle sürücü klasörü seçilen eski pencereye düşer.
         /// </summary>
+        void DosyaBul()
+        {
+            if (!Yetki()) return;
+            List<Pc> tum; lock (pcKilit) tum = pcler.ToList();
+            using (var f = new DosyaBulForm(tum)) f.ShowDialog(this);
+        }
+
+        /// <summary>Yeni bilgisayar: seçilen programlar, yazıcı ve duvar kâğıdı tek onayla sıraya girer.</summary>
+        void BilgisayarHazirla()
+        {
+            var h = Hedefler(); if (h == null) return;
+            HazirlaForm f;
+            using (f = new HazirlaForm(h.Count == 1 ? h[0].Baslik : h.Count + " bilgisayar", ayarlar.HazirlaProgramlar, ayarlar.Yazici)) f.ShowDialog(this);
+            if (!f.Onaylandi) return;
+            var programlar = f.Programlar; bool yazici = f.Yazici, sabitle = f.Sabitle, duvar = f.Duvar;
+            if (programlar.Count > 0) { ayarlar.HazirlaProgramlar = string.Join(",", programlar.Select(x => x.id)); ayarlar.Yaz(); }
+            if (duvar)
+                Uygula("Duvar kâğıdı: kurumsal", h, p => { var m = new Mesaj("DUVAR_TASARIM"); m["kip"] = "kurumsal"; m["oda"] = "1"; m["ton"] = "otomatik"; m["kilit"] = "1"; m["koru"] = "1"; return m; }, 30000);
+            if (programlar.Count > 0)
+                Uygula("Programları kur", h, p =>
+                {
+                    if (programlar.Count == 1) { var w = new Mesaj("PROGRAM_WINGET"); w["id"] = programlar[0].id; w["ad"] = programlar[0].ad; w["islem"] = "kur"; return w; }
+                    var m = new Mesaj("PROGRAM_TOPLU"); m["liste"] = string.Join("\n", programlar.Select(x => "kur\t" + x.id + "\t" + x.ad)); return m;
+                });
+            if (yazici) YaziciKur(h, sabitle);
+        }
+
         void YaziciKur()
         {
             var h = Hedefler(); if (h == null) return;
+            YaziciKur(h, false);
+        }
+
+        /// <param name="sabitle">Kurulum bilgisayarda bitince yazıcı orada sabitlenir.</param>
+        void YaziciKur(List<Pc> h, bool sabitle)
+        {
             Tost("Yazıcı sürücüsü bu bilgisayardan alınıyor…");
             Task.Run(() =>
             {
                 Mesaj paket = null; string hata = null;
                 try { paket = Baglanti.Gonder("127.0.0.1", new Mesaj("YAZICI_PAKET"), 120000); if (!paket.Tamam) hata = paket["aciklama"]; }
                 catch (Exception e) { hata = e.Message; }
-                BeginInvoke((Action)(() => Guvenli(() => YaziciKurDevam(h, paket, hata))));
+                BeginInvoke((Action)(() => Guvenli(() => YaziciKurDevam(h, paket, hata, sabitle))));
             });
         }
 
-        void YaziciKurDevam(List<Pc> h, Mesaj paket, string hata)
+        void YaziciKurDevam(List<Pc> h, Mesaj paket, string hata, bool sabitle)
         {
             tost.Visible = false;
             if (hata != null || paket?.Veri == null)
@@ -2349,7 +2407,8 @@ namespace Sem.Yonetici
             if (MK.Sor(this, "Yazıcı kurulsun mu?", ad + "\nSürücü: " + surucu + "\nIP: " + ip + "  ·  " + mb.ToString("0.#") + " MB\n\n" +
                 h.Count + " bilgisayara bu bilgisayardaki sürücünün aynısı kurulacak.", "Kur") != true) return;
             var veri = paket.Veri;
-            Uygula("Yazıcı kur", h, p => { var m = new Mesaj("YAZICI_KUR") { Veri = veri }; m["ip"] = ip; m["ad"] = ad; m["surucu"] = surucu; return m; }, 180000);
+            Uygula("Yazıcı kur", h, p => { var m = new Mesaj("YAZICI_KUR") { Veri = veri }; m["ip"] = ip; m["ad"] = ad; m["surucu"] = surucu; return m; }, 180000,
+                sabitle ? p => { try { var a = new Mesaj("AYAR"); a["yazici_kilit"] = "1"; a["yazici_ip"] = YaziciForm.VarsayilanIp; var c = Baglanti.Gonder(p.Ip, a, 8000); Kaydet(p.Baslik + ": yazıcı sabitleme " + (c.Tamam ? "açıldı" : "açılamadı, " + c["aciklama"]), c.Tamam ? 0 : 2); } catch (Exception e) { Kaydet(p.Baslik + ": yazıcı sabitlenemedi, " + e.Message, 2); } } : (Action<Pc>)null);
         }
 
         void YaziciSabitle()

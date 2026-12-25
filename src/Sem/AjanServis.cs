@@ -1300,6 +1300,8 @@ namespace Sem.Ajan
                     return r;
                 }
 
+                case "DOSYA_ARA": return DosyaAra(m["ad"]);
+
                 case "DOSYA_AL":
                 {
                     var f = new FileInfo(m["yol"]);
@@ -1501,6 +1503,33 @@ namespace Sem.Ajan
                 }
             }
             catch (Exception e) { Gunluk.Yaz("Kilit ekranı: " + e.Message); }
+        }
+
+        /// <summary>Kullanıcı klasörleri önce, sonra bütün sürücüler; adı uyan dosyalar.</summary>
+        static Mesaj DosyaAra(string aranan)
+        {
+            if (DosyaAramaMantik.Kelimeler(aranan).Sum(x => x.Length) < 2) return Mesaj.Hata("En az iki harf yazın");
+            var kokler = new List<string>();
+            var kullanicilar = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory), "Users");
+            try
+            {
+                if (Directory.Exists(kullanicilar))
+                    foreach (var k in Directory.GetDirectories(kullanicilar))
+                    {
+                        var ad = Path.GetFileName(k);
+                        if (ad == "Default" || ad == "Default User" || ad == "All Users") continue;
+                        if ((File.GetAttributes(k) & FileAttributes.ReparsePoint) == 0) kokler.Add(k);
+                    }
+            }
+            catch { }
+            foreach (var d in DriveInfo.GetDrives())
+                if (d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable)) kokler.Add(d.RootDirectory.FullName);
+            var bulunan = DosyaAramaMantik.Ara(kokler, aranan, out bool yarim);
+            var sb = new StringBuilder();
+            foreach (var f in bulunan.OrderByDescending(x => x.LastWriteTime))
+                try { sb.Append("F|" + f.FullName + "|" + f.Length + "|" + f.LastWriteTime.ToString("dd.MM.yyyy HH:mm") + "\n"); } catch (IOException) { }
+            var r = Mesaj.Basari(); r["liste"] = sb.ToString(); r["yarim"] = yarim ? "1" : "0";
+            return r;
         }
 
         static Mesaj DosyaListe(string yol)
@@ -1830,7 +1859,7 @@ namespace Sem.Ajan
     /// </summary>
     public static class Denetim
     {
-        static readonly string[] Onemli = { "DOSYA_AL", "DOSYA_GONDER", "DOSYA_LISTE", "PROGRAM_KUR", "PROGRAM_KALDIR", "PROGRAM_TOPLU", "PROGRAM_WINGET", "GUNCELLE", "SIFRE", "YAZICI_KUR", "MASAUSTU_DUZENLE", "BAKIM", "KAPAT", "EKRAN_RESMI", "UZAK_KARE", "UZAK_GIRDI" };
+        static readonly string[] Onemli = { "DOSYA_ARA", "DOSYA_AL", "DOSYA_GONDER", "DOSYA_LISTE", "PROGRAM_KUR", "PROGRAM_KALDIR", "PROGRAM_TOPLU", "PROGRAM_WINGET", "GUNCELLE", "SIFRE", "YAZICI_KUR", "MASAUSTU_DUZENLE", "BAKIM", "KAPAT", "EKRAN_RESMI", "UZAK_KARE", "UZAK_GIRDI" };
         static readonly string[] Sik = { "EKRAN_RESMI", "UZAK_KARE", "UZAK_GIRDI" };
         static readonly Dictionary<string, DateTime> son = new Dictionary<string, DateTime>();
         static readonly object k = new object();
