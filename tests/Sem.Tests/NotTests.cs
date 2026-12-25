@@ -49,8 +49,57 @@ public class NotTests : IDisposable
     [Fact] public void Hic_okunamayan_notun_ustune_yazilmaz()
     {
         NotDeposu.MetinYaz("a", "bir", null); File.WriteAllText(Dosya("a"), "bozuk");
-        Assert.Throws<IOException>(() => NotDeposu.MetinYaz("a", "yeni", "bir")); Assert.Equal("bozuk", File.ReadAllText(Dosya("a")));
+        Assert.ThrowsAny<IOException>(() => NotDeposu.MetinYaz("a", "yeni", "bir")); Assert.Equal("bozuk", File.ReadAllText(Dosya("a")));
         NotDeposu.Hepsi(out int n); Assert.Equal(1, n);
+    }
+
+    static FileStream Kilitle(string yol) => new FileStream(yol, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+    [Fact] public void Dosya_kilitliyken_degistirince_eski_yaziya_donulmez()
+    {
+        NotDeposu.MetinYaz("a", "eski", null); NotDeposu.MetinYaz("a", "eski + eklenen", "eski");
+        using (Kilitle(Dosya("a")))
+        {
+            Assert.ThrowsAny<IOException>(() => NotDeposu.MasaustuYaz("a", false)); Assert.ThrowsAny<IOException>(() => NotDeposu.Getir("a")); Assert.ThrowsAny<IOException>(() => NotDeposu.Liste());
+            NotDeposu.Hepsi(out int n); Assert.Equal(1, n); Assert.Null(NotDeposu.HepsiBellekten());
+        }
+        NotDeposu.MasaustuYaz("a", false); Assert.Equal("eski + eklenen", NotDeposu.Getir("a").Metin); Assert.False(NotDeposu.Getir("a").Masaustu);
+    }
+
+    [Fact] public void Kisa_sureli_kilitte_beklenir()
+    {
+        NotDeposu.MetinYaz("a", "eski", null); NotDeposu.MetinYaz("a", "son", "eski"); var k = Kilitle(Dosya("a"));
+        var t = Task.Run(async () => { await Task.Delay(60); k.Dispose(); }); NotDeposu.MasaustuYaz("a", false); t.Wait(); Assert.Equal("son", NotDeposu.Getir("a").Metin);
+    }
+
+    [Fact] public void Kart_secimleri_kilitliyken_sifirlanmaz()
+    {
+        NotDeposu.KartDegistir(k => { k.Kisayol = 5; k.Kaldirilan.Add("x"); });
+        using (Kilitle(Path.Combine(kok, "not-kart.txt"))) Assert.ThrowsAny<IOException>(() => NotDeposu.KartDegistir(k => k.Acik = true));
+        NotDeposu.KartDegistir(k => k.Acik = true); var d = NotDeposu.Kart(); Assert.Equal(5, d.Kisayol); Assert.Contains("x", d.Kaldirilan);
+    }
+
+    [Fact] public void Yarim_kalan_yazis_yeniden_denenince_kopya_not_cikmaz()
+    {
+        NotDeposu.MetinYaz("a", "bir", null); Directory.CreateDirectory(Dosya("a", ".yedek")); // yerine koyma başarısız olsun
+        Assert.ThrowsAny<Exception>(() => NotDeposu.MetinYaz("a", "bir iki", "bir")); Directory.Delete(Dosya("a", ".yedek"));
+        NotDeposu.MetinYaz("a", "bir iki üç", "bir"); Assert.Equal("bir iki üç", NotDeposu.Liste().Single().Metin);
+    }
+
+    [Fact] public void Panel_degismeyen_notlari_bellekten_okur()
+    {
+        NotDeposu.MetinYaz("a", "bir", null); var l = NotDeposu.HepsiBellekten(); Assert.Same(l, NotDeposu.HepsiBellekten());
+        System.Threading.Thread.Sleep(20); NotDeposu.MetinYaz("a", "iki", "bir"); Assert.Equal("iki", NotDeposu.HepsiBellekten().Single().Metin);
+    }
+
+    [Fact] public void Iki_panelin_notlari_birbirini_silmez()
+    {
+        System.Collections.Generic.List<string> S(string id) => NotMantik.GonderSatirlari(new[] { new NotKaydi { Id = id, Metin = "not " + id, Degisme = Bugun, Pcler = { "PC" } } }, "PC");
+        var d = NotMantik.GelenBirlestir(new string[0], "MUDUR", "o1", S("a")); d = NotMantik.GelenBirlestir(d, "ELA", "o2", S("b"));
+        Assert.Equal("o1", NotMantik.GelenOzeti(d[0], "mudur")); Assert.Equal("o2", NotMantik.GelenOzeti(d[0], "ELA")); Assert.Equal(new[] { "a", "b" }, NotMantik.GonderilenOku(d.Skip(1)).Select(n => n.Id));
+        d = NotMantik.GelenBirlestir(d, "MUDUR", "o3", S("c")); Assert.Equal(new[] { "b", "c" }, NotMantik.GonderilenOku(d.Skip(1)).Select(n => n.Id));
+        d = NotMantik.GelenBirlestir(d, "MUDUR", "", new string[0]); Assert.Equal("", NotMantik.GelenOzeti(d[0], "MUDUR")); Assert.Equal("b", NotMantik.GonderilenOku(d.Skip(1)).Single().Id);
+        Assert.Empty(NotMantik.GelenBirlestir(d, "ELA", "", new string[0]));
     }
 
     [Fact] public void Iki_pencerede_degisen_notun_iki_hali_de_kalir()

@@ -23,6 +23,9 @@ namespace Sem.Mantik
         public HashSet<string> Gorulen = new HashSet<string>(), Kaldirilan = new HashSet<string>(), Gizli = new HashSet<string>();
     }
 
+    /// <summary>Notun hiçbir kopyası sağlam değil (kilitli olmaktan farklı: beklemek düzeltmez).</summary>
+    public class NotBozukHatasi : IOException { public NotBozukHatasi() : base("Not okunamadı.") { } }
+
     public static class NotDeposu
     {
         /// <summary>Kullanıcının Sem klasörü ve yönetimin gönderdiği notların dosyası (program açılırken verilir; önizleme ve testte başka klasör).</summary>
@@ -53,10 +56,13 @@ namespace Sem.Mantik
         }
 
         // ------------------------------------------------------------------ Dosya
+        /// <summary>Dosya yoksa null. Başka programca tutuluyorsa kısa süre yeniden dener, sonra IOException: "okunamadı", "yok" ya da "bozuk" sanılmasın.</summary>
         static string MetinOku(string yol)
         {
-            try { using (var f = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(f, Utf8)) return r.ReadToEnd(); }
-            catch (FileNotFoundException) { return null; } catch (DirectoryNotFoundException) { return null; }
+            for (int i = 0; ; i++)
+                try { using (var f = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) using (var r = new StreamReader(f, Utf8)) return r.ReadToEnd(); }
+                catch (FileNotFoundException) { return null; } catch (DirectoryNotFoundException) { return null; }
+                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { if (i >= 4) throw new IOException("Dosya şu an okunamıyor: " + Path.GetFileName(yol), e); Thread.Sleep(20 << i); }
         }
 
         /// <summary>Elektrik kesilse de ya eski ya yeni hâli tam kalır. Dosya o an başka programca (ör. virüs tarayıcı) tutuluyorsa kısa süre yeniden dener.</summary>
@@ -73,39 +79,60 @@ namespace Sem.Mantik
                 catch (Exception e) when (i < 4 && (e is IOException || e is UnauthorizedAccessException)) { Thread.Sleep(20 << i); }
         }
 
-        static NotKaydi KopyaOku(string id, string ek) { try { return NotMantik.Oku(id, MetinOku(Yol(id) + ek)); } catch (IOException) { return null; } catch (UnauthorizedAccessException) { return null; } }
+        /// <summary>Kopya yoksa ya da içeriği bozuksa null; o an okunamıyorsa hata.</summary>
+        static NotKaydi KopyaOku(string id, string ek) => NotMantik.Oku(id, MetinOku(Yol(id) + ek));
 
-        /// <summary>En yeni sağlam kopya. Dosya var ama hiçbir kopyası okunamıyorsa hata verir (üstüne boş not yazılmasın); hiç yoksa null.</summary>
+        /// <summary>
+        /// En yeni sağlam kopya; hiç yoksa null. Yedeğe yalnız asıl dosya yoksa ya da bozuksa bakılır: dosya o an kilitliyse hata verir,
+        /// yoksa eski yazı yenisinin üstüne yazılırdı. Bütün kopyalar bozuksa da hata verir (üstüne boş not yazılmasın).
+        /// </summary>
         static NotKaydi Bul(string id)
         {
             if (!NotMantik.IdUygun(id)) return null;
             var n = KopyaOku(id, "");
             if (File.Exists(Yol(id) + Yeni)) { var y = KopyaOku(id, Yeni); if (y != null && (n == null || y.Surum > n.Surum)) n = y; }
             if (n == null) n = KopyaOku(id, Yedek);
-            if (n == null && File.Exists(Yol(id))) throw new IOException("Not okunamadı.");
+            if (n == null && File.Exists(Yol(id))) throw new NotBozukHatasi();
             return n;
         }
 
         /// <summary>Silinenler dahil bütün notlar. okunamayan: hiçbir kopyası açılamayan dosya sayısı.</summary>
-        public static List<NotKaydi> Hepsi(out int okunamayan)
+        public static List<NotKaydi> Hepsi(out int okunamayan) { int o = 0; var l = Kilitli(() => HepsiOku(false, out o)); okunamayan = o; return l; }
+
+        /// <summary>Gösterilecek liste: bir not o an kilitliyse eksik liste yerine hata verir, çağıran elindekini gösterip yeniden dener. Bozuk dosya listeyi durdurmaz.</summary>
+        static List<NotKaydi> Gosterilecek() => Kilitli(() => HepsiOku(true, out _));
+
+        static string bellekDamga; static List<NotKaydi> bellek;
+        /// <summary>Panel için: notlar değişmediyse diske bakılmaz. Bir not bile okunamadıysa null.</summary>
+        public static List<NotKaydi> HepsiBellekten()
+        {
+            lock (Utf8)
+            {
+                var d = Klasor + Directory.GetLastWriteTimeUtc(Klasor).Ticks; if (bellek != null && d == bellekDamga) return bellek;
+                var l = Hepsi(out int okunamayan); if (okunamayan > 0) return null;
+                bellek = l; bellekDamga = d; return l;
+            }
+        }
+
+        static List<NotKaydi> HepsiOku(bool kilitlideDur, out int okunamayan)
         {
             okunamayan = 0; var l = new List<NotKaydi>(); if (!Var) return l;
             // Yalnız ".yedek" kalmış olabilir (yerine koyma yarıda kesildiyse)
             foreach (var id in Directory.EnumerateFiles(Klasor, "*.not*").Select(f => Path.GetFileName(f)).Select(f => f.Substring(0, f.IndexOf(".not", StringComparison.Ordinal))).Distinct().Where(NotMantik.IdUygun).ToList())
-                try { var n = Bul(id); if (n != null) l.Add(n); } catch (IOException) { okunamayan++; }
+                try { var n = Bul(id); if (n != null) l.Add(n); } catch (IOException e) when (!kilitlideDur || e is NotBozukHatasi) { okunamayan++; }
             return l;
         }
 
         /// <summary>Kullanıcının notları ile yönetimin gönderdikleri (kaldırılanlar dışında), sıralı.</summary>
         public static List<NotKaydi> Liste()
         {
-            var l = Hepsi(out _).Where(n => n.Silinme == null).ToList(); var gelen = GelenOku();
+            var l = Gosterilecek().Where(n => n.Silinme == null).ToList(); var gelen = GelenOku();
             if (gelen.Count > 0) { var d = Kart(); foreach (var n in gelen.Where(n => !d.Kaldirilan.Contains(n.Id))) { n.Masaustu = !d.Gizli.Contains(n.Id); l.Add(n); } }
             return NotMantik.Sirala(l);
         }
 
-        public static List<NotKaydi> Silinenler() => Hepsi(out _).Where(n => n.Silinme != null).OrderByDescending(n => n.Silinme).ToList();
-        public static NotKaydi Getir(string id) => Bul(id) ?? GelenOku().FirstOrDefault(n => n.Id == id);
+        public static List<NotKaydi> Silinenler() => Gosterilecek().Where(n => n.Silinme != null).OrderByDescending(n => n.Silinme).ToList();
+        public static NotKaydi Getir(string id) => Kilitli(() => Bul(id)) ?? GelenOku().FirstOrDefault(n => n.Id == id);
 
         static List<NotKaydi> GelenOku()
         {
@@ -116,6 +143,9 @@ namespace Sem.Mantik
         // ------------------------------------------------------------------ Değiştirme
         static void Kaydet(NotKaydi n) { n.Surum++; DiskeYaz(Yol(n.Id), NotMantik.Yaz(n)); }
 
+        /// <summary>Bu süreçte yazılmak istenip yarım kalan metinler: ".yeni" dosyasında durur, başka pencerenin değişikliği sanılmasın.</summary>
+        static readonly Dictionary<string, string> yarimKalan = new Dictionary<string, string>();
+
         /// <summary>
         /// Notun metnini yazar; not yoksa oluşturur. onceki: düzenlemeye başlanan ya da son kaydedilen metin (yeni notta null).
         /// Not bu arada başka pencerede değiştiyse oradaki hâli ayrı not olarak saklanır: iki yazı da kaybolmaz.
@@ -125,8 +155,8 @@ namespace Sem.Mantik
             metin = NotMantik.Duzelt(metin); var n = Bul(id) ?? new NotKaydi { Id = id };
             if (n.Surum == 0 && !Directory.EnumerateFileSystemEntries(Directory.CreateDirectory(Klasor).FullName).Any()) KartDegistir(k => k.Acik = true); // ilk not: kart kendiliğinden açılır, sonra kapatılırsa kapalı kalır
             if (n.Surum > 0 && n.Metin == metin && n.Silinme == null) return 0;
-            if (n.Surum > 0 && onceki != null && n.Metin != NotMantik.Duzelt(onceki) && n.Metin.Trim() != "") { var k = n.Kopya(); k.Id = YeniId(); k.Pcler.Clear(); k.Surum = 0; Kaydet(k); }
-            n.Metin = metin; n.Degisme = DateTime.UtcNow; n.Silinme = null; Kaydet(n); return 0;
+            if (n.Surum > 0 && onceki != null && n.Metin != NotMantik.Duzelt(onceki) && !(yarimKalan.TryGetValue(id, out var y) && y == n.Metin) && n.Metin.Trim() != "") { var k = n.Kopya(); k.Id = YeniId(); k.Pcler.Clear(); k.Surum = 0; Kaydet(k); }
+            n.Metin = metin; n.Degisme = DateTime.UtcNow; n.Silinme = null; yarimKalan[id] = metin; Kaydet(n); yarimKalan.Remove(id); return 0;
         });
 
         static bool Degistir(string id, Action<NotKaydi> f) => Kilitli(() => { var n = Bul(id); if (n == null) return false; f(n); Kaydet(n); return true; });
@@ -153,10 +183,11 @@ namespace Sem.Mantik
         }
 
         // ------------------------------------------------------------------ Kart
+        /// <summary>Dosya o an okunamıyorsa hata verir: seçimlerin üstüne varsayılanlar yazılmasın, kart boş yere kapanmasın.</summary>
         public static NotKartDurumu Kart()
         {
-            var d = new NotKartDurumu(); string m; try { m = MetinOku(KartDosya); } catch (IOException) { return d; } catch (UnauthorizedAccessException) { return d; }
-            foreach (var s in (m ?? "").Split('\n'))
+            var d = new NotKartDurumu();
+            foreach (var s in (MetinOku(KartDosya) ?? "").Split('\n'))
             {
                 int e = s.IndexOf('='), n; if (e < 0) continue; string a = s.Substring(0, e), v = s.Substring(e + 1); bool sayi = int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n);
                 if (a == "acik") d.Acik = v == "1"; else if (a == "x" && sayi) d.X = n; else if (a == "y" && sayi) d.Y = n; else if (a == "kisayol" && sayi) d.Kisayol = n; else if (a == "kisayol_hata") d.KisayolHata = v == "1";
@@ -192,8 +223,8 @@ namespace Sem.Mantik
         /// <summary>Bilgisayar → ulaşan notlar (kimlik ve metnin değişme anı).</summary>
         public static Dictionary<string, HashSet<string>> Teslim()
         {
-            var r = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase); string m; try { m = MetinOku(TeslimDosya); } catch (IOException) { return r; }
-            foreach (var s in (m ?? "").Split('\n')) { var a = s.Split('\t'); if (a.Length == 2 && a[0] != "") r[a[0]] = Kume(a[1]); }
+            var r = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in (MetinOku(TeslimDosya) ?? "").Split('\n')) { var a = s.Split('\t'); if (a.Length == 2 && a[0] != "") r[a[0]] = Kume(a[1]); }
             return r;
         }
         public static string TeslimAnahtari(NotKaydi n) => n.Id + ":" + n.Degisme.Ticks.ToString(CultureInfo.InvariantCulture);

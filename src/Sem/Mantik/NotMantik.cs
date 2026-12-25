@@ -82,6 +82,22 @@ namespace Sem.Mantik
             l.Where(n => n.Silinme == null && n.Metin.Trim() != "" && n.Pcler.Contains(pc, StringComparer.OrdinalIgnoreCase)).OrderBy(n => n.Id, StringComparer.Ordinal)
              .Select(n => n.Id + "\t" + Zaman(n.Degisme) + "\t" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Duzelt(n.Metin)))).ToList();
 
+        /// <summary>
+        /// Bilgisayardaki gönderilen not dosyası: ilk satır her panelin damgası ("# MUDUR:özet|ELA:özet"), sonra o panelin adıyla biten not satırları.
+        /// Yalnız gönderen panelin notları değişir. Hiç not kalmadıysa boş liste.
+        /// </summary>
+        public static List<string> GelenBirlestir(IEnumerable<string> dosya, string gonderen, string ozet, IEnumerable<string> satirlar)
+        {
+            var d = dosya.Select(s => s.TrimEnd('\r')).ToList(); var yeni = satirlar.ToList();
+            var damga = Damgalar(d.FirstOrDefault()).Where(x => !x.StartsWith(gonderen + ":", StringComparison.OrdinalIgnoreCase)).ToList(); if (yeni.Count > 0) damga.Add(gonderen + ":" + ozet);
+            var l = d.Skip(1).Where(s => { var a = s.Split('\t'); return a.Length == 4 && !a[3].Equals(gonderen, StringComparison.OrdinalIgnoreCase); }).Concat(yeni.Select(s => s + "\t" + gonderen)).ToList();
+            if (l.Count > 0) l.Insert(0, "# " + string.Join("|", damga)); return l;
+        }
+        static IEnumerable<string> Damgalar(string ilk) => (ilk ?? "").TrimStart('#', ' ').Split('|').Where(x => x.Contains(":"));
+
+        /// <summary>O panelin damgasındaki özet; hiç notu yoksa boş.</summary>
+        public static string GelenOzeti(string damga, string gonderen) => Damgalar(damga).Where(x => x.StartsWith(gonderen + ":", StringComparison.OrdinalIgnoreCase)).Select(x => x.Substring(gonderen.Length + 1)).FirstOrDefault() ?? "";
+
         public static List<NotKaydi> GonderilenOku(IEnumerable<string> satirlar)
         {
             var l = new List<NotKaydi>();

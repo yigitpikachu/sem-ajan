@@ -79,14 +79,16 @@ namespace Sem.Ajan
             lock (isKartKilit) return notDamga ?? (notDamga = File.Exists(NotKartDosya) ? (File.ReadLines(NotKartDosya, Encoding.UTF8).FirstOrDefault() ?? "").TrimStart('#', ' ') : "");
         }
 
-        /// <summary>Panelden: bu bilgisayarda görünecek notlar (boşsa hepsi kalkar). Kullanıcının kendi notları panele hiç gitmez.</summary>
+        /// <summary>Panelden: o panelin bu bilgisayarda görünecek notları (boşsa kalkar; başka panelinkilere dokunulmaz). Kullanıcının kendi notları panele hiç gitmez.</summary>
         Mesaj NotKart(Mesaj m)
         {
+            var g = m["gonderen"].Trim(); if (g == "" || g.IndexOfAny(new[] { '|', ':', '\t', '\r', '\n' }) >= 0 || m["ozet"].IndexOfAny(new[] { '|', '\r', '\n' }) >= 0) return Mesaj.Hata("Notlar anlaşılamadı");
             lock (isKartKilit)
             {
-                var l = Encoding.UTF8.GetString(m.Veri).Split('\n').Where(x => NotMantik.GonderilenOku(new[] { x }).Count == 1).ToList();
+                var gelen = Encoding.UTF8.GetString(m.Veri).Split('\n').Where(x => NotMantik.GonderilenOku(new[] { x }).Count == 1);
+                var l = NotMantik.GelenBirlestir(File.Exists(NotKartDosya) ? File.ReadAllLines(NotKartDosya, Encoding.UTF8) : new string[0], g, m["ozet"], gelen);
                 if (l.Count == 0) { File.Delete(NotKartDosya); notDamga = ""; }
-                else { var d = m["damga"].Replace("\r", "").Replace("\n", ""); OrtakYaz(NotKartDosya, d, l); notDamga = d; }
+                else { var d = l[0].TrimStart('#', ' '); OrtakYaz(NotKartDosya, d, l.Skip(1)); notDamga = d; }
             }
             EkranaGonder("NOT_KART");
             return Mesaj.Basari("Notlar güncellendi");

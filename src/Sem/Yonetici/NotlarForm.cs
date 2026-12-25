@@ -27,14 +27,14 @@ namespace Sem.Yonetici
             bolum = new Segmentli(("Notlar", ""), ("Silinenler", "")) { AccessibleName = "Bölüm" }; ekle = new Buton("Yeni not", Ik.Ekle, ButonTuru.Birincil); ara = new Giris { Ara = true, Ipucu = "Notlarda ara", Kisayol = "Ctrl F" };
             liste = new NotListesi(NotRenk.Acik, false); sar = InceKaydirma.Sar(liste); yaz = new NotDuzenleyici(NotRenk.Acik, false) { EkBilgi = GonderimBilgisi }; yaz.Gonder.Visible = Pcler().Count > 0; seritGeriAl = new NotGeriAl(NotRenk.Acik);
             geriAl = new Buton("Geri al", Ik.Geri, ButonTuru.Birincil) { Visible = false }; kaliciSil = new Buton("Kalıcı sil…", Ik.Sil, ButonTuru.Ikincil) { Visible = false };
-            kart = new Anahtar("Masaüstünde not kartını göster", "İğneli notlar masaüstünde durur.") { Acik = NotDeposu.Kart().Acik }; kisayol = new KisayolSatiri();
+            kart = new Anahtar("Masaüstünde not kartını göster", "İğneli notlar masaüstünde durur.") { Acik = KartOku()?.Acik ?? false }; kisayol = new KisayolSatiri();
             Icerik.Controls.AddRange(new Control[] { seritGeriAl, bolum, ekle, ara, sar, yaz, geriAl, kaliciSil, kart, kisayol });
             geriAl.BringToFront(); kaliciSil.BringToFront(); seritGeriAl.BringToFront();
             Icerik.Layout += (s, e) => Diz(); Icerik.Paint += (s, e) => { if (kart == null) return; using (var b = new SolidBrush(Renk.Cizgi)) { e.Graphics.FillRectangle(b, yaz.Left - Tema.S(1), 0, 1, kart.Top - Tema.S(12)); e.Graphics.FillRectangle(b, 0, kart.Top - Tema.S(8), Icerik.Width, 1); } };
 
             ekle.Click += (s, e) => YeniNotAc();
             bolum.Degisti += (s, e) => { yaz.Bitir(); ara.Text = ""; Doldur(null); };
-            araZaman.Tick += (s, e) => { araZaman.Stop(); Doldur(yaz.NotId); }; ara.TextChanged += (s, e) => { araZaman.Stop(); araZaman.Start(); };
+            araZaman.Tick += (s, e) => { araZaman.Stop(); Doldur(yaz.NotId); }; ara.TextChanged += (s, e) => { araZaman.Stop(); araZaman.Interval = 120; araZaman.Start(); };
             ara.Kutu.KeyDown += (s, e) => { if (e.KeyCode == Keys.Down && liste.Items.Count > 0) { e.Handled = true; liste.Focus(); if (liste.SelectedIndex < 0) liste.SelectedIndex = 0; } };
             liste.SelectedIndexChanged += (s, e) => { if (!dolduruluyor && liste.Secili != null && liste.Secili.Id != yaz.NotId) Ac(liste.Secili); };
             liste.Ac += n => { if (!Silinenler) yaz.Kutu.Focus(); };
@@ -47,7 +47,7 @@ namespace Sem.Yonetici
             geriAl.Click += (s, e) => { var n = liste.Secili; if (n == null) return; Dene(() => NotDeposu.GeriAl(n.Id)); Doldur(null); Bildir(); };
             kaliciSil.Click += (s, e) => { var n = liste.Secili; if (n != null && MesajKutusu.Sor(this, "Not kalıcı silinsin mi?", "\"" + NotMantik.Baslik(n.Metin) + "\" bir daha geri alınamaz.", "Kalıcı sil", true) == true) { Dene(() => NotDeposu.KaliciSil(n.Id)); Doldur(null); } };
             kart.Degisti += (s, e) => { Dene(() => NotDeposu.KartDegistir(k => k.Acik = kart.Acik)); Bildir(); };
-            Activated += (s, e) => { if (!yaz.Degisti) { yaz.Tazele(); Doldur(yaz.NotId); } bool a = NotDeposu.Kart().Acik; if (kart.Acik != a) kart.Acik = a; }; // kart ya da hızlı not bu arada değiştirmiş olabilir
+            Activated += (s, e) => { if (!yaz.Degisti) { yaz.Tazele(); Doldur(yaz.NotId); } var k = KartOku(); if (k != null && kart.Acik != k.Acik) kart.Acik = k.Acik; }; // kart ya da hızlı not bu arada değiştirmiş olabilir
             Dene(() => NotDeposu.Temizle(DateTime.UtcNow)); Doldur(null); Icerik.PerformLayout();
         }
 
@@ -61,6 +61,8 @@ namespace Sem.Yonetici
             int yari = (g - Tema.S(32)) / 2; kart.SetBounds(0, alt, yari, Tema.S(46)); kisayol.SetBounds(g - yari, alt, yari, Tema.S(46)); Icerik.Invalidate();
         }
 
+        static NotKartDurumu KartOku() { try { return NotDeposu.Kart(); } catch (IOException) { return null; } }
+
         void Dene(Action a) { try { a(); } catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { MesajKutusu.Bilgi(this, "Kaydedilemedi", "Değişiklik kaydedilemedi, yeniden deneyin. " + e.Message, true); } }
 
         /// <summary>Listeyi yeniden okur. secili null: ilk not açılır. notuAc false: yazılan nota dokunulmaz.</summary>
@@ -68,7 +70,7 @@ namespace Sem.Yonetici
         {
             dolduruluyor = true;
             try { liste.Silinenler = Silinenler; liste.Aranan = ara.Text.Trim(); liste.Doldur(NotMantik.Ara(Silinenler ? NotDeposu.Silinenler() : NotDeposu.Liste(), liste.Aranan), secili); }
-            catch (IOException) { return; } finally { dolduruluyor = false; }
+            catch (IOException) { araZaman.Interval = 1000; araZaman.Start(); return; } finally { dolduruluyor = false; } // bir not o an kilitli: elindeki liste kalır, birazdan yeniden bakılır
             bool araniyor = ara.Kutu.Focused && liste.Aranan != "";
             if (notuAc && liste.Secili == null && !yaz.Degisti && (secili == null || araniyor))
             {
@@ -112,7 +114,7 @@ namespace Sem.Yonetici
         /// <summary>Durum satırı: işin günü ve notun gönderildiği bilgisayarlara ulaşıp ulaşmadığı.</summary>
         public static string GonderimBilgisi(string id)
         {
-            var n = Bul(id); if (n == null) return ""; var p = Pcler(); var t = NotDeposu.Teslim(); var a = NotDeposu.TeslimAnahtari(n); var l = new List<string>();
+            var n = Bul(id); if (n == null) return ""; var p = Pcler(); Dictionary<string, HashSet<string>> t; try { t = NotDeposu.Teslim(); } catch (IOException) { return ""; } var a = NotDeposu.TeslimAnahtari(n); var l = new List<string>();
             if (n.IsGunu != null) l.Add("Yapılacaklar'da: " + n.IsGunu.Value.ToString("d MMM", new System.Globalization.CultureInfo("tr-TR")));
             string Ad(string x) => p.Where(y => y.Ad.Equals(x, StringComparison.OrdinalIgnoreCase)).Select(y => y.Baslik).FirstOrDefault() ?? x;
             var bekleyen = n.Pcler.Where(x => !(t.TryGetValue(x, out var k) && k.Contains(a))).ToList(); var ulasan = n.Pcler.Except(bekleyen).ToList();
@@ -180,7 +182,7 @@ namespace Sem.Yonetici
         class KisayolSatiri : OdakliDenetim
         {
             bool dinliyor, ustunde; string hata = ""; Keys secili;
-            public KisayolSatiri() : base(AccessibleRole.PushButton) { var d = NotDeposu.Kart(); secili = (Keys)d.Kisayol; if (d.KisayolHata && secili != 0) hata = "Başka program kullanıyor, değiştirin"; Cursor = Cursors.Hand; Ad(); }
+            public KisayolSatiri() : base(AccessibleRole.PushButton) { var d = KartOku() ?? new NotKartDurumu(); secili = (Keys)d.Kisayol; if (d.KisayolHata && secili != 0) hata = "Başka program kullanıyor, değiştirin"; Cursor = Cursors.Hand; Ad(); }
             void Ad() { AccessibleName = "Hızlı not kısayolu: " + NotKisayolu.Metin(secili) + ". Değiştirmek için basın"; Invalidate(); }
             protected override void OnMouseEnter(EventArgs e) { ustunde = true; Invalidate(); base.OnMouseEnter(e); }
             protected override void OnMouseLeave(EventArgs e) { ustunde = false; Invalidate(); base.OnMouseLeave(e); }

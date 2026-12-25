@@ -101,7 +101,7 @@ namespace Sem.Ajan
                 bool acik = Sem.Mantik.NotDeposu.Kart().Acik;
                 if (notKarti != null && (notKarti.IsDisposed || !acik)) { if (!notKarti.IsDisposed) notKarti.Close(); notKarti.Dispose(); notKarti = null; }
                 if (!acik) return;
-                if (notKarti == null) { notKarti = new NotKarti(NotDenetle); notKarti.Ac(); } else notKarti.Denetle();
+                if (notKarti == null) { var k = new NotKarti(NotDenetle); try { k.Ac(); } catch { k.Dispose(); throw; } notKarti = k; } else notKarti.Denetle();
             }
             catch (Exception e) { if (notHatasi != e.Message) { notHatasi = e.Message; Gunluk.Yaz("Not kartı: " + e.Message); } }
         }

@@ -100,6 +100,11 @@ namespace Sem.Arayuz
                     var h = f.Handle; f.Yukle(id); f.OnizlemeYaz.Kutu.Text = "Değişti"; f.Dispose();
                     Beklenen("panel birden kapanırsa yazı kalır", NotDeposu.Getir(id).Metin == "Değişti");
                 }
+                using (var f = new NotPaneli(false, false, null))
+                {
+                    var h = f.Handle; f.Yukle(id); var y = f.OnizlemeYaz; y.Kutu.Text = "Değişti ve uzadı"; y.Kaydet(); y.Kutu.Text = "De"; y.Kaydet(); y.Kutu.Text = ""; f.Close();
+                    Beklenen("boşaltılan not, sonradan eklenen yazısıyla silinenlere gider", NotDeposu.Silinenler().Single().Metin == "Değişti ve uzadı"); NotDeposu.GeriAl(id);
+                }
                 NotDeposu.KartDegistir(k => k.Acik = false); NotDeposu.MetinYaz("iki", "İkinci not", null);
                 Beklenen("kapatılan kart yeni notla açılmaz", !NotDeposu.Kart().Acik);
             });

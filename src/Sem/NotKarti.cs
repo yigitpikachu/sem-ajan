@@ -35,7 +35,7 @@ namespace Sem.Ajan
 
         /// <summary>10 saniyede bir: not ya da tema değiştiyse yeniden çizer; masaüstü sırasını denetler.</summary>
         public void Denetle() { if (Yukle()) Bas(); Katman?.Denetle(); }
-        protected override void EkranDegisti() { Yukle(); Bas(); Katman?.Yakinda(); }
+        protected override void EkranDegisti() { try { Yukle(); } catch (System.IO.IOException) { } Bas(); Katman?.Yakinda(); }
 
         bool Yukle()
         {

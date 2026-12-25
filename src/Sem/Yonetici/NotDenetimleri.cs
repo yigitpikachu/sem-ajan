@@ -226,7 +226,8 @@ namespace Sem.Yonetici
         public readonly Label Baslik;
         public readonly NotDugme Geri, Kopyala, Igne, Is, Gonder, Sil, Kapat;
         readonly Timer kayit = new Timer { Interval = 500 }; DateTime? ilkDegisim; bool yukleniyor; readonly ToolTip ipucu = new ToolTip { InitialDelay = 400 };
-        string id = "", kayitli, acilis; bool gonderilen; DateTime? silinme;
+        /// <summary>enUzun: açıldığından beri kaydedilen en uzun hâl; içi boşaltılıp silinen not bununla geri gelir.</summary>
+        string id = "", kayitli, enUzun; bool gonderilen; DateTime? silinme;
         public string NotId => id;
         public bool Gonderilen => gonderilen;
         /// <summary>Kaydedilmemiş yazı var.</summary>
@@ -267,7 +268,7 @@ namespace Sem.Yonetici
         public void Yukle(NotKaydi n)
         {
             kayit.Stop(); ilkDegisim = null; Degisti = false; yukleniyor = true;
-            id = n?.Id ?? NotDeposu.YeniId(); kayitli = acilis = n?.Metin; gonderilen = n?.Gonderilen == true; silinme = n?.Silinme;
+            id = n?.Id ?? NotDeposu.YeniId(); kayitli = enUzun = n?.Metin; gonderilen = n?.Gonderilen == true; silinme = n?.Silinme;
             Kutu.Text = (n?.Metin ?? "").Replace("\n", "\r\n"); Kutu.ReadOnly = gonderilen || n?.Silinme != null; Kutu.BackColor = r.Zemin; Kutu.ClearUndo(); Kutu.SelectionStart = Kutu.TextLength; Kutu.SelectionLength = 0; if (Kutu.IsHandleCreated) Kutu.ScrollToCaret();
             Igne.Secili = n?.Masaustu ?? true; IgneIpucu(); Sil.AccessibleName = gonderilen ? "Bu bilgisayardan kaldır" : "Sil"; ipucu.SetToolTip(Sil, Sil.AccessibleName);
             yukleniyor = false; cipler.Doldur(Kutu.Text); Dugmeler(); DurumYaz(); PerformLayout();
@@ -299,7 +300,7 @@ namespace Sem.Yonetici
             cipler.Doldur(Kutu.Text); if (Bos) { ilkDegisim = null; return true; }
             var m = NotMantik.Duzelt(Kutu.Text);
             if (!Dene(() => NotDeposu.MetinYaz(id, m, kayitli))) { kayit.Interval = 2000; kayit.Start(); return false; }
-            kayitli = m; Degisti = false; ilkDegisim = null; Dugmeler(); DurumYaz(); Kaydedildi?.Invoke(); return true;
+            kayitli = m; if (m.Length >= (enUzun ?? "").Length) enUzun = m; Degisti = false; ilkDegisim = null; Dugmeler(); DurumYaz(); Kaydedildi?.Invoke(); return true;
         }
 
         /// <summary>Notu kapatmadan önce: yazıyı kaydeder; içi boşaltıldıysa eski metniyle silinenlere taşır. Kaydedilemezse false.</summary>
@@ -307,13 +308,13 @@ namespace Sem.Yonetici
         {
             if (gonderilen || !Degisti) return true;
             if (!Bos) return Kaydet();
-            kayit.Stop(); if (kayitli != null) { if (!Dene(() => NotDeposu.Sil(id, string.IsNullOrWhiteSpace(acilis) ? kayitli : acilis))) return false; Degisti = false; kayitli = null; Silindi?.Invoke(id, false); }
+            kayit.Stop(); if (kayitli != null) { if (!Dene(() => NotDeposu.Sil(id, enUzun))) return false; Degisti = false; kayitli = null; Silindi?.Invoke(id, false); }
             Degisti = false; return true;
         }
 
         void SilTikla()
         {
-            if (kayitli == null) return; if (!Bos && !Kaydet()) return; var bosaltilan = Bos ? acilis ?? kayitli : null;
+            if (kayitli == null) return; if (!Bos && !Kaydet()) return; var bosaltilan = Bos ? enUzun : null;
             if (!Dene(() => NotDeposu.Sil(id, bosaltilan))) return; kayit.Stop(); Degisti = false; var s = id; kayitli = null; Silindi?.Invoke(s, gonderilen);
         }
 

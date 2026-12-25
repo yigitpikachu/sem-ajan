@@ -730,16 +730,15 @@ namespace Sem.Yonetici
             if (p.Ip == "127.0.0.1" || p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return;
             try
             {
-                var hepsi = Sem.Mantik.NotDeposu.Hepsi(out int okunamayan); if (okunamayan > 0) return; // eksik listeyle gönderilmiş notlar geri çekilmesin
+                var hepsi = Sem.Mantik.NotDeposu.HepsiBellekten(); if (hepsi == null) return; // okunamayan var: eksik listeyle gönderilmiş notlar geri çekilmesin
                 var l = hepsi.Where(n => n.Silinme == null && n.Pcler.Contains(p.Ad, StringComparer.OrdinalIgnoreCase)).ToList();
                 // Yazmaya devam ederken yarım cümleler gitmesin
                 if (l.Any(n => Math.Abs((DateTime.UtcNow - n.Degisme).TotalSeconds) < 15)) return;
                 var satirlar = Sem.Mantik.NotMantik.GonderSatirlari(l, p.Ad);
-                string on = Environment.MachineName + ":", damga = satirlar.Count == 0 ? "" : on + Sifreleme.Ozet(string.Join("\n", satirlar));
-                if (damga != d["not_kart"])
+                string ben = Environment.MachineName, ozet = satirlar.Count == 0 ? "" : Sifreleme.Ozet(string.Join("\n", satirlar));
+                if (ozet != Sem.Mantik.NotMantik.GelenOzeti(d["not_kart"], ben))
                 {
-                    if (damga == "" && !d["not_kart"].StartsWith(on, StringComparison.OrdinalIgnoreCase)) return; // öbür panelin gönderdiği notlar
-                    var m = new Mesaj("NOT_KART") { Veri = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", satirlar)) }; m["damga"] = damga;
+                    var m = new Mesaj("NOT_KART") { Veri = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", satirlar)) }; m["gonderen"] = ben; m["ozet"] = ozet;
                     try { if (!Baglanti.Gonder(p.Ip, m, 3000).Tamam) return; } catch { return; }
                 }
                 Sem.Mantik.NotDeposu.TeslimYaz(p.Ad, l);
