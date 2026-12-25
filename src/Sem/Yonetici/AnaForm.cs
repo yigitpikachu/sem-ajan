@@ -1324,7 +1324,7 @@ namespace Sem.Yonetici
             int eklenen = 0;
             lock (bildirilenCihaz) foreach (var m in yeni) if (bildirilenCihaz.Add(m) && !radarIlk) eklenen++;
             if (radarIlk) { radarIlk = false; if (yeni.Count > 0) Kaydet("Ağda tanınmayan " + yeni.Count + " cihaz var (sol menüde İnternet ve ağ)", 0); }
-            else if (eklenen > 0) { Kaydet("Ağa yeni bir cihaz bağlandı (sol menüde İnternet ve ağ)", 2); Tost("Ağa yeni bir cihaz bağlandı. Sol menüdeki İnternet ve ağ sayfasından bakabilirsiniz."); }
+            else if (eklenen > 0) { Kaydet("Ağa yeni bir cihaz bağlandı (sol menüde İnternet ve ağ)"); Tost("Ağa yeni bir cihaz bağlandı. Sol menüdeki İnternet ve ağ sayfasından bakabilirsiniz."); }
             var tu = d["toner_uyari"]; var bugun = DateTime.Today.ToString("yyyy-MM-dd");
             if (tu != "" && tonerUyariGunu != bugun) { tonerUyariGunu = bugun; Kaydet(tu + " (sol menüde Yazıcı)", 2); YaziciBildirimi("Toner azaldı", tu + ". Yedek toner hazırlayın."); }
             // Kâğıt yok / sıkışma / toner bitti (Müdür bilgisayarı 5 dakikada bir yazıcıya sorar): değişince bir kez bildirilir
