@@ -24,7 +24,24 @@ Yön: genelde **Masa** (sakin, düz, tablo ve ayrıntı paneli). **Sem Paylaş**
 | Yesil, Turuncu, Hata | #2E9E52, #D98200, #C62F28 | Durum noktası ve dolgu |
 | …Koyu, …Zemin | | Aynı durumun yazısı ve uyarı zemini |
 
-Bilinen istisna: beyaz yazılı mavi düğmenin karşıtlığı yaklaşık 3,6:1'dir. Osman düğmelerin şimdiki açık mavide kalmasını istedi; bu yüzden düğme yazısı kalındır. Diğer yazılar en az 4,5:1 hedefler.
+### Koyu görünüm
+
+Renkler `RenkTakimi.Acik` ve `RenkTakimi.Koyu` içinde aynı adlarla durur; `Renk.X` o anki görünümünkini verir. Seçim (Açık, Koyu, Windows ile aynı) `Gorunus` içindedir, her Windows kullanıcısında ayrı saklanır (`%LocalAppData%\Sem\gorunum.txt`), dosya yoksa açıktır.
+
+| Ad | Koyu değer |
+|---|---|
+| YanMenu, Zemin, Yuzey, Alan | #191B1D, #1E2023, #27292D, #2B2E33 (üstte duran daha açıktır; saf siyah yok) |
+| Mavi, Vurgu, VurguZemin | #2476AD (dolgu), #6CBBE8 (yazı), #223A4C (seçili satır) |
+| Yazi, Yazi2, Yazi3 | #ECEEF0, #B3B8BF, #979DA6 |
+| Yesil, Turuncu, Hata | #46A866, #D9952F, #E0584F; yazıda …Koyu tonları (koyu görünümde daha açıktır) |
+
+- Yeni renk iki değeriyle `RenkTakimi`'ne eklenir. `Renk.X` static alanda ya da Paint işlevinin yakaladığı yerel değişkende saklanmaz: açık pencere koyuya dönünce eski renkte kalır.
+- Düz `Color.White` yalnız renkli dolgu üstündeki yazı ve simgede kullanılır. Yüzey için `Zemin` ya da `Yuzey`.
+- İpucu için `Ipucu`, yazı kutusu için `Giris` ya da `MetinKutusu`, klasör seçmek için `KlasorSecici` kullanılır; Windows'un kendi denetimi koyuda açık kalır.
+- Rapor sayfası, fotoğraf, uzak ekran ve panoya kopyalanan liste (`Renk.AcikCiz`) her görünümde olduğu gibidir.
+- Denetim: `SEM_ONIZLEME_TEMA=koyu` ile önizleme; `koyu-canli` pencereyi açık kurup çevirir, iki resim aynı olmalı.
+
+Bilinen istisna (açık görünüm): beyaz yazılı mavi düğmenin karşıtlığı yaklaşık 3,6:1'dir. Osman düğmelerin şimdiki açık mavide kalmasını istedi; bu yüzden düğme yazısı kalındır. Diğer yazılar en az 4,5:1 hedefler.
 
 ## Yazı (`Tema.Pt`)
 

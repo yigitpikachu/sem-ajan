@@ -57,7 +57,8 @@ namespace Sem.Ajan
         {
             public Color Zemin, Kenar, Yazi, Yazi2, Cizgi, Halka, Uzerinde, Vurgu, Hata, Turuncu;
             static Color R(int x) => Color.FromArgb(x >> 16 & 255, x >> 8 & 255, x & 255);
-            public static readonly Palet Acik = new Palet { Zemin = Color.White, Kenar = Color.FromArgb(28, 0, 0, 0), Yazi = Renk.Yazi, Yazi2 = Renk.Yazi2, Cizgi = Renk.Cizgi, Halka = Renk.AlanKenar, Uzerinde = Renk.Hover, Vurgu = Renk.Vurgu, Hata = Renk.HataKoyu, Turuncu = Renk.TuruncuKoyu };
+            static readonly RenkTakimi a = RenkTakimi.Acik; // kartın açığı, uygulamanın o anki görünümünden bağımsızdır
+            public static readonly Palet Acik = new Palet { Zemin = Color.White, Kenar = Color.FromArgb(28, 0, 0, 0), Yazi = a.Yazi, Yazi2 = a.Yazi2, Cizgi = a.Cizgi, Halka = a.AlanKenar, Uzerinde = a.Hover, Vurgu = a.Vurgu, Hata = a.HataKoyu, Turuncu = a.TuruncuKoyu };
             public static readonly Palet Koyu = new Palet { Zemin = R(0x202226), Kenar = Color.FromArgb(34, 255, 255, 255), Yazi = Renk.KoyuYazi, Yazi2 = Renk.KoyuYazi2, Cizgi = R(0x36393E), Halka = R(0x6B7179), Uzerinde = R(0x2D3035), Vurgu = R(0x6CBBE8), Hata = R(0xFF8F87), Turuncu = R(0xF0B45C) };
         }
 
@@ -220,7 +221,7 @@ namespace Sem.Ajan
             var dokunma = RectangleF.Intersect(new RectangleF(0, y, yx, h), icerik);
             if (!dokunma.IsEmpty) d.Bolgeler.Add((dokunma, isaretli ? KartBolge.GeriAl : KartBolge.Isaret, k.Id));
             bool uzerinde = d.Uzerinde.Id == k.Id && d.Uzerinde.Tur == KartBolge.Isaret;
-            if (isaretli) { using (var b = new SolidBrush(Renk.Mavi)) g.FillEllipse(b, halka); Tema.Ikon(g, Ik.Tik, halka, 13, Color.White, 2.6f); }
+            if (isaretli) { using (var b = new SolidBrush(RenkTakimi.Acik.Mavi)) g.FillEllipse(b, halka); Tema.Ikon(g, Ik.Tik, halka, 13, Color.White, 2.6f); }
             else
             {
                 using (var c = new Pen(uzerinde ? Renk.Mavi : p.Halka, Tema.S(1.5f))) g.DrawEllipse(c, halka);

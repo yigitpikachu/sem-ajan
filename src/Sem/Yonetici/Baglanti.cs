@@ -40,16 +40,16 @@ namespace Sem.Yonetici
     {
         public const string Varsayilan = "diger";
         public const int EnFazla = 8;
-        static (string Kod, string Ad, Color Renk)[] liste;
+        static (string Kod, string Ad, Color Renk)[] liste; static RenkTakimi takim;
         static readonly (string Kod, string Ad)[] ilk = { ("sinif", "Sınıflar"), ("terapi", "Terapi odaları"), ("ofis", "Ofis"), ("diger", "Diğer") };
-        static readonly Color[] ekRenkler =
+        static Color[] EkRenkler => new[]
         {
             Renk.Pembe, Color.FromArgb(124, 92, 214), Color.FromArgb(0, 150, 136), Renk.MaviKoyu,
             Color.FromArgb(214, 96, 64), Renk.YesilKoyu, Color.FromArgb(176, 120, 40), Renk.PembeKoyu,
         };
         static string Dosya => Path.Combine(Depo.Klasor, "gruplar.txt");
 
-        public static (string Kod, string Ad, Color Renk)[] Liste { get { if (liste == null) liste = Oku(); return liste; } }
+        public static (string Kod, string Ad, Color Renk)[] Liste { get { if (liste == null) liste = Oku(); if (takim != Renk.Takim) { takim = Renk.Takim; liste = liste.Select(x => (x.Kod, x.Ad, KodRengi(x.Kod))).ToArray(); } return liste; } }
 
         public static Color KodRengi(string kod)
         {
@@ -61,7 +61,7 @@ namespace Sem.Yonetici
                 case "diger": return Renk.Yazi3;
             }
             int n;
-            if (kod != null && kod.StartsWith("g") && int.TryParse(kod.Substring(1), out n) && n > 0) return ekRenkler[(n - 1) % ekRenkler.Length];
+            if (kod != null && kod.StartsWith("g") && int.TryParse(kod.Substring(1), out n) && n > 0) { var ek = EkRenkler; return ek[(n - 1) % ek.Length]; }
             return Renk.Mavi;
         }
 

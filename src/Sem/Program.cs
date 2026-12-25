@@ -28,6 +28,7 @@ namespace Sem
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Arayuz.Gorunus.Baslat();
 
             // Geliştirici önizlemesi (Linux'ta ekran görüntüsü): yalnız SEM_ONIZLEME=1 ortam değişkeniyle
             if (mod == "/raporoku" && Environment.GetEnvironmentVariable("SEM_ONIZLEME") == "1")

@@ -271,7 +271,7 @@ namespace Sem.Yonetici
             }
             else if (uzerinde)
             {
-                if (zeminli) using (var b = new SolidBrush(Color.FromArgb(220, 255, 255, 255))) g.FillEllipse(b, sd);
+                if (zeminli) using (var b = new SolidBrush(Color.FromArgb(220, Renk.Yuzey))) g.FillEllipse(b, sd);
                 using (var pen = new Pen(Renk.Yazi3, Tema.S(1.5f))) g.DrawEllipse(pen, sd);
             }
         }
@@ -617,8 +617,8 @@ namespace Sem.Yonetici
         {
             var g = e.Graphics; Tema.Kaliteli(g);
             var tam = new RectangleF(0, 0, Width, Height);
-            if (aktif) Cam.Beyaz(g, new RectangleF(.5f, .5f, Width - 1, Height - 2), Tema.S(Olcu.Yaricap), Renk.Yuzey, Color.FromArgb(0xD3, 0xDD, 0xE7), true);
-            else if (uzerinde) Tema.Doldur(g, tam, Tema.S(Olcu.Yaricap), Color.FromArgb(150, 255, 255, 255));
+            if (aktif) Cam.Beyaz(g, new RectangleF(.5f, .5f, Width - 1, Height - 2), Tema.S(Olcu.Yaricap), Renk.Yuzey, Cam.SeciliKenar, true);
+            else if (uzerinde) Tema.Doldur(g, tam, Tema.S(Olcu.Yaricap), Renk.KoyuMu ? Renk.HoverSaydam : Color.FromArgb(150, 255, 255, 255));
             if (OdakGorunur) Tema.OdakCiz(g, tam, Tema.S(Olcu.Yaricap));
             Tema.Ikon(g, ikon, new RectangleF(Tema.S(10), 0, Tema.S(16), Height), 16, aktif ? Renk.Vurgu : Renk.Yazi2);
             float rw = 0;

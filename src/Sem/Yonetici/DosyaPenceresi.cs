@@ -27,7 +27,7 @@ namespace Sem.Yonetici
         public DosyaTarayici(Pc pc) : base("Dosyalar", 640, 460)
         {
             this.pc = pc; AltBaslik = pc.Baslik; SabitBoyut = true;
-            var ip = new ToolTip { ShowAlways = true };
+            var ip = new Ipucu { ShowAlways = true };
             geri = new Buton("", Ik.Yukari, ButonTuru.Ikincil) { Size = Tema.S(32, 32), AccessibleName = "Üst klasör" }; ip.SetToolTip(geri, "Üst klasör (Geri tuşu)");
             ev = new Buton("", Ik.Ev, ButonTuru.Ikincil) { Size = Tema.S(32, 32), AccessibleName = "Kısayollar" }; ip.SetToolTip(ev, "Kısayollar");
             yolYazi.Ciz = g => Tema.YaziCiz(g, Tema.OrtadanKisalt(g, YolAdi(istenen), Tema.Yazi(Tema.Pt.Govde), yolYazi.Width, 30), Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(0, 0, yolYazi.Width, yolYazi.Height));
@@ -183,7 +183,7 @@ namespace Sem.Yonetici
         {
             var l = SeciliDosyalar.Select(o => o.Yol).ToList(); if (l.Count == 0 || aktariliyor || yukleniyor) return;
             string hedef = HedefSor?.Invoke();
-            if (hedef == null) using (var d = new FolderBrowserDialog { Description = "İndirilen dosyalar nereye kaydedilsin?", SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop) })
+            if (hedef == null) using (var d = new KlasorSecici { Description = "İndirilen dosyalar nereye kaydedilsin?", SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop) })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 hedef = d.SelectedPath;

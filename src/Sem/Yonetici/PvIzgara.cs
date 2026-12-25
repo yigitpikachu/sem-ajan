@@ -21,7 +21,7 @@ namespace Sem.Yonetici
         public Func<(string ikon, string baslik, string alt)> Bos;
         public event Action<PvOgrenci, string> Ac;
         int sutun, ustSutun = -1;
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 250, ReshowDelay = 100, AutoPopDelay = 20000 };
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 250, ReshowDelay = 100, AutoPopDelay = 20000 };
         string sonIpucu = "";
 
         public PvIzgara() { ItemHeight = Tema.S(36); AccessibleName = "Evrak durumu"; }
@@ -135,7 +135,7 @@ namespace Sem.Yonetici
         readonly bool toplam;
         public List<string> Aylar = new List<string>();
         public Dictionary<string, PvEk.AyToplami> Toplamlar = new Dictionary<string, PvEk.AyToplami>();
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 250, AutoPopDelay = 20000 };
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 250, AutoPopDelay = 20000 };
         string sonIpucu = "";
         public PvIzgaraSeridi(bool toplam)
         {
@@ -209,7 +209,7 @@ namespace Sem.Yonetici
         public Func<(string ikon, string baslik, string alt)> Bos;
         public event Action<PvMantik.BordroSatiri> Hatirlat;
         bool dugmeUst, dugmeBas;
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 20000 };
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 20000 };
         string sonIpucu = "";
 
         public PvBordroListesi() { ItemHeight = Tema.S(48); AccessibleName = "Bordrosu bekleyen öğrenciler"; }
@@ -298,7 +298,8 @@ namespace Sem.Yonetici
         }
 
         /// <summary>Listenin tamamının beyaz zeminli resmi (düğmeler olmadan): WhatsApp'a ya da e-postaya yapıştırmak için.</summary>
-        public Bitmap Resim()
+        public Bitmap Resim() { Bitmap b = null; Renk.AcikCiz(() => b = ResimCiz()); return b; }
+        Bitmap ResimCiz()
         {
             var l = Items.Cast<PvMantik.BordroSatiri>().ToList();
             int gen = Tema.S(760), bas = Tema.S(48), sh = Tema.S(30), y = bas + sh;

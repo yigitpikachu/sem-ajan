@@ -90,7 +90,7 @@ namespace Sem.Yonetici
     class AyarlarForm : ModernForm
     {
         public readonly YonetimAyar Ayar;
-        public bool Paylasim, Telefon;
+        public bool Paylasim, Telefon; public GorunusSecimi Gorunum;
         readonly SekmeSeridi sekme = new SekmeSeridi("Özellikler", "Paylaşım", "Bilgisayarlar", "Zamanlama");
         readonly List<AyarSayfasi> sayfalar = new List<AyarSayfasi>();
 
@@ -106,6 +106,9 @@ namespace Sem.Yonetici
             }
 
             var s1 = Sayfa();
+            s1.Bolum("Görünüm");
+            var gorunum = new Segmentli(("Açık", ""), ("Koyu", ""), ("Windows ile aynı", "")) { AccessibleName = "Görünüm", Secili = (int)Gorunus.Secim };
+            s1.Ekle(new AyarSatiri("Renkler", "Yalnız bu bilgisayarda.", gorunum));
             s1.Bolum("İzleme");
             var onizleme = s1.Ac("Ekran görme ve uzaktan kontrol", "Kapanınca bilgisayarlar da ekran isteğini reddeder.", mevcut.Onizleme);
             var duyuru = s1.Ac("Duyuru geçmişi", "Duyuruyu kimin ne zaman okuduğu görünür.", mevcut.Duyurular);
@@ -145,7 +148,7 @@ namespace Sem.Yonetici
             {
                 Ayar.Onizleme = onizleme.Acik; Ayar.Dosya = dosya.Acik; Ayar.Yazici = yazici.Acik; Ayar.Program = program.Acik; Ayar.Duvar = duvar.Acik; Ayar.Duyurular = duyuru.Acik;
                 Ayar.MesajYanit = yanit.Acik; Ayar.KlasikMenu = klasik.Acik; Ayar.TusGosterge = tus.Acik;
-                Paylasim = paylasim.Acik; Telefon = telefon.Acik;
+                Paylasim = paylasim.Acik; Telefon = telefon.Acik; Gorunum = (GorunusSecimi)gorunum.Secili;
                 DialogResult = DialogResult.OK; Close();
             };
             AyarYardim.SekmeyeSigdir(this, sekme, sayfalar);
@@ -217,7 +220,7 @@ namespace Sem.Yonetici
             var gozat = new Buton("Seç…", "", ButonTuru.Ikincil) { Height = yol.Height }; gozat.BoyutAyarla(); yolKutu.Height = yol.Height;
             yol.Width = yolKutu.Width - gozat.Width - Tema.S(6); gozat.Left = yolKutu.Width - gozat.Width; yolKutu.Controls.Add(yol); yolKutu.Controls.Add(gozat);
             p3.Ekle(new AyarSatiri("Yedek klasörü", "D:\\ ya da USB disk", yolKutu));
-            gozat.Click += (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = yol.Text }) if (d.ShowDialog(this) == DialogResult.OK) yol.Text = d.SelectedPath; };
+            gozat.Click += (s, e) => { using (var d = new KlasorSecici { SelectedPath = yol.Text }) if (d.ShowDialog(this) == DialogResult.OK) yol.Text = d.SelectedPath; };
             var ek = Alan(p3, "Ek klasör", a.YedekEk, 250, GirisBicimi.Yok, "C:\\Users\\Public\\Documents", "İsteğe bağlı, her bilgisayarda");
             var yedekGun = new Adim(1, 365, a.YedekGun, "gün"); p3.Ekle(new AyarSatiri("Eski sürümleri sakla", "", yedekGun));
             var ikili = new Panel { BackColor = Renk.Zemin }; var ys = Dugme("Şimdi yedekle", Ik.BulutYukle); var gy = Dugme("Geri yükle…", Ik.Gecmis);
@@ -332,7 +335,7 @@ namespace Sem.Yonetici
             Ust(pcKart, "Bilgisayarlar", ic, sutAc - ic, true); Ust(pcKart, "Açılış", sutAc, cipW, false, true); Ust(pcKart, "Kapanış", sutKap, cipW, false, true);
             var liste = new Panel { AutoScroll = true, BackColor = Renk.Yuzey };
             var lkutu = InceKaydirma.Sar(liste); lkutu.SetBounds(Tema.S(4), basH + 1, R - Tema.S(8), pcKart.Height - basH - Tema.S(4)); lkutu.BackColor = Renk.Yuzey; pcKart.Controls.Add(lkutu);
-            var ipucu = new ToolTip { ShowAlways = true, InitialDelay = 300 }; Disposed += (s, e) => ipucu.Dispose();
+            var ipucu = new Ipucu { ShowAlways = true, InitialDelay = 300 }; Disposed += (s, e) => ipucu.Dispose();
             int sy = 0; bool elle = false;
             foreach (var p in pcler.OrderBy(p => yoneticiMi(p) ? 0 : 1).ThenBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik, StringComparer.CurrentCultureIgnoreCase))
             {
@@ -500,7 +503,7 @@ namespace Sem.Yonetici
             sec = new Buton("Seç…", Ik.Klasor, ButonTuru.Ikincil); sec.BoyutAyarla();
             klasor = new FormAlan(Icerik, "Sürücü klasörü", "", "Klasör seçin", 0, Tema.S(46), g - sec.Width - Tema.S(8), "İçinde .inf dosyası olan klasör"); klasor.Kutu.Bicim = GirisBicimi.Yok;
             sec.Height = klasor.Kutu.Height; sec.Location = new Point(g - sec.Width, klasor.Kutu.Top); Icerik.Controls.Add(sec);
-            sec.Click += (s, e) => { using (var d = new FolderBrowserDialog { Description = "Sürücü klasörünü seçin", SelectedPath = klasor.Metin }) if (d.ShowDialog(this) == DialogResult.OK) klasor.Kutu.Text = d.SelectedPath; };
+            sec.Click += (s, e) => { using (var d = new KlasorSecici { Description = "Sürücü klasörünü seçin", SelectedPath = klasor.Metin }) if (d.ShowDialog(this) == DialogResult.OK) klasor.Kutu.Text = d.SelectedPath; };
             ip = new FormAlan(Icerik, "Yazıcının IP adresi", VarsayilanIp, "192.168.1.50", 0, klasor.Son, g, "Yazıcının ekranında, Menü > Ağ ayarları bölümünde yazar"); ip.Kutu.Bicim = GirisBicimi.Yok;
             ad = new FormAlan(Icerik, "Bilgisayarlarda görünecek ad", "Canon i-SENSYS X 1643P", "", 0, ip.Son, g);
             surucu = new FormAlan(Icerik, "Sürücü adı", "", "Boş bırakılırsa otomatik bulunur", 0, ad.Son, g, "İsteğe bağlı");

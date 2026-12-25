@@ -30,7 +30,7 @@ namespace Sem.Arayuz
 
         // Tasarım B ile gelen yeni ikonlar (yalnız ad; eski karşılığı yok)
         public const string Aktivite = "v:act", Wifi = "v:wifi", Paket = "v:pkg", IngilizAnahtari = "v:wrench",
-            Kucult = "v:min", Buyult = "v:max", PencereGeri = "v:restore", Geri = "v:geri", Nokta = "v:nokta", Yazdir = "v:prn", Ekran = "v:pc", Not = "v:not", Igne = "v:igne";
+            Kucult = "v:min", Buyult = "v:max", PencereGeri = "v:restore", Geri = "v:geri", Nokta = "v:nokta", Yazdir = "v:prn", Ekran = "v:pc", Not = "v:not", Igne = "v:igne", Ay = "v:ay";
     }
 
     /// <summary>Vektör ikon çizici. Bütün çizimler buradan geçer: <see cref="Ciz"/>.</summary>
@@ -118,7 +118,7 @@ namespace Sem.Arayuz
             T(Ik.Saat, clk); T(Ik.Zamanlayici, Daire(12, 13, 8) + "M12 9v4l2.5 1.5M9 2h6");
             T(Ik.Kucult, "M6 12h12"); T(Ik.Eksi, "M6 12h12"); T(Ik.Buyult, Kutu(6, 6, 12, 12, 1)); T(Ik.PencereGeri, Kutu(5, 8.5f, 10.5f, 10.5f, 1) + "M8.5 8.5V6a1 1 0 0 1 1-1H18a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1h-3");
             T(Ik.Kapat, x); T(Ik.Kopyala, cpy); T(Ik.Kamera, cam); T(Ik.Bilgi, info); T(Ik.Duzenle, edit); T(Ik.Etiket, tag);
-            T(Ik.Takvim, cal); T(Ik.Gunes, sun); T(Ik.Resim, img); T(Ik.Fotograf, img);
+            T(Ik.Takvim, cal); T(Ik.Gunes, sun); T(Ik.Ay, "M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7z"); T(Ik.Resim, img); T(Ik.Fotograf, img);
             T(Ik.DuvarKagidi, Kutu(3, 4, 18, 16, 2) + "M3 16l5-5 4 4 3-3 6 6" + Daire(16, 8.5f, 1.5f));
             T(Ik.Sil, trash); T(Ik.Firca, brush); T(Ik.ProgramEkle, pkg); T(Ik.Paket, pkg);
             T(Ik.Anahtar_, wrench); T(Ik.IngilizAnahtari, wrench);

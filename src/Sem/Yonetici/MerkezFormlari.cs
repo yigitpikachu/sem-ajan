@@ -38,7 +38,7 @@ namespace Sem.Yonetici
         public readonly Buton Degisti = new Buton("Toner değişti…", Ik.Yenile, ButonTuru.Ikincil) { Visible = false };
         public string Ad = "Yazıcı bilgisi alınıyor…", Durum = ""; public Color Nokta = Color.Empty, DurumRenk = Renk.Yazi2;
         public readonly List<(string etiket, string deger, string alt, float oran, Color renk)> Kolonlar = new List<(string, string, string, float, Color)>();
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
         public string Ayrinti = "";
 
         public TonerSeridi()

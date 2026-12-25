@@ -25,7 +25,7 @@ namespace Sem.Yonetici
         {
             SabitBoyut = true;
             bolum = new Segmentli(("Notlar", ""), ("Silinenler", "")) { AccessibleName = "Bölüm" }; ekle = new Buton("Yeni not", Ik.Ekle, ButonTuru.Birincil); ara = new Giris { Ara = true, Ipucu = "Notlarda ara", Kisayol = "Ctrl F" };
-            liste = new NotListesi(NotRenk.Acik, false); sar = InceKaydirma.Sar(liste); yaz = new NotDuzenleyici(NotRenk.Acik, false) { EkBilgi = GonderimBilgisi }; yaz.Gonder.Visible = Pcler().Count > 0; seritGeriAl = new NotGeriAl(NotRenk.Acik);
+            var r = NotRenk.Uygulama(); liste = new NotListesi(r, false); sar = InceKaydirma.Sar(liste); yaz = new NotDuzenleyici(r, false) { EkBilgi = GonderimBilgisi }; yaz.Gonder.Visible = Pcler().Count > 0; seritGeriAl = new NotGeriAl(r);
             geriAl = new Buton("Geri al", Ik.Geri, ButonTuru.Birincil) { Visible = false }; kaliciSil = new Buton("Kalıcı sil…", Ik.Sil, ButonTuru.Ikincil) { Visible = false };
             kart = new Anahtar("Masaüstünde not kartını göster", "İğneli notlar masaüstünde durur.") { Acik = KartOku()?.Acik ?? false }; kisayol = new KisayolSatiri();
             Icerik.Controls.AddRange(new Control[] { seritGeriAl, bolum, ekle, ara, sar, yaz, geriAl, kaliciSil, kart, kisayol });

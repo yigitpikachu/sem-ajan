@@ -335,7 +335,7 @@ namespace Sem.Yonetici
 
         readonly List<Bolum> bolumler;
         readonly TabloKutusu liste = new TabloKutusu("Bilgisayarlar", ("Bilgisayar", .52f), ("Durum", .48f)), tablo = new TabloKutusu("Masaüstündeki dosyalar", ("Dosya", .42f), ("Ne olacak", .42f), ("Boyut", .16f));
-        readonly Label durum, sonuc; readonly Buton uygula, tara, hepsi; readonly ToolTip sonucIpucu = new ToolTip { ShowAlways = true, AutoPopDelay = 30000 };
+        readonly Label durum, sonuc; readonly Buton uygula, tara, hepsi; readonly Ipucu sonucIpucu = new Ipucu { ShowAlways = true, AutoPopDelay = 30000 };
         bool calisiyor;
 
         public MasaustuForm(List<Pc> pcler) : base("Masaüstü düzeni", 820, 500)

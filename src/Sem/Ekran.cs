@@ -79,7 +79,7 @@ namespace Sem.Ajan
             public void Dispose() { b.Unregister(null); h.Dispose(); }
         }
 
-        void HizliNot() { NotPaneli.HizliNot(Duvar.WindowsKoyu(), NotDenetle); }
+        void HizliNot() { NotPaneli.HizliNot(Gorunus.KartKoyu, NotDenetle); }
         void NotlarAc() { try { Yonetici.NotlarForm.Baslat(""); } catch (Exception e) { Gunluk.Yaz("Notlar penceresi açılamadı: " + e.Message); } }
 
         void NotDenetle()
@@ -92,7 +92,7 @@ namespace Sem.Ajan
                     // Yönetimden yeni not: kart açılır, bir kez haber verilir
                     foreach (var n in Sem.Mantik.NotDeposu.YeniGelenler())
                     {
-                        var id = n.Id; new BildirimForm("Yeni not", "Yönetimden: " + Sem.Mantik.NotMantik.Baslik(n.Metin), Ik.Not, Renk.Mavi, () => NotPaneli.Goster(notKarti?.KartAlani ?? NotPaneli.TepsiYani(), id, Duvar.WindowsKoyu(), NotDenetle)).Show();
+                        var id = n.Id; new BildirimForm("Yeni not", "Yönetimden: " + Sem.Mantik.NotMantik.Baslik(n.Metin), Ik.Not, Renk.Mavi, () => NotPaneli.Goster(notKarti?.KartAlani ?? NotPaneli.TepsiYani(), id, Gorunus.KartKoyu, NotDenetle)).Show();
                     }
                     notKisayol.Ayarla(Sem.Mantik.NotDeposu.Kart());
                     notDamgasi = Sem.Mantik.NotDeposu.Damga();
@@ -122,6 +122,7 @@ namespace Sem.Ajan
             kartZaman.Tick += (s, e) => { kartZaman.Interval = 10000; KartDenetle(); NotDenetle(); };
             kartZaman.Start();
             notKisayol = new NotKisayolu(HizliNot);
+            Gorunus.Degisti += () => { KartDenetle(); NotDenetle(); };
             try { NotOlayi(Yonetici.NotlarForm.YeniNotOlayi, HizliNot); NotOlayi(Yonetici.NotlarForm.DegistiOlayi, NotDenetle); } catch (Exception e) { Gunluk.Yaz("Not olayları: " + e.Message); }
             new Thread(Dongu) { IsBackground = true }.Start();
             try { GonderMenusu(); } catch { }
@@ -232,7 +233,7 @@ namespace Sem.Ajan
         ToolStripItem[] paylasimOgeleri = new ToolStripItem[0];
 
         /// <summary>Tepsi menüsünün öğeleri (önizleme de bunu kullanır). Döndürdükleri paylaşım kapalıyken gizlenir.</summary>
-        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar, Action yavas = null, Action isler = null, Action yeniNot = null, Action notlar = null)
+        internal static ToolStripItem[] TepsiDoldur(TepsiMenusu m, Action paylas, Action klasorAc, Action gelenler, Action raporAc, Action sorun, out ToolStripItem raporlar, Action yavas = null, Action isler = null, Action yeniNot = null, Action notlar = null, Action gorunum = null)
         {
             var gonder = m.Ekle("Dosya gönder…", Ik.GonderOk, (s, e) => paylas());
             var klasor = m.Ekle("Sem Dosyalar", Ik.Klasor, (s, e) => klasorAc());
@@ -245,6 +246,7 @@ namespace Sem.Ajan
             raporlar = m.Ekle("Raporlar", Ik.Belge, (s, e) => raporAc());
             m.Ekle("Sorun bildir…", Ik.Uyari, (s, e) => sorun());
             m.Ekle("Bilgisayarım yavaş", Ik.Aktivite, (s, e) => yavas?.Invoke());
+            m.Ekle("Görünüm…", Ik.Gunes, (s, e) => gorunum?.Invoke());
             return new ToolStripItem[] { gonder, klasor };
         }
 
@@ -260,7 +262,7 @@ namespace Sem.Ajan
                 tepsi = new NotifyIcon { Icon = ModernForm.UygulamaIkonu };
                 var m = new TepsiMenusu(); ToolStripItem raporlar;
                 paylasimOgeleri = TepsiDoldur(m, PaylasAc, () => KlasorAc(kokKlasor), Gelenler.Ac,
-                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar, YavasBildir, () => IslerAc(false), HizliNot, NotlarAc);
+                    () => { try { System.Diagnostics.Process.Start(Application.ExecutablePath, "/raporlar"); } catch { } }, SorunAc, out raporlar, YavasBildir, () => IslerAc(false), HizliNot, NotlarAc, GorunumSor);
                 raporlar.Visible = RaporErisimiVar();
                 m.Opening += (s, e) => raporlar.Visible = RaporErisimiVar();
                 tepsi.ContextMenuStrip = m;
@@ -291,6 +293,25 @@ namespace Sem.Ajan
         static bool RaporErisimiVar()
         {
             try { var f = Rapor.RaporArsivi.KisayolDosya; return File.Exists(f) && File.ReadAllText(f).Trim() != ""; } catch { return false; }
+        }
+
+        ModernForm gorunumFormu;
+        /// <summary>Bu bilgisayarın görünümünü seçtirir. Yönetim panelinde aynı seçim Ayarlar'dadır.</summary>
+        void GorunumSor()
+        {
+            if (gorunumFormu != null && !gorunumFormu.IsDisposed) { gorunumFormu.Activate(); return; }
+            gorunumFormu = GorunumFormu(s => { if (!Gorunus.Sec(s)) MesajKutusu.Bilgi(null, "Görünüm", "Seçiminiz kaydedilemedi, görünüm değişmedi.", true); });
+            gorunumFormu.FormClosed += (s, e) => { gorunumFormu.Dispose(); gorunumFormu = null; };
+            gorunumFormu.StartPosition = FormStartPosition.CenterScreen; gorunumFormu.TopMost = true; gorunumFormu.Show(); gorunumFormu.Activate();
+        }
+
+        internal static ModernForm GorunumFormu(Action<GorunusSecimi> secildi)
+        {
+            string A(GorunusSecimi s, string aciklama) => Gorunus.Secim == s ? "Şu an seçili" : aciklama;
+            return MesajKutusu.SecimFormu("Görünüm", "Sem Ajan pencerelerinin rengi. Yalnız bu bilgisayarda değişir.", n => secildi((GorunusSecimi)n),
+                ("Açık", A(GorunusSecimi.Acik, "Beyaz zemin, koyu yazı"), Ik.Gunes),
+                ("Koyu", A(GorunusSecimi.Koyu, "Koyu gri zemin, açık yazı"), Ik.Ay),
+                ("Windows ile aynı", A(GorunusSecimi.Windows, "Windows koyuysa koyu, açıksa açık olur"), Ik.Masaustu));
         }
 
         DateTime yavasBildirildi;

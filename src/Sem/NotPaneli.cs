@@ -22,7 +22,7 @@ namespace Sem.Ajan
 
         readonly NotRenk r; readonly bool kalici; readonly Action kapandi;
         readonly NotDuzenleyici yaz; readonly Panel liste; readonly NotArama ara; readonly NotListesi notlar; readonly NotGeriAl geriAl; readonly Panel sar; readonly Label baslik; readonly NotDugme ekle, pencere, kapat;
-        readonly ToolTip ipucu = new ToolTip { InitialDelay = 400 }; readonly Timer araZaman = new Timer { Interval = 120 };
+        readonly Ipucu ipucu = new Ipucu { InitialDelay = 400 }; readonly Timer araZaman = new Timer { Interval = 120 };
         bool listeden;
 
         /// <summary>Kartın yerinde açar. id null: liste ve arama; "": yeni not.</summary>
@@ -48,7 +48,7 @@ namespace Sem.Ajan
 
         internal NotPaneli(bool koyu, bool kalici, Action kapandi)
         {
-            this.kalici = kalici; this.kapandi = kapandi; r = koyu ? NotRenk.Koyu : NotRenk.Acik;
+            this.kalici = kalici; this.kapandi = kapandi; r = koyu ? NotRenk.Koyu() : NotRenk.Acik();
             FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; DoubleBuffered = true; BackColor = r.Zemin; Text = kalici ? "Yeni not" : "Notlar";
             ShowInTaskbar = kalici; TopMost = kalici; if (ModernForm.UygulamaIkonu != null) Icon = ModernForm.UygulamaIkonu; Tema.AcilirCerceveKur(this); ClientSize = Tema.S(340, kalici ? 320 : 420);
 

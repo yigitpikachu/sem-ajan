@@ -211,8 +211,8 @@ namespace Sem.Yonetici
             float fr = Tema.S(10);
             for (int i = 3; i >= 1; i--) // yumuşak gölge
                 using (var gy = Tema.Yuvarlak(new RectangleF(alan.X - i, alan.Y - i + Tema.S(3), alan.Width + i * 2, alan.Height + i * 2), fr + i))
-                using (var b = new SolidBrush(Color.FromArgb(10, 20, 30, 50))) g.FillPath(b, gy);
-            Tema.Doldur(g, RectangleF.Inflate(alan, Tema.S(2), Tema.S(2)), fr + Tema.S(2), Color.White);
+                using (var b = new SolidBrush(Renk.KoyuMu ? Renk.Golge(12) : Color.FromArgb(10, 20, 30, 50))) g.FillPath(b, gy);
+            Tema.Doldur(g, RectangleF.Inflate(alan, Tema.S(2), Tema.S(2)), fr + Tema.S(2), Renk.KoyuMu ? Renk.CizgiKoyu : Color.White);
             using (var yol = Tema.Yuvarlak(alan, fr))
             {
                 var eski = g.Clip; g.SetClip(yol, CombineMode.Intersect);
@@ -276,11 +276,11 @@ namespace Sem.Yonetici
                     float sh = oh - Tema.S(24), sw = sh * 0.74f;
                     var sayfa = new RectangleF(kutu.X + (kutu.Width - sw) / 2f, kutu.Y + Tema.S(12), sw, sh);
                     using (var gb = new SolidBrush(Color.FromArgb(14, 0, 0, 0))) g.FillRectangle(gb, sayfa.X + 1, sayfa.Y + 2, sayfa.Width, sayfa.Height);
-                    Tema.Doldur(g, sayfa, Tema.S(2), Color.White, Renk.Cizgi);
+                    Tema.Doldur(g, sayfa, Tema.S(2), Renk.KoyuMu ? Renk.Basili : Color.White, Renk.KoyuMu ? Renk.CizgiKoyu : Renk.Cizgi);
                     float ly = sayfa.Y + Tema.S(14), lx = sayfa.X + Tema.S(12), lw = sayfa.Width - Tema.S(24);
-                    Tema.Doldur(g, new RectangleF(lx, ly, lw * 0.45f, Tema.S(6)), Tema.S(2), Color.FromArgb(0xDA, 0xDA, 0xDE)); ly += Tema.S(18);
+                    Tema.Doldur(g, new RectangleF(lx, ly, lw * 0.45f, Tema.S(6)), Tema.S(2), Renk.KoyuMu ? Renk.AlanKenar : Color.FromArgb(0xDA, 0xDA, 0xDE)); ly += Tema.S(18);
                     foreach (var o in new[] { 1f, 0.95f, 0.7f, 1f, 0.55f, 0.9f, 1f, 0.8f })
-                    { Tema.Doldur(g, new RectangleF(lx, ly, lw * o, Tema.S(3)), Tema.S(1.5f), Color.FromArgb(0xE6, 0xE6, 0xEA)); ly += Tema.S(9); }
+                    { Tema.Doldur(g, new RectangleF(lx, ly, lw * o, Tema.S(3)), Tema.S(1.5f), Renk.KoyuMu ? Renk.CizgiKoyu : Color.FromArgb(0xE6, 0xE6, 0xEA)); ly += Tema.S(9); }
                 }
                 y += oh + Tema.S(14);
 

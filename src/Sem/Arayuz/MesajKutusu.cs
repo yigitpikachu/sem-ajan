@@ -90,8 +90,8 @@ namespace Sem.Arayuz
                 satir = TextRenderer.MeasureText(g, metin ?? "", yf, new Size(mw, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Tema.S(4);
             int gerek = Tema.S(30) + satir + Tema.S(22) + Tema.S(Olcu.Buton);
             if (f.Icerik.Height < gerek) f.Height += gerek - f.Icerik.Height;
-            var ik = new Panel { Size = Tema.S(32, 32), Location = new Point(0, 0), BackColor = Color.Transparent };
-            ik.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.IkonKare(e.Graphics, new RectangleF(0, 0, ik.Width, ik.Height), ikon, renk); };
+            var ik = new Panel { Size = Tema.S(32, 32), Location = new Point(0, 0), BackColor = Color.Transparent, ForeColor = renk };
+            ik.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); Tema.IkonKare(e.Graphics, new RectangleF(0, 0, ik.Width, ik.Height), ikon, ik.ForeColor); };
             var b1 = new DuzEtiket { Text = baslik, Font = Tema.YaziKalin(Tema.Pt.Baslik), ForeColor = Renk.Yazi, BackColor = Color.Transparent, UseMnemonic = false, AutoEllipsis = true };
             b1.SetBounds(x, Tema.S(4), mw - Tema.S(24), Tema.S(26)); b1.TextAlign = ContentAlignment.MiddleLeft;
             var m = Yazi.Etiket(metin, Tema.Pt.Govde, false, Renk.Yazi2, false);

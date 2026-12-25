@@ -1,5 +1,6 @@
 // Davranış denetimi: giriş, bilgisayar ekleme ve ana pencerede klavye. Çalıştırma: Onizleme.Davranis.cs başındaki komut.
 using System;
+using System.Drawing;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -13,6 +14,7 @@ namespace Sem.Arayuz
     {
         static partial void EkDavranislar(List<(string, Action)> l, string klasor)
         {
+            l.Add(("görünüm", DavranisGorunum));
             l.Add(("giriş", DavranisGiris));
             l.Add(("notlar", DavranisNot));
             l.Add(("bilgisayar ekleme", DavranisEkle));
@@ -28,6 +30,45 @@ namespace Sem.Arayuz
         }
 
         static string HataYazisi(Form f) => string.Join("|", Hepsi(f).OfType<Label>().Where(x => x.ForeColor == Renk.HataKoyu && x.Text != "").Select(x => x.Text));
+
+        static double Karsitlik(Color a, Color b)
+        {
+            double K(int v) { double x = v / 255.0; return x <= 0.03928 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+            double P(Color c) => 0.2126 * K(c.R) + 0.7152 * K(c.G) + 0.0722 * K(c.B);
+            double x1 = P(a), x2 = P(b); return (Math.Max(x1, x2) + 0.05) / (Math.Min(x1, x2) + 0.05);
+        }
+
+        static void DavranisGorunum()
+        {
+            var t = RenkTakimi.Koyu; var dusuk = new List<string>();
+            void Olc(string ne, Color on, Color arka, double en) { var k = Karsitlik(on, arka); if (k < en) dusuk.Add(ne + " " + k.ToString("0.00")); }
+            var zeminler = new[] { ("sayfa", t.Zemin), ("yüzey", t.Yuzey), ("yan menü", t.YanMenu), ("pasif alan", t.Alan), ("seçili satır", t.VurguZemin) };
+            foreach (var (z, arka) in zeminler)
+            {
+                foreach (var (y, on) in new[] { ("yazı", t.Yazi), ("ikincil", t.Yazi2), ("mavi", t.Vurgu), ("yeşil", t.YesilKoyu), ("turuncu", t.TuruncuKoyu), ("kırmızı", t.HataKoyu) }) Olc(y + "/" + z, on, arka, 4.5);
+                Olc("soluk/" + z, t.Yazi3, arka, z == "seçili satır" ? 4 : 4.5);
+            }
+            Olc("turuncu uyarı", t.TuruncuKoyu, t.TuruncuZemin, 4.5); Olc("kırmızı uyarı", t.HataKoyu, t.HataZemin, 4.5); Olc("hata kutusu", t.HataKoyu, t.HataKutu, 4.5); Olc("yeşil uyarı", t.YesilKoyu, t.YesilZemin, 4.5);
+            var once = Renk.Takim; Renk.Takim = t; Olc("ana düğme", Color.White, Renk.Dolgu(t.Mavi), 4.5); Olc("sil düğmesi", Color.White, Renk.Dolgu(t.Hata), 4.5); Renk.Takim = once;
+            foreach (var (n, c) in new[] { ("yeşil", t.Yesil), ("turuncu", t.Turuncu), ("kırmızı", t.Hata), ("mavi", t.Mavi) }) Olc("nokta " + n, c, t.Zemin, 3);
+            Olc("yazı alanı kenarı", t.AlanKenar, t.Zemin, 3);
+            Beklenen("koyu görünümde yazılar okunaklı " + string.Join(", ", dusuk), dusuk.Count == 0);
+
+            // Açık pencereler değer eşleyerek çevrilir: aynı değerde iki renk olursa geri dönüşte karışır
+            foreach (var x in new[] { RenkTakimi.Acik, t })
+            {
+                var ayni = typeof(RenkTakimi).GetFields().Where(f => !f.IsStatic && f.FieldType == typeof(Color) && f.Name != "Hover").GroupBy(f => (Color)f.GetValue(x)).Where(g => g.Count() > 1).Select(g => string.Join("=", g.Select(f => f.Name))).ToList();
+                Beklenen((x.KoyuMu ? "koyu" : "açık") + " renkler birbirinden farklı " + string.Join(", ", ayni), ayni.Count == 0);
+            }
+            using (var f = new AyarlarForm(new YonetimAyar(), true, true, null))
+            {
+                var _ = f.Handle; string Renkler() => string.Join(",", Hepsi(f).Select(c => c.BackColor.ToArgb().ToString("X") + c.ForeColor.ToArgb().ToString("X")));
+                Gorunus.Cevir(RenkTakimi.Acik, f); var acik = Renkler(); Gorunus.Cevir(t, f); var koyu = Renkler();
+                Beklenen("açık pencere kapanmadan koyuya döner", f.BackColor == t.Zemin && koyu != acik && !Hepsi(f).Any(c => c.BackColor.A == 255 && c.BackColor.GetBrightness() > 0.6f));
+                Gorunus.Cevir(RenkTakimi.Acik, f); Beklenen("açığa dönünce ilk hâlinin aynısı", Renkler() == acik);
+            }
+            Gorunus.Cevir(once);
+        }
 
         static void DavranisGiris()
         {

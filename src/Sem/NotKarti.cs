@@ -15,7 +15,7 @@ namespace Sem.Ajan
         NotKartHali hal = new NotKartHali(); string damga; Size boy;
         /// <summary>Tam genişlikteki kartın sol üst köşesi. Küçük hâl, ekranın sağındaysa bunun sağ kenarına hizalanır.</summary>
         Point yer;
-        readonly ToolTip ipucu = new ToolTip { InitialDelay = 600 };
+        readonly Ipucu ipucu = new Ipucu { InitialDelay = 600 };
         readonly Timer kopyaZaman = new Timer { Interval = 1600 };
 
         /// <summary>degisti: kart kapatılınca ya da panel kapanınca çağrılır.</summary>
@@ -39,7 +39,7 @@ namespace Sem.Ajan
 
         bool Yukle()
         {
-            bool koyu = Duvar.WindowsKoyu(); var yeni = koyu + "|" + NotDeposu.Damga(); if (yeni == damga) return false;
+            bool koyu = Gorunus.KartKoyu; var yeni = koyu + "|" + NotDeposu.Damga(); if (yeni == damga) return false;
             var h = NotKartHali.Kur(NotDeposu.Liste(), koyu); h.FareUstunde = hal.FareUstunde; h.Uzerinde = hal.Uzerinde; h.Kopyalanan = hal.Kopyalanan;
             hal = h; damga = yeni; return true;
         }

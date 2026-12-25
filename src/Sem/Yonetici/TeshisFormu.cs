@@ -1256,7 +1256,7 @@ namespace Sem.Yonetici
     /// <summary>Pencerenin üstündeki sonuç: durum simgesi, tek cümle ve altında gri özet (sığmazsa üzerine gelince tamamı).</summary>
     class SonucBasligi : CizPaneli
     {
-        string baslik = "", ozet = ""; int tur; readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
+        string baslik = "", ozet = ""; int tur; readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
         public SonucBasligi()
         {
             BackColor = Renk.Zemin; AccessibleRole = AccessibleRole.StaticText;

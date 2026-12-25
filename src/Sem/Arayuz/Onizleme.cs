@@ -33,6 +33,7 @@ namespace Sem.Arayuz
             {
                 // Filtre: virgülle birden çok parça; ad bunlardan biriyle başlıyor ya da onu içeriyorsa çizilir
                 if (filtre != "" && !filtre.Split(',').Any(p => p != "" && (p[0] == '=' ? ad == p.Substring(1) : ad.IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0))) continue;
+                if (CanliGecis) Gorunus.Cevir(RenkTakimi.Acik);
                 try
                 {
                     using (var bmp = uret())
@@ -64,6 +65,7 @@ namespace Sem.Arayuz
             l.Add(("21-mesaj-kutusu-bilgi", () => Pencere(MesajKutusu.BilgiFormu("Duyuru gönderildi", "6 bilgisayara ulaştı. Okuyanlar Duyurular sayfasında görünür."))));
             l.Add(("22-mesaj-kutusu-secim", () => Pencere(MesajKutusu.SecimFormu("Yazıcı kur", "Yazıcı nasıl kurulsun?", v => { },
                 ("Ağdaki yazıcıyı bul", "Aynı ağdaki yazıcılar taranır", Ik.Ara), ("IP adresiyle", "Yazıcının ekranındaki adresi yazın", Ik.YaziciIk)))));
+            l.Add(("23-gorunum-sec", () => Pencere(Sem.Ajan.Ekran.GorunumFormu(s => { }))));
             l.Add(("90-ikonlar", IkonTablosu));
             l.Add(("91-denetimler", Denetimler));
             l.AddRange(ekSahneler);
@@ -73,7 +75,10 @@ namespace Sem.Arayuz
         static partial void YonetimSahneleri(List<(string, Func<Bitmap>)> l);
         static partial void EkranSahneleri(List<(string, Func<Bitmap>)> l);
 
-        public static readonly Color Arka = Color.FromArgb(0xD9, 0xDB, 0xE0);
+        public static Color Arka => Renk.KoyuMu ? Color.FromArgb(0x0C, 0x0D, 0x0F) : Color.FromArgb(0xD9, 0xDB, 0xE0);
+
+        /// <summary>SEM_ONIZLEME_TEMA=koyu-canli: pencere açık kurulur, çizilmeden hemen önce koyuya çevrilir. Resim, koyu kurulanla aynı çıkmalı.</summary>
+        static readonly bool CanliGecis = Environment.GetEnvironmentVariable("SEM_ONIZLEME_TEMA") == "koyu-canli";
 
         /// <summary>Form ya da denetimi bitmap'e çizer; etrafına gri pay bırakır.</summary>
         public static Bitmap Pencere(Control c, int pay = 24)
@@ -84,6 +89,7 @@ namespace Sem.Arayuz
             if (!c.IsHandleCreated) { var h = c.Handle; }
             c.PerformLayout();
             Application.DoEvents();
+            if (CanliGecis) Gorunus.Cevir(RenkTakimi.Koyu, c);
             // Boyutlanabilen pencerenin gizli kenarlığı resme girmesin (sağda ve altta siyah şerit kalıyordu)
             var b = c is Form ? c.ClientSize : c.Size;
             var ic = new Bitmap(b.Width, b.Height, PixelFormat.Format32bppRgb);
@@ -199,7 +205,7 @@ namespace Sem.Arayuz
         /// <summary>Ortak denetimler bir arada (düğmeler, alanlar, anahtarlar, segment, kutu listesi, ayar grubu): hizalama denetimi için.</summary>
         static Bitmap Denetimler()
         {
-            var f = new Form { FormBorderStyle = FormBorderStyle.None, BackColor = Color.White, ClientSize = Tema.S(600, 420) };
+            var f = new Form { FormBorderStyle = FormBorderStyle.None, BackColor = Renk.Zemin, ClientSize = Tema.S(600, 420) };
             int y = Tema.S(16), x = Tema.S(16);
             Action<Control> koy = c => { c.Location = new Point(x, y); f.Controls.Add(c); x = c.Right + Tema.S(8); };
             koy(new Buton("Kaydet", "", ButonTuru.Birincil)); koy(new Buton("Vazgeç")); koy(new Buton("Ekranı gör", Ik.Goz, ButonTuru.Birincil));
@@ -226,7 +232,7 @@ namespace Sem.Arayuz
             int sut = 6, w = 150, h = 40, sat = (adlar.Count + sut - 1) / sut;
             return Cizim(sut * w, sat * h, g =>
             {
-                g.Clear(Color.White); Tema.Kaliteli(g);
+                g.Clear(Renk.Zemin); Tema.Kaliteli(g);
                 for (int i = 0; i < adlar.Count; i++)
                 {
                     float x = (i % sut) * w, y = (i / sut) * h;

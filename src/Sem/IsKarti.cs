@@ -21,7 +21,7 @@ namespace Sem.Ajan
         /// <summary>Yönetimin gönderdiği iş işaretlenince hizmete bildirilir; gönderilemezse false.</summary>
         readonly Func<string, DateTime, bool> uzakIsaretle;
         readonly KartHali hal = new KartHali();
-        readonly ToolTip ipucu = new ToolTip { InitialDelay = 600 };
+        readonly Ipucu ipucu = new Ipucu { InitialDelay = 600 };
         readonly List<(string Id, DateTime Gun, bool Gonderilen, DateTime Bitis)> bekleyen = new List<(string, DateTime, bool, DateTime)>();
         readonly Timer geriAl = new Timer { Interval = 500 }, acilma = new Timer { Interval = 15 };
         KartVerisi veri = new KartVerisi();
@@ -56,7 +56,7 @@ namespace Sem.Ajan
         /// <summary>Değişen bir şey varsa okur ve true döner.</summary>
         public bool Yukle()
         {
-            bool koyu = Duvar.WindowsKoyu();
+            bool koyu = Gorunus.KartKoyu;
             var yeni = DateTime.Today.Ticks + "|" + koyu + "|" + IslerDeposu.KartDamgasi();
             if (yeni == damga) return false;
             // Kullanıcının kendi işleri ile yönetimin gönderdikleri tek listede; gönderilen iş varken kart kapatılamaz

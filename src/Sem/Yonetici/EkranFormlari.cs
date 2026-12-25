@@ -165,7 +165,7 @@ namespace Sem.Yonetici
         {
             this.pc = pc;
             Text = pc.Baslik + ", uzaktan kontrol";
-            HandleCreated += (s, a) => Tema.KoseleriYuvarla(Handle);
+            HandleCreated += (s, a) => { Tema.KoseleriYuvarla(Handle); Tema.KoyuCerceve(Handle); };
             if (ModernForm.UygulamaIkonu != null) Icon = ModernForm.UygulamaIkonu;
             BackColor = Renk.Zemin; Font = Tema.Yazi(Tema.Pt.Govde);
             var e = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -175,7 +175,7 @@ namespace Sem.Yonetici
             ust = new CizPaneli { Dock = DockStyle.Top, Height = Tema.S(Olcu.AracCubugu), BackColor = Renk.Zemin };
             var kes = new Buton("Bağlantıyı kes", Ik.Kapat, ButonTuru.Ikincil); var buyut = new Buton("", Ik.Buyult, ButonTuru.Ikincil) { Size = Tema.S(32, 32), AccessibleName = "Pencereyi büyüt" };
             kalite = new Segmentli(("Hızlı", ""), ("Net", "")) { AccessibleName = "Görüntü" };
-            new ToolTip { ShowAlways = true }.SetToolTip(kalite, "Hızlı: akıcı görüntü. Net: küçük yazılar daha okunaklı, görüntü biraz yavaşlar.");
+            new Ipucu { ShowAlways = true }.SetToolTip(kalite, "Hızlı: akıcı görüntü. Net: küçük yazılar daha okunaklı, görüntü biraz yavaşlar.");
             ust.Controls.AddRange(new Control[] { kalite, buyut, kes });
             void Diz()
             {

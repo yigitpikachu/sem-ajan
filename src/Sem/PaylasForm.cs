@@ -79,7 +79,7 @@ namespace Sem.Ajan
             kimeYazi = Yazi.Etiket("Kime gitsin?", Tema.Pt.Govde, true, Renk.Yazi, false); kimeYazi.TextAlign = ContentAlignment.MiddleLeft;
             kimeBilgi = Yazi.Etiket("", Tema.Pt.Ikincil, false, Renk.Yazi2, false); kimeBilgi.TextAlign = ContentAlignment.MiddleRight;
             yenile = new Buton("", Ik.Yenile, ButonTuru.Sade) { TabIndex = 4, AccessibleName = "Listeyi yenile" };
-            new ToolTip().SetToolTip(yenile, "Listeyi yenile");
+            new Ipucu().SetToolTip(yenile, "Listeyi yenile");
             yenile.Click += (s, e) => Ara();
 
             kisiListe = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoScroll = true, BackColor = Renk.Zemin, TabIndex = 5 };
@@ -529,7 +529,7 @@ namespace Sem.Ajan
             readonly List<Dosya> l; int uz = -1, sec; bool carpi;
             public event Action<Dosya> Cikar;
             bool kilitli; public bool Kilitli { get => kilitli; set { if (kilitli != value) { kilitli = value; Invalidate(); } } }
-            readonly ToolTip ipucu = new ToolTip();
+            readonly Ipucu ipucu = new Ipucu();
             public DosyaListesi(List<Dosya> l) : base(AccessibleRole.List) { this.l = l; AccessibleName = "Gönderilecek dosyalar"; BackColor = Renk.Yuzey; Disposed += (s, e) => ipucu.Dispose(); }
             public void Yenile() { sec = Math.Max(0, Math.Min(sec, l.Count - 1)); uz = -1; Height = Math.Max(1, l.Count * SatirH); Invalidate(); }
             RectangleF CarpiAlan(int i) => new RectangleF(Width - Tema.S(32), i * SatirH + Tema.S(3), Tema.S(24), SatirH - Tema.S(6));
@@ -587,7 +587,7 @@ namespace Sem.Ajan
             public bool Secili { get => secili; set { if (secili != value) { secili = value; Invalidate(); AccessibilityNotifyClients(AccessibleEvents.StateChange, -1); } } }
             public int Durum; // 0 boş, 1 gidiyor, 2 tamam, 3 olmadı
             public float Ilerleme; public string Not = ""; public bool YalnizNot;
-            readonly ToolTip ipucu = new ToolTip();
+            readonly Ipucu ipucu = new Ipucu();
 
             public KisiKutusu(string id, string ad, string grupYaModel, string simge, string tur, string grupAd) : base(AccessibleRole.CheckButton)
             {

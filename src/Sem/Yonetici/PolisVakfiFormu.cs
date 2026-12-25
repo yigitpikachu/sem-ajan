@@ -45,7 +45,7 @@ namespace Sem.Yonetici
         readonly UyariSeridi serit; readonly TabloBaslik tbas; readonly PvTablosu tablo; readonly PvDenetci denetci;
         readonly PvIzgara izgara; readonly PvIzgaraSeridi ayBaslik, toplamSerit; readonly PvBordroListesi bordro;
         readonly DuzEtiket donem, ozet; readonly RaporAlt alt; readonly InceCubuk cubuk; readonly PvEvrakGorunumu evrak; readonly PvDenetimGorunumu denetim;
-        readonly ToolTip ipucu = new ToolTip { InitialDelay = 250, ReshowDelay = 100, AutoPopDelay = 20000 };
+        readonly Ipucu ipucu = new Ipucu { InitialDelay = 250, ReshowDelay = 100, AutoPopDelay = 20000 };
         readonly Timer durumZamani = new Timer { Interval = 15000 }, araZaman = new Timer { Interval = 180 }, bilgiZaman = new Timer { Interval = 5000 };
 
         /// <summary>Panelde arama kutusu ve ekleme düğmeleri sayfanın üst şeridinde durur.</summary>
@@ -677,7 +677,7 @@ namespace Sem.Yonetici
                 if (nasil < 0) return;
                 List<string> dosyalar;
                 if (nasil == 0)
-                    using (var d = new FolderBrowserDialog { Description = "Evrakların bulunduğu klasörü seçin", SelectedPath = baslangic })
+                    using (var d = new KlasorSecici { Description = "Evrakların bulunduğu klasörü seçin", SelectedPath = baslangic })
                     { if (d.ShowDialog(Sahip) != DialogResult.OK) return; dosyalar = PvEvrakAyirici.Dosyalar(kok, d.SelectedPath); }
                 else
                     using (var d = new OpenFileDialog { Title = "Evrakları seçin", Filter = "PDF, fotoğraf ve Excel bordrosu|*.pdf;*.jpg;*.jpeg;*.png;*.xls", Multiselect = true, InitialDirectory = baslangic })
@@ -729,7 +729,7 @@ namespace Sem.Yonetici
 
         void KlasorSec()
         {
-            using (var d = new FolderBrowserDialog { Description = "Öğrenci klasörlerinin bulunduğu Polis Vakfı klasörünü seçin", SelectedPath = KokKlasor() })
+            using (var d = new KlasorSecici { Description = "Öğrenci klasörlerinin bulunduğu Polis Vakfı klasörünü seçin", SelectedPath = KokKlasor() })
             {
                 if (d.ShowDialog(Sahip) != DialogResult.OK) return;
                 try { File.WriteAllText(KlasorDosyasi, d.SelectedPath); } catch (Exception e) { Bilgi("Klasör seçimi kaydedilemedi: " + e.Message, true); kaydet("Polis Vakfı klasörü kaydedilemedi: " + e.Message, 2); return; }

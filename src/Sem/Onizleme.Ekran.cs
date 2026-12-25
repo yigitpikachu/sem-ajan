@@ -247,7 +247,7 @@ namespace Sem.Arayuz
                     var sz = Hap.Boyut(m);
                     var st = g.Save();
                     g.TranslateTransform((w - sz.Width) / 2, Tema.S(y));
-                    Tema.Doldur(g, new RectangleF(0, 0, sz.Width, sz.Height), sz.Height / 2f, Color.FromArgb(240, Renk.Yazi));
+                    Tema.Doldur(g, new RectangleF(0, 0, sz.Width, sz.Height), sz.Height / 2f, Color.FromArgb(240, Renk.HapZemin));
                     Hap.Ciz(g, sz.Width, sz.Height, m, ik);
                     g.Restore(st);
                 }

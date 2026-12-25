@@ -428,7 +428,7 @@ namespace Sem.Yonetici
         static readonly (string kod, string ad)[] SureTurleri = { ("", "Tümü"), ("RAM", "RAM"), ("ÇÖZGER", "ÇÖZGER") };
         static readonly (string kod, string ad)[] EksikTurleri = { ("", "Tümü"), ("RAM", "RAM"), ("ÇÖZGER", "ÇÖZGER"), ("ikisi", "İkisi de"), ("eski", "Süresi dolmuş"), ("benzer", "Benzeri var") };
         bool aliniyor, klasorVar;
-        readonly ToolTip ipucu = new ToolTip();
+        readonly Ipucu ipucu = new Ipucu();
         static readonly CultureInfo Tr = new CultureInfo("tr-TR");
 
         /// <summary>Kurulmamış/kapalı durumda gösterilecek açıklama (panelde rapor bilgisayarının adı).</summary>
@@ -1059,7 +1059,7 @@ namespace Sem.Yonetici
             }
             else
             {
-                using (var sec = new FolderBrowserDialog { Description = "PDF klasörünü seçin. Alt klasörler de taranır.", ShowNewFolderButton = false })
+                using (var sec = new KlasorSecici { Description = "PDF klasörünü seçin. Alt klasörler de taranır.", ShowNewFolderButton = false })
                 {
                     if (sec.ShowDialog(FindForm()) != DialogResult.OK) return;
                     yol = sec.SelectedPath;
@@ -1813,7 +1813,7 @@ namespace Sem.Yonetici
             if (top > Height)
             {
                 float oh = Math.Max(Tema.S(30), Height * Height / top), oy = (Height - oh) * vy / (top - Height);
-                Tema.Doldur(g, new RectangleF(Width - Tema.S(6), oy + Tema.S(2), Tema.S(3), oh - Tema.S(4)), Tema.S(1.5f), Color.FromArgb(90, 0, 0, 0));
+                Tema.Doldur(g, new RectangleF(Width - Tema.S(6), oy + Tema.S(2), Tema.S(3), oh - Tema.S(4)), Tema.S(1.5f), Color.FromArgb(Renk.KoyuMu ? 150 : 90, Renk.KoyuMu ? Renk.Yazi2 : Color.Black));
             }
         }
     }

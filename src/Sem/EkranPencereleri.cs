@@ -79,7 +79,7 @@ namespace Sem.Ajan
                 for (int i = 8; i >= 1; i--)
                     using (var p = Tema.Yuvarlak(new RectangleF(kart.X - i * 2, kart.Y - i * 2 + Tema.S(10), kart.Width + i * 4, kart.Height + i * 4), Tema.S(Olcu.BuyukYaricap) + i * 2))
                     using (var b = new SolidBrush(Color.FromArgb(5, 0, 0, 0))) g.FillPath(b, p);
-                Tema.Doldur(g, kart, Tema.S(Olcu.BuyukYaricap), Renk.Yuzey);
+                Tema.Doldur(g, kart, Tema.S(Olcu.BuyukYaricap), Renk.Yuzey, Renk.KoyuMu ? Renk.CizgiKoyu : (Color?)null);
             }
             // Yazılar ekran belleğinde çizilip aktarılır: düz Bitmap üstüne yazılan ClearType yazı kaba ve siyah kenarlı çıkıyor
             var icKart = Rectangle.Inflate(kart, -Tema.S(12), -Tema.S(12));
@@ -222,7 +222,7 @@ namespace Sem.Ajan
             // Yöneticinin elle verdiği kapatma/yeniden başlatmada gösterilmez (yalnız otomatik kapanma için)
             var yonetici = new Buton("Bugün kapanmasın", Ik.Kilit, ButonTuru.Sade) { ForeColorOzel = Renk.Vurgu, Visible = !elle, TabIndex = 2, AccessibleName = "Bugün kapanmasın, yönetici şifresi ister" };
             yonetici.Location = new Point(g - yonetici.Width + Tema.S(8), y);
-            new ToolTip().SetToolTip(yonetici, "Yönetici şifresi ister");
+            new Ipucu().SetToolTip(yonetici, "Yönetici şifresi ister");
             Icerik.Controls.Add(yonetici);
             hak.Width = (elle ? g : yonetici.Left) - hak.Left - Tema.S(4); // düğmenin üstüne binmesin
             if (!elle) satir = true;

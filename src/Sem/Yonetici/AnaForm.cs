@@ -1261,7 +1261,7 @@ namespace Sem.Yonetici
         int TostHedefY() => (surumKarti != null && surumKarti.Visible ? surumKarti.Top : AltKenar) - tost.Height - Tema.S(12);
         int AltKenar => islemCubugu.Visible && sayfaPc.Visible ? sayfaPc.Top + islemCubugu.Top : ClientSize.Height - Tema.S(8);
 
-        readonly ToolTip islemIpucu = new ToolTip();
+        readonly Ipucu islemIpucu = new Ipucu();
 
         /// <summary>
         /// Yüzen işlem çubuğu sığmazsa önce Duyuru ve Kapat dışındaki yazılar, yine sığmazsa hepsi simgeye iner.
@@ -2090,7 +2090,7 @@ namespace Sem.Yonetici
                     using (var o = new OpenFileDialog { Multiselect = true, Title = "Gönderilecek dosyaları seçin" })
                         if (o.ShowDialog(this) != DialogResult.OK) return; else dosyalar = o.FileNames;
                 else
-                    using (var o = new FolderBrowserDialog { Description = "Gönderilecek klasörü seçin" })
+                    using (var o = new KlasorSecici { Description = "Gönderilecek klasörü seçin" })
                         if (o.ShowDialog(this) != DialogResult.OK) return; else dosyalar = new[] { o.SelectedPath };
             }
             // (tam yol, Sem Dosyalar içindeki alt klasör)
@@ -3015,7 +3015,9 @@ namespace Sem.Yonetici
                 y.Onizleme = a.Onizleme; y.Dosya = a.Dosya; y.Yazici = a.Yazici; y.Program = a.Program; y.Duvar = a.Duvar; y.Duyurular = a.Duyurular; y.MesajYanit = a.MesajYanit; y.KlasikMenu = a.KlasikMenu; y.TusGosterge = a.TusGosterge;
                 ayarlar = y; ayarlar.Yaz();
                 OzellikleriUygula();
-                if (f.Paylasim == eskiPay && f.Telefon == eskiTel) Tost("Ayarlar kaydedildi."); // paylaşım değiştiyse gönderim sonucu yazılır
+                bool gorunumOldu = f.Gorunum == Gorunus.Secim || Gorunus.Sec(f.Gorunum);
+                if (!gorunumOldu) Tost("Görünüm kaydedilemedi, eskisi gibi kaldı.");
+                else if (f.Paylasim == eskiPay && f.Telefon == eskiTel) Tost("Ayarlar kaydedildi."); // paylaşım değiştiyse gönderim sonucu yazılır
                 if (ayarlar.Onizleme) OnizlemeYenile();
             }
         }

@@ -14,8 +14,13 @@ namespace Sem.Yonetici
     {
         public Color Zemin, Yazi, Yazi2, Cizgi, Uzerinde, Vurgu, Secili, Hata; public bool Koyu_;
         static Color O(Color c) => Color.FromArgb(255, c);
-        public static readonly NotRenk Acik = new NotRenk { Zemin = Renk.Zemin, Yazi = Renk.Yazi, Yazi2 = Renk.Yazi2, Cizgi = Renk.Cizgi, Uzerinde = Renk.Hover, Vurgu = Renk.Vurgu, Secili = Renk.VurguZemin, Hata = Renk.HataKoyu };
-        public static readonly NotRenk Koyu = KoyuKur();
+        // Her pencere kendi örneğini alır: görünüm değişince Gorunus.Cevir içindeki renkleri yerinde çevirir
+        static NotRenk Kur(RenkTakimi t) => new NotRenk { Koyu_ = t.KoyuMu, Zemin = t.Zemin, Yazi = t.Yazi, Yazi2 = t.Yazi2, Cizgi = t.Cizgi, Uzerinde = t.Hover, Vurgu = t.Vurgu, Secili = t.VurguZemin, Hata = t.HataKoyu };
+        /// <summary>Uygulamanın o anki görünümü (Notlar penceresi).</summary>
+        public static NotRenk Uygulama() => Kur(Renk.Takim);
+        /// <summary>Masaüstü kartından açılan panel: kartın rengi.</summary>
+        public static NotRenk Acik() => Kur(RenkTakimi.Acik);
+        public static NotRenk Koyu() => KoyuKur();
         static NotRenk KoyuKur()
         {
             var p = Ajan.IsKartiCizim.Palet.Koyu; return new NotRenk { Koyu_ = true, Zemin = O(p.Zemin), Yazi = O(p.Yazi), Yazi2 = O(p.Yazi2), Cizgi = p.Cizgi, Uzerinde = p.Uzerinde, Vurgu = O(p.Vurgu), Hata = O(p.Hata), Secili = Renk.Karistir(O(p.Zemin), O(p.Vurgu), .2) };
@@ -57,12 +62,10 @@ namespace Sem.Yonetici
         public NotArama(NotRenk r)
         {
             this.r = r; DoubleBuffered = true; BackColor = r.Zemin; Height = Tema.S(32); Cursor = Cursors.IBeam;
-            Kutu = new TextBox { BorderStyle = BorderStyle.None, Font = Tema.Yazi(Tema.Pt.Govde), BackColor = r.Uzerinde, ForeColor = r.Yazi, AccessibleName = "Notlarda ara" }; Controls.Add(Kutu);
+            Kutu = new MetinKutusu { SolukYazi = "Notlarda ara", SolukRenk = r.Yazi2, BorderStyle = BorderStyle.None, Font = Tema.Yazi(Tema.Pt.Govde), BackColor = r.Uzerinde, ForeColor = r.Yazi, AccessibleName = "Notlarda ara" }; Controls.Add(Kutu);
             if (Tema.Mono) { var ip = Yazi.Etiket("Notlarda ara", Tema.Pt.Govde, false, r.Yazi2); ip.BackColor = r.Uzerinde; ip.Location = new Point(Tema.S(30), Tema.S(7)); Controls.Add(ip); ip.BringToFront(); Kutu.TextChanged += (s, e) => ip.Visible = Kutu.TextLength == 0; } // önizleme: sistemin soluk yazısı yalnız Windows'ta
             Click += (s, e) => Kutu.Focus(); Kutu.TextChanged += (s, e) => Invalidate(); Resize += (s, e) => { Kutu.SetBounds(Tema.S(32), (Height - Kutu.Height) / 2, Width - Tema.S(42), Kutu.Height); Invalidate(); };
-            Kutu.HandleCreated += (s, e) => { try { SendMessage(Kutu.Handle, 0x1501, (IntPtr)1, "Notlarda ara"); } catch (EntryPointNotFoundException) { } catch (DllNotFoundException) { } };
         }
-        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g); Tema.Doldur(g, new RectangleF(0, 0, Width, Height), Tema.S(8), r.Uzerinde); Tema.Ikon(g, Ik.Ara, new RectangleF(Tema.S(9), 0, Tema.S(16), Height), 14, r.Yazi2, 1.8f);
@@ -72,7 +75,7 @@ namespace Sem.Yonetici
     /// <summary>Not listesi: başlık, altında devamı ve tarih; sağda masaüstünde gösterme iğnesi.</summary>
     class NotListesi : CizimListesi
     {
-        readonly NotRenk r; readonly ToolTip ipucu = new ToolTip { InitialDelay = 500 }; bool igneUstunde;
+        readonly NotRenk r; readonly Ipucu ipucu = new Ipucu { InitialDelay = 500 }; bool igneUstunde;
         /// <summary>Pencerede tek tık seçer; panelde tek tık notu açar.</summary>
         readonly bool panel;
         public string Aranan = ""; public bool Silinenler;
@@ -225,7 +228,7 @@ namespace Sem.Yonetici
         /// <summary>Hızlı notta sol üstteki ad.</summary>
         public readonly Label Baslik;
         public readonly NotDugme Geri, Kopyala, Igne, Is, Gonder, Sil, Kapat;
-        readonly Timer kayit = new Timer { Interval = 500 }; DateTime? ilkDegisim; bool yukleniyor; readonly ToolTip ipucu = new ToolTip { InitialDelay = 400 };
+        readonly Timer kayit = new Timer { Interval = 500 }; DateTime? ilkDegisim; bool yukleniyor; readonly Ipucu ipucu = new Ipucu { InitialDelay = 400 };
         /// <summary>enUzun: açıldığından beri kaydedilen en uzun hâl; içi boşaltılıp silinen not bununla geri gelir.</summary>
         string id = "", kayitli, enUzun; bool gonderilen; DateTime? silinme;
         public string NotId => id;

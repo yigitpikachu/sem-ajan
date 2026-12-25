@@ -268,16 +268,16 @@ namespace Sem.Ajan
                     var kutu = new RectangleF(golge, golge, w, h);
                     using (var p = Yuvarlak(kutu, r))
                     {
-                        using (var b = new SolidBrush(Color.FromArgb(250, 255, 255, 255))) g.FillPath(b, p);
-                        using (var pen = new Pen(Color.FromArgb(40, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+                        using (var b = new SolidBrush(Color.FromArgb(250, Renk.Yuzey))) g.FillPath(b, p);
+                        using (var pen = new Pen(Renk.InceKenar(40), 1f)) g.DrawPath(pen, p);
                     }
                     var vurgu = Renk.Mavi;
                     // Simge karesi
                     float k = Tema.S(40);
                     var kare = new RectangleF(kutu.X + Tema.S(14), kutu.Y + (h - k) / 2f, k, k);
                     using (var kp = Yuvarlak(kare, Tema.S(10)))
-                    using (var b = new SolidBrush(acik ? vurgu : Color.FromArgb(242, 242, 245))) g.FillPath(b, kp);
-                    var cizgi = acik ? Color.White : Color.FromArgb(120, 122, 130);
+                    using (var b = new SolidBrush(acik ? vurgu : Renk.KoyuMu ? Renk.Basili : Color.FromArgb(242, 242, 245))) g.FillPath(b, kp);
+                    var cizgi = acik ? Color.White : Renk.KoyuMu ? Renk.Yazi2 : Color.FromArgb(120, 122, 130);
                     float kal = Tema.S(2f), cx = kare.X + k / 2f;
                     using (var pen = new Pen(cizgi, kal) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
                     using (var dolgu = new SolidBrush(cizgi))
@@ -319,8 +319,8 @@ namespace Sem.Ajan
                         var hr = new RectangleF(kutu.Right - Tema.S(14) - hw, kutu.Y + (h - hh) / 2f, hw, hh);
                         hx = hr.X;
                         using (var hp = Yuvarlak(hr, hh / 2))
-                        using (var b = new SolidBrush(acik ? Color.FromArgb(28, vurgu) : Color.FromArgb(240, 240, 243))) g.FillPath(b, hp);
-                        using (var b = new SolidBrush(acik ? Renk.Karistir(vurgu, Color.Black, 0.15) : Color.FromArgb(120, 122, 130)))
+                        using (var b = new SolidBrush(acik ? Color.FromArgb(Renk.KoyuMu ? 70 : 28, vurgu) : Renk.KoyuMu ? Renk.Basili : Color.FromArgb(240, 240, 243))) g.FillPath(b, hp);
+                        using (var b = new SolidBrush(acik ? Renk.KoyuMu ? Renk.Vurgu : Renk.Karistir(vurgu, Color.Black, 0.15) : Renk.KoyuMu ? Renk.Yazi2 : Color.FromArgb(120, 122, 130)))
                         using (var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                             g.DrawString(hap, f, b, new RectangleF(hr.X, hr.Y + Tema.S(0.5f), hr.Width, hr.Height), sf);
                     }

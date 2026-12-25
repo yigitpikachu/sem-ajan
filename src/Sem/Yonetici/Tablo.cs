@@ -92,7 +92,7 @@ namespace Sem.Yonetici
         /// <summary>Satır başında işaret kutusu: tıklayınca ya da boşlukla işaretlenir.</summary>
         public bool Kutulu;
         public string BosIkon = Ik.Masaustu, BosBaslik = "Kayıt yok", BosAlt = "";
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 400, AutoPopDelay = 30000 }; string ipucuYazi = "";
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 400, AutoPopDelay = 30000 }; string ipucuYazi = "";
 
         public TabloListesi(TabloKutusu kutu, (string, float)[] sutunlar) { this.kutu = kutu; this.sutunlar = sutunlar; ItemHeight = Tema.S(Olcu.ListeSatiri); }
         protected override void Dispose(bool d) { if (d) ipucu.Dispose(); base.Dispose(d); }

@@ -6,6 +6,7 @@
 //                 AlanKenar (yazı alanı kenarı) · Hover · Secili (yan menü) · VurguZemin (seçili satır) · Yazi / Yazi2 / Yazi3
 //                 Mavi #1C8FD0 = yalnız birincil düğme, açık anahtar ve seçim işareti dolgusu
 //                 Vurgu #0B66A3 = mavi yazı, bağlantı, odak halkası, seçili satır çubuğu
+//                 Koyu görünümün karşılıkları RenkTakimi.Koyu içinde. Renk.X her çizimde okunur; static alanda saklanmaz. Seçim: Gorunus.cs
 //                 Durum: Yesil / Turuncu / Hata nokta ve dolgu içindir; yazıda ...Koyu karşılığı kullanılır (YaziCiz kendisi çevirir).
 // YAZI            Tema.Yazi(pt) / Tema.YaziKalin(pt). 11 px rozet ve tuş · 12 px ikincil · 13 px gövde · 15 px başlık.
 //                 Yazı ile zemin arasında en az 4,5:1 karşıtlık vardır (birincil düğmedeki beyaz yazı dışında: 3,5:1, yarı kalın).
@@ -26,58 +27,129 @@ using System.Windows.Forms;
 
 namespace Sem.Arayuz
 {
+    /// <summary>Bir görünümün (açık ya da koyu) bütün renkleri. Yeni renk buraya iki değeriyle eklenir.</summary>
+    public sealed class RenkTakimi
+    {
+        static Color R(int rgb) => Color.FromArgb(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
+        public bool KoyuMu;
+        public Color Mavi, Vurgu, VurguZemin, Yesil, YesilKoyu, YesilZemin, Turuncu, TuruncuKoyu, TuruncuZemin, Hata, HataKoyu, HataZemin, HataKutu, Pembe, PembeKoyu,
+            Zemin, Yuzey, YanMenu, GrafikMor, Alan, Cizgi, CizgiKoyu, AlanKenar, Hover, Basili, Secili, HoverSaydam, SeciliSaydam, PencereKenari, Yazi, Yazi2, Yazi3;
+
+        // Zemin ile Yuzey burada aynı beyazdır ama ayrı değer sayılır (Color.White adlı renktir): görünüm değişince her biri kendi karşılığını bulur.
+        public static readonly RenkTakimi Acik = new RenkTakimi
+        {
+            Mavi = R(0x1C8FD0), Vurgu = R(0x0B66A3), VurguZemin = R(0xE5F0F8),
+            Yesil = R(0x2E9E52), YesilKoyu = R(0x1E7E3E), YesilZemin = R(0xE7F4EA),
+            Turuncu = R(0xD98200), TuruncuKoyu = R(0x935600), TuruncuZemin = R(0xFDF3E0),
+            Hata = R(0xC62F28), HataKoyu = R(0xB3261E), HataZemin = R(0xFCEBEA), HataKutu = R(0xFAEEED),
+            Pembe = R(0xDE007A), PembeKoyu = R(0xBA0066), GrafikMor = R(0x7B5CB8),
+            Zemin = Color.White, Yuzey = R(0xFFFFFF), YanMenu = R(0xF4F6F8), Alan = R(0xEFF2F5), Hover = R(0xEFF2F5), Basili = R(0xE3E7EC), Secili = R(0xE2E7EC),
+            Cizgi = R(0xE4E7EB), CizgiKoyu = R(0xD0D5DB), AlanKenar = R(0xB9C1CA), PencereKenari = R(0xBABEC4),
+            HoverSaydam = Color.FromArgb(16, 16, 40, 64), SeciliSaydam = Color.FromArgb(30, 16, 40, 64),
+            Yazi = R(0x1A1D21), Yazi2 = R(0x535A64), Yazi3 = R(0x69717C),
+        };
+
+        // Saf siyah yok: yan menü en koyu, sayfa biraz açık, üstünde duran yüzey (alan, düğme, menü, kart) daha açık. Masaüstü kartlarıyla aynı aile.
+        // Dolgu mavisi açık temadakinden koyudur (parlamaz, beyaz yazı 4,5:1); yazıdaki mavi kartlardaki açık mavidir.
+        public static readonly RenkTakimi Koyu = new RenkTakimi
+        {
+            KoyuMu = true,
+            Mavi = R(0x2476AD), Vurgu = R(0x6CBBE8), VurguZemin = R(0x223A4C),
+            Yesil = R(0x46A866), YesilKoyu = R(0x74CB90), YesilZemin = R(0x1F3628),
+            Turuncu = R(0xD9952F), TuruncuKoyu = R(0xF0B45C), TuruncuZemin = R(0x3A301F),
+            Hata = R(0xE0584F), HataKoyu = R(0xFF8F87), HataZemin = R(0x432A2A), HataKutu = R(0x352628),
+            Pembe = R(0xF05BA6), PembeKoyu = R(0xD94A92), GrafikMor = R(0xA78EDC),
+            Zemin = R(0x1E2023), Yuzey = R(0x27292D), YanMenu = R(0x191B1D), Alan = R(0x2B2E33), Hover = R(0x2B2E33), Basili = R(0x373B41), Secili = R(0x33373D),
+            Cizgi = R(0x34373C), CizgiKoyu = R(0x474B52), AlanKenar = R(0x6E747D), PencereKenari = R(0x43464C),
+            HoverSaydam = Color.FromArgb(18, 255, 255, 255), SeciliSaydam = Color.FromArgb(32, 255, 255, 255),
+            Yazi = R(0xECEEF0), Yazi2 = R(0xB3B8BF), Yazi3 = R(0x979DA6),
+        };
+    }
+
+    /// <summary>Geçerli görünümün renkleri. Değerler <see cref="RenkTakimi"/> içindedir; görünümü <see cref="Gorunus"/> seçer.</summary>
     public static class Renk
     {
         static Color R(int rgb) => Color.FromArgb(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
+        static volatile RenkTakimi t = RenkTakimi.Acik;
+        internal static RenkTakimi Takim { get => t; set => t = value; }
+        public static bool KoyuMu => t.KoyuMu;
+
+        /// <summary>Dışarı verilen resim (pano, yazdırma) görünüm koyuyken de açık renklerle çizilir.</summary>
+        internal static void AcikCiz(Action ciz) { var eski = t; t = RenkTakimi.Acik; try { ciz(); } finally { t = eski; } }
 
         /// <summary>Birincil düğme, açık anahtar, seçim işareti dolgusu. Yazıda kullanılmaz (Vurgu kullanılır).</summary>
-        public static readonly Color Mavi = R(0x1C8FD0);
-        /// <summary>Mavi yazı, bağlantı, odak halkası, seçili satır çubuğu (beyazda 5,9:1).</summary>
-        public static readonly Color Vurgu = R(0x0B66A3), MaviKoyu = Vurgu;
+        public static Color Mavi => t.Mavi;
+        /// <summary>Mavi yazı, bağlantı, odak halkası, seçili satır çubuğu.</summary>
+        public static Color Vurgu => t.Vurgu;
+        public static Color MaviKoyu => t.Vurgu;
         /// <summary>Seçili satır ve mavi rozet zemini.</summary>
-        public static readonly Color VurguZemin = R(0xE5F0F8);
+        public static Color VurguZemin => t.VurguZemin;
 
-        // Durum: açık olanı nokta ve dolgu, Koyu olanı yazı, Zemin olanı uyarı satırı ve rozet
-        public static readonly Color Yesil = R(0x2E9E52), YesilKoyu = R(0x1E7E3E), YesilZemin = R(0xE7F4EA);
-        public static readonly Color Turuncu = R(0xD98200), TuruncuKoyu = R(0x935600), TuruncuZemin = R(0xFDF3E0);
-        public static readonly Color Hata = R(0xC62F28), HataKoyu = R(0xB3261E), HataZemin = R(0xFCEBEA);
+        // Durum: sade adlı olanı nokta ve dolgu, "Koyu" ekli olanı yazı (koyu görünümde açık tonudur), Zemin olanı uyarı satırı ve rozet
+        public static Color Yesil => t.Yesil;
+        public static Color YesilKoyu => t.YesilKoyu;
+        public static Color YesilZemin => t.YesilZemin;
+        public static Color Turuncu => t.Turuncu;
+        public static Color TuruncuKoyu => t.TuruncuKoyu;
+        public static Color TuruncuZemin => t.TuruncuZemin;
+        public static Color Hata => t.Hata;
+        public static Color HataKoyu => t.HataKoyu;
+        public static Color HataZemin => t.HataZemin;
+        /// <summary>Birkaç satırlık hata kutusunun zemini (daha hafif).</summary>
+        public static Color HataKutu => t.HataKutu;
 
-        // Logo renkleri: yalnız logoda
-        public static readonly Color Pembe = R(0xDE007A), PembeKoyu = R(0xBA0066);
+        // Logo renkleri: yalnız logoda ve grup noktalarında
+        public static Color Pembe => t.Pembe;
+        public static Color PembeKoyu => t.PembeKoyu;
 
         // Zemin ve yüzeyler
-        public static readonly Color Zemin = Color.White, Yuzey = Color.White;
-        public static readonly Color YanMenu = R(0xF4F6F8);
+        /// <summary>Sayfa zemini.</summary>
+        public static Color Zemin => t.Zemin;
+        /// <summary>Sayfanın üstünde duran yüzey: yazı alanı, düğme, menü, kart.</summary>
+        public static Color Yuzey => t.Yuzey;
+        public static Color YanMenu => t.YanMenu;
         /// <summary>Grafikte ikinci çizgi (durum bildirmez; kırmızı, turuncu, yeşil uyarıya ayrılmıştır).</summary>
-        public static readonly Color GrafikMor = R(0x7B5CB8);
+        public static Color GrafikMor => t.GrafikMor;
         /// <summary>Pasif düğme, rozet, tuş ve boş görüntü zemini.</summary>
-        public static readonly Color Alan = R(0xEFF2F5);
+        public static Color Alan => t.Alan;
         /// <summary>Ayraç çizgisi.</summary>
-        public static readonly Color Cizgi = R(0xE4E7EB);
+        public static Color Cizgi => t.Cizgi;
         /// <summary>Düğme ve kart kenarı.</summary>
-        public static readonly Color CizgiKoyu = R(0xD0D5DB);
+        public static Color CizgiKoyu => t.CizgiKoyu;
         /// <summary>Yazı alanı ve işaret kutusu kenarı.</summary>
-        public static readonly Color AlanKenar = R(0xB9C1CA);
-        public static readonly Color Hover = R(0xEFF2F5), Basili = R(0xE3E7EC);
+        public static Color AlanKenar => t.AlanKenar;
+        public static Color Hover => t.Hover;
+        public static Color Basili => t.Basili;
         /// <summary>Yan menüde seçili öğe.</summary>
-        public static readonly Color Secili = R(0xE2E7EC);
+        public static Color Secili => t.Secili;
         /// <summary>Saydam üzerine gelme / basılı rengi (renkli zeminlerde).</summary>
-        public static readonly Color HoverSaydam = Color.FromArgb(16, 16, 40, 64), SeciliSaydam = Color.FromArgb(30, 16, 40, 64);
-        public static readonly Color PencereKenari = R(0xBABEC4);
-        /// <summary>Koyu yüzey (uzak ekran, resim görüntüleyici) ve üstündeki yazı.</summary>
+        public static Color HoverSaydam => t.HoverSaydam;
+        public static Color SeciliSaydam => t.SeciliSaydam;
+        public static Color PencereKenari => t.PencereKenari;
+        /// <summary>Her görünümde koyu kalan yüzey (uzak ekran, bilgi hapı) ve üstündeki yazı.</summary>
         public static readonly Color Koyu = R(0x18191B), KoyuCubuk = R(0x232528), KoyuYazi = R(0xF2F3F5), KoyuYazi2 = R(0xA9ADB3);
+        /// <summary>Diğer programların üstünde duran koyu bilgi hapı: açıkta yazı rengi, koyuda ondan ayrılan bir gri.</summary>
+        public static Color HapZemin => t.KoyuMu ? R(0x34383E) : t.Yazi;
 
         // Yazı
-        public static readonly Color Yazi = R(0x1A1D21), Yazi2 = R(0x535A64), Yazi3 = R(0x69717C);
+        public static Color Yazi => t.Yazi;
+        public static Color Yazi2 => t.Yazi2;
+        public static Color Yazi3 => t.Yazi3;
 
-        /// <summary>Durum rengi yazıda kullanılacaksa okunur (koyu) karşılığı.</summary>
+        /// <summary>Durum rengi yazıda kullanılacaksa okunur karşılığı.</summary>
         public static Color Metin(Color c) => c == Mavi ? Vurgu : c == Yesil ? YesilKoyu : c == Turuncu ? TuruncuKoyu : c == Hata ? HataKoyu : c;
+        /// <summary>Üstünde beyaz yazı ya da simge duran renkli dolgu (düğme). Koyu görünümde durum renkleri açık olduğundan koyultulur.</summary>
+        public static Color Dolgu(Color c) => !t.KoyuMu || c == t.Mavi ? c : Karistir(c, Color.Black, c == t.Hata ? 0.2 : 0.34);
 
         public static Color Acik(Color c, int alfa) => Color.FromArgb(alfa, c);
         public static Color Karistir(Color a, Color b, double t) =>
             Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
-        /// <summary>Rengin beyaz üstündeki saydam hâlinin opak karşılığı (ör. %13 yeşil hap zemini).</summary>
-        public static Color Ton(Color c, double oran) => Karistir(Color.White, c, oran);
+        /// <summary>Rengin zemin üstündeki saydam hâlinin opak karşılığı (ör. %13 yeşil hap zemini).</summary>
+        public static Color Ton(Color c, double oran) => t.KoyuMu ? Karistir(t.Zemin, c, Math.Min(1, oran * 1.5)) : Karistir(Color.White, c, oran);
+        /// <summary>Siyah gölge; koyu zeminde görünsün diye güçlenir.</summary>
+        public static Color Golge(int alfa) => Color.FromArgb(t.KoyuMu ? Math.Min(255, alfa * 3) : alfa, 0, 0, 0);
+        /// <summary>Yüzen yüzeyin ince kenarı: açıkta saydam siyah, koyuda saydam beyaz.</summary>
+        public static Color InceKenar(int alfa) => t.KoyuMu ? Color.FromArgb(Math.Min(255, alfa), 255, 255, 255) : Color.FromArgb(alfa, 0, 0, 0);
     }
 
     /// <summary>Ortak ölçüler (96 DPI piksel; kullanırken Tema.S ile ölçekleyin).</summary>
@@ -191,12 +263,12 @@ namespace Sem.Arayuz
             }
         }
 
-        /// <summary>Kart: beyaz dolgu, ince kenar. golge: tek, çok hafif alt gölge (yalnız yüzen yüzeyler).</summary>
+        /// <summary>Kart: düz dolgu, ince kenar. golge: tek, çok hafif alt gölge (yalnız yüzen yüzeyler).</summary>
         public static void Kart(Graphics g, Rectangle r, float yaricap, Color dolgu, Color? cizgi = null, bool golge = true)
         {
             if (golge)
                 using (var gp = Yuvarlak(new RectangleF(r.X, r.Y + S(1), r.Width, r.Height), yaricap))
-                using (var b = new SolidBrush(Color.FromArgb(10, 0, 0, 0))) g.FillPath(b, gp);
+                using (var b = new SolidBrush(Renk.Golge(10))) g.FillPath(b, gp);
             Doldur(g, r, yaricap, dolgu, cizgi);
         }
 
@@ -208,9 +280,9 @@ namespace Sem.Arayuz
             {
                 var gr = RectangleF.Inflate(new RectangleF(r.X, r.Y + S(2 + yukselti * 2), r.Width, r.Height), i * 0.8f, i * 0.8f);
                 using (var gp = Yuvarlak(gr, yaricap + i))
-                using (var b = new SolidBrush(Color.FromArgb(5, 0, 0, 0))) g.FillPath(b, gp);
+                using (var b = new SolidBrush(Renk.Golge(5))) g.FillPath(b, gp);
             }
-            Doldur(g, r, yaricap, dolgu, cizgi ?? Color.FromArgb(31, 0, 0, 0));
+            Doldur(g, r, yaricap, dolgu, cizgi ?? Renk.InceKenar(31));
         }
 
         /// <summary>Vektör ikon (eski çağrılar): boyut punto; ikon kutusu ≈ boyut × 1.33 piksel.</summary>
@@ -243,7 +315,7 @@ namespace Sem.Arayuz
             float w = Olc(g, metin, f) + S(16), h = S(yukseklik);
             Doldur(g, new RectangleF(x, y, w, h), S(4), Renk.Ton(ton, 0.12));
             var yazi = Renk.Metin(ton);
-            YaziCiz(g, metin, f, yazi == ton && ton.GetBrightness() > 0.35f ? Renk.Karistir(ton, Color.Black, 0.35) : yazi, new RectangleF(x, y, w, h), StringAlignment.Center);
+            YaziCiz(g, metin, f, yazi != ton ? yazi : Renk.KoyuMu ? Renk.Karistir(ton, Color.White, 0.35) : ton.GetBrightness() > 0.35f ? Renk.Karistir(ton, Color.Black, 0.35) : yazi, new RectangleF(x, y, w, h), StringAlignment.Center);
             return w;
         }
 
@@ -472,6 +544,7 @@ namespace Sem.Arayuz
             c.HandleCreated += (s, e) =>
             {
                 if (c is Form f && !f.TopLevel) { c.Region = null; return; }
+                KoyuCerceve(c.Handle);
                 sistemKosesi = KoseleriYuvarla(c.Handle);
                 YumusakGolge(c.Handle);
                 if (sistemKosesi)
@@ -519,8 +592,16 @@ namespace Sem.Arayuz
             return sonuc;
         }
 
+        /// <summary>Windows'un çizdiği başlık çubuğunu ve pencere kenarını görünüme uydurur (Windows 10 1809 ve sonrası).</summary>
+        public static void KoyuCerceve(IntPtr h)
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT || Environment.OSVersion.Version.Build < 17763) return;
+            try { int v = Renk.KoyuMu ? 1 : 0; if (DwmSetWindowAttribute(h, 20, ref v, 4) != 0) DwmSetWindowAttribute(h, 19, ref v, 4); } catch { } // 20H1 öncesinde özelliğin numarası 19'du
+        }
+
         public static void BaslikRengi(IntPtr h, Color c)
         {
+            KoyuCerceve(h);
             if (!Win11) return;
             try
             {

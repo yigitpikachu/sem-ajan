@@ -130,7 +130,7 @@ namespace Sem.Yonetici
         public bool SonTikKopya;
         string kopyalandi = ""; int kopyaSatir = -1, ustSutun = -1;
         readonly Timer kopyaZaman = new Timer { Interval = 1400 };
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
         string sonIpucu = "";
 
         public PvTablosu()

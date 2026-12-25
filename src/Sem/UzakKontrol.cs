@@ -92,7 +92,7 @@ namespace Sem.Ajan
         UzakBandi()
         {
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-            BackColor = Renk.Yazi; Opacity = 0.94;
+            BackColor = Renk.HapZemin; Opacity = 0.94;
             Size = Hap.Boyut(Metin);
             var e = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(e.Left + (e.Width - Width) / 2, e.Top + Tema.S(8));
@@ -120,7 +120,7 @@ namespace Sem.Ajan
         {
             this.metin = metin;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-            BackColor = Renk.Yazi; Opacity = 0.92;
+            BackColor = Renk.HapZemin; Opacity = 0.92;
             Size = Hap.Boyut(metin);
             var e = Screen.PrimaryScreen.WorkingArea;
             Location = new Point(e.Right - Width - Tema.S(12), e.Top + Tema.S(12));

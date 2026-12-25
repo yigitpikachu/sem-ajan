@@ -513,7 +513,7 @@ namespace Sem.Yonetici
             else if (en != null) ic.Not = new DenetciNotu
             {
                 Baslik = en.Baslik, Metin = (en.Kanit + (en.Yeni ? " İlk kez görüldü, sonraki taramada doğrulanır." : "")).Trim(), Ikon = Ik.Uyari,
-                Renk = en.Olasilik >= 2 ? Renk.HataKoyu : Renk.TuruncuKoyu, Zemin = en.Olasilik >= 2 ? Renk.Ton(Renk.Hata, 0.08) : Renk.TuruncuZemin
+                Renk = en.Olasilik >= 2 ? Renk.HataKoyu : Renk.TuruncuKoyu, Zemin = en.Olasilik >= 2 ? Renk.HataKutu : Renk.TuruncuZemin
             };
             // Süren iş ya da okuma hatası kutuyu aldıysa bulgu bilgilerde kalır
             if (en != null && ic.Not != null && ic.Not.Baslik != en.Baslik) ic.Bilgiler.Add((pc.Acik ? "Bulgu" : "Son bulgu", en.Baslik, null));

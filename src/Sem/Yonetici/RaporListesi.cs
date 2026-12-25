@@ -187,7 +187,7 @@ namespace Sem.Yonetici
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); SatirYenile(SelectedIndex); }
 
         // Sığmayan yazının tamamı üzerine gelince görünür (Osman 1.9.16)
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 30000 };
         string sonIpucu = "";
         void IpucuGoster(string t) { if (t == sonIpucu) return; sonIpucu = t; ipucu.SetToolTip(this, t); }
         string SigmayanYazi(int i, Point p)
@@ -351,7 +351,7 @@ namespace Sem.Yonetici
         public int SagPay;
         /// <summary>Yanlardan boşluk; pencere içinde 0 (pencerenin kendi boşluğu vardır).</summary>
         public int Yan = 12;
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 250, AutoPopDelay = 30000 };
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 250, AutoPopDelay = 30000 };
         public RaporAlt()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);

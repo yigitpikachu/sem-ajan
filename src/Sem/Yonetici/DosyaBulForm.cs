@@ -120,7 +120,7 @@ namespace Sem.Yonetici
         {
             var l = tablo.Secilenler.Select(x => (Oge)x.Etiket).ToList(); if (l.Count == 0 || getiriliyor) return;
             string hedef = HedefSor?.Invoke();
-            if (hedef == null) using (var d = new FolderBrowserDialog { Description = "Dosyalar nereye kaydedilsin?", SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop) })
+            if (hedef == null) using (var d = new KlasorSecici { Description = "Dosyalar nereye kaydedilsin?", SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop) })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 hedef = d.SelectedPath;

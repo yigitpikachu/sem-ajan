@@ -380,7 +380,7 @@ namespace Sem
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics; Tema.Kaliteli(g); int p = Tema.S(4);
-                Tema.YuzenKart(g, new RectangleF(p, p - 1, Width - 2 * p, Height - 2 * p), Tema.S(16), Color.FromArgb(235, 255, 255, 255), 0.6f, Color.FromArgb(200, 255, 255, 255));
+                Tema.YuzenKart(g, new RectangleF(p, p - 1, Width - 2 * p, Height - 2 * p), Tema.S(16), Renk.KoyuMu ? Renk.Yuzey : Color.FromArgb(235, 255, 255, 255), 0.6f, Renk.KoyuMu ? Renk.CizgiKoyu : Color.FromArgb(200, 255, 255, 255));
                 if (logo == null) return; float b = Tema.S(46), o = Math.Min(b / logo.Width, b / logo.Height);
                 g.DrawImage(logo, (Width - logo.Width * o) / 2f, (Height - logo.Height * o) / 2f - 1, logo.Width * o, logo.Height * o);
             }

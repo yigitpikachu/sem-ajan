@@ -178,7 +178,8 @@ namespace Sem.Arayuz
             if (!Enabled) return (tur == ButonTuru.Sade ? Color.Transparent : Renk.Alan, Renk.Yazi3, tur == ButonTuru.Sade ? (Color?)null : Renk.Cizgi);
             if (ana != Color.Empty)
             {
-                var d = basili ? Renk.Karistir(ana, Color.Black, 0.2) : uzerinde ? Renk.Karistir(ana, Color.Black, 0.09) : ana;
+                ana = Renk.Dolgu(ana);
+                var d = basili ? Renk.Karistir(ana, Color.Black, 0.2) : uzerinde ? Renk.KoyuMu ? Renk.Karistir(ana, Color.White, 0.08) : Renk.Karistir(ana, Color.Black, 0.09) : ana;
                 return (d, Color.White, null);
             }
             if (secili) return (Renk.VurguZemin, Renk.Vurgu, Renk.Vurgu);
@@ -387,7 +388,7 @@ namespace Sem.Arayuz
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
-            Kutu = new TextBox
+            Kutu = new MetinKutusu
             {
                 AutoSize = false, BorderStyle = BorderStyle.None, Font = Tema.Yazi(Tema.Pt.Govde), BackColor = Renk.Yuzey, ForeColor = Renk.Yazi,
                 UseSystemPasswordChar = sifre, Multiline = cokSatir, AcceptsReturn = cokSatir, ScrollBars = ScrollBars.None
@@ -417,15 +418,13 @@ namespace Sem.Arayuz
 
         protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Kutu.BackColor = ipucuYazi.BackColor = Enabled ? Renk.Yuzey : Renk.Alan; Invalidate(); }
 
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
-
-        // Windows'ta sistemin ipucu yazısı (EM_SETCUEBANNER; odaktayken de görünür, imleç üstünde kalır). Mono'da (önizleme) üstteki etiket.
+        // Windows'ta kutunun kendi soluk yazısı (odaktayken de görünür, imleç üstünde kalır). Mono'da (önizleme) üstteki etiket.
         void IpucuGoster()
         {
             if (!Tema.Mono)
             {
                 ipucuYazi.Visible = false;
-                try { if (Kutu.IsHandleCreated) SendMessage(Kutu.Handle, 0x1501, (IntPtr)1, ipucu); } catch { }
+                ((MetinKutusu)Kutu).SolukYazi = ipucu;
                 return;
             }
             ipucuYazi.Visible = ipucu != "" && Kutu.Text == "";
@@ -548,7 +547,7 @@ namespace Sem.Arayuz
             float d = h - Tema.S(4);
             var top = new RectangleF(acik ? r.Right - d - Tema.S(2) : r.X + Tema.S(2), r.Y + Tema.S(2), d, d);
             using (var b = new SolidBrush(Color.FromArgb(18, 0, 0, 0))) g.FillEllipse(b, top.X, top.Y + 0.6f, top.Width, top.Height);
-            using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, top);
+            using (var b = new SolidBrush(!Enabled && Renk.KoyuMu ? Renk.AlanKenar : Color.White)) g.FillEllipse(b, top);
             if (OdakGorunur) Tema.OdakCiz(g, RectangleF.Inflate(r, Math.Min(Tema.S(2), 1), Tema.S(2)), h / 2f + Tema.S(2), acik);
             int yaziG = Width - w - Tema.S(12);
             if (Aciklama == "")
@@ -934,7 +933,7 @@ namespace Sem.Arayuz
                 karartma = new Form
                 {
                     FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
-                    BackColor = Color.FromArgb(20, 24, 32), Opacity = 0.18, Bounds = sahip.Bounds, Enabled = false,
+                    BackColor = Renk.KoyuMu ? Color.Black : Color.FromArgb(20, 24, 32), Opacity = Renk.KoyuMu ? 0.4 : 0.18, Bounds = sahip.Bounds, Enabled = false,
                 };
                 karartma.Show(sahip);
                 SetWindowPos(karartma.Handle, Handle, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
@@ -944,7 +943,7 @@ namespace Sem.Arayuz
             catch { }
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e) { base.OnPaintBackground(e); if (!Gomulu) Cam.Baslik(e.Graphics, Width, camBoy); }
+        protected override void OnPaintBackground(PaintEventArgs e) { base.OnPaintBackground(e); if (!Gomulu) Cam.Baslik(e.Graphics, Width, camBoy, BackColor); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -1190,7 +1189,7 @@ namespace Sem.Arayuz
         public void Ciz(Graphics g)
         {
             Tema.Kaliteli(g);
-            if (arka != null) g.DrawImageUnscaled(arka, 0, 0); else { g.Clear(Renk.Yuzey); Cam.Baslik(g, Width, Math.Min(Height, Tema.S(40))); }
+            if (arka != null) g.DrawImageUnscaled(arka, 0, 0); else { g.Clear(Renk.Yuzey); Cam.Baslik(g, Width, Math.Min(Height, Tema.S(40)), Renk.Yuzey); }
             for (int i = 0; i < ogeler.Count; i++)
             {
                 var o = ogeler[i]; var r = o.Alan;
@@ -1201,7 +1200,7 @@ namespace Sem.Arayuz
                     continue;
                 }
                 bool vurgu = i == uzerinde || i == altIndeks;
-                if (vurgu) Tema.Doldur(g, r, Tema.S(Olcu.Yaricap - 2), o.Tehlike ? Color.FromArgb(215, Renk.HataZemin) : Color.FromArgb(200, 0xD6, 0xE9, 0xF6));
+                if (vurgu) Tema.Doldur(g, r, Tema.S(Olcu.Yaricap - 2), o.Tehlike ? Color.FromArgb(215, Renk.HataZemin) : Renk.KoyuMu ? Color.FromArgb(215, Renk.VurguZemin) : Color.FromArgb(200, 0xD6, 0xE9, 0xF6));
                 var renk = o.Tehlike ? Renk.HataKoyu : Renk.Yazi;
                 Tema.Ikon(g, o.Ikon, new RectangleF(r.X + Tema.S(9), r.Y, Tema.S(16), r.Height), 16, o.Tehlike ? Renk.HataKoyu : vurgu ? Renk.Vurgu : Renk.Yazi2);
                 Tema.YaziCiz(g, o.Metin, yazi, renk, new RectangleF(r.X + Tema.S(35), r.Y, r.Width - Tema.S(40), r.Height));
@@ -1230,7 +1229,7 @@ namespace Sem.Arayuz
             DropShadowEnabled = false;
             Tema.AcilirCerceveKur(this);
             Renderer = new Cizici(); ShowImageMargin = false; ShowCheckMargin = false;
-            BackColor = Renk.Yuzey; Font = Tema.Yazi(Tema.Pt.Govde);
+            BackColor = Renk.Yuzey; Font = Tema.Yazi(Tema.Pt.Govde); Gorunus.Kaydet(this);
         }
 
         public ToolStripMenuItem Ekle(string metin, string ikon, EventHandler tik)
@@ -1272,7 +1271,7 @@ namespace Sem.Arayuz
 
         class Cizici : ToolStripRenderer
         {
-            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { e.Graphics.Clear(Renk.Yuzey); Cam.Baslik(e.Graphics, e.ToolStrip.Width, Math.Min(e.ToolStrip.Height, Tema.S(40))); }
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) { e.Graphics.Clear(Renk.Yuzey); Cam.Baslik(e.Graphics, e.ToolStrip.Width, Math.Min(e.ToolStrip.Height, Tema.S(40)), Renk.Yuzey); }
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) =>
                 Tema.PencereKenari(e.Graphics, e.ToolStrip.ClientSize);
             protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }

@@ -422,7 +422,7 @@ namespace Sem.Yonetici
         public string Grup => Gruplar.Liste[grup.Secili].Kod;
         public string Simge { get; private set; }
         readonly Anahtar altQ;
-        readonly ToolTip tip = new ToolTip();
+        readonly Ipucu tip = new Ipucu();
         public bool AltQ => altQ.Acik;
 
         protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
@@ -463,7 +463,7 @@ namespace Sem.Yonetici
         readonly List<Satir> satirlar = new List<Satir>();
         readonly Buton ekle;
         readonly Label aciklama;
-        readonly ToolTip tip = new ToolTip();
+        readonly Ipucu tip = new Ipucu();
         const int Ust = 44, SatirH = 46;
 
         protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
@@ -495,10 +495,9 @@ namespace Sem.Yonetici
         Satir SatirEkle(string kod, string ad)
         {
             int g = Icerik.Width;
-            var renk = Gruplar.KodRengi(kod);
             var sat = new Satir { Kod = kod };
-            sat.Nokta = new Panel { Size = Tema.S(14, 14), BackColor = Renk.Zemin };
-            sat.Nokta.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); using (var b = new SolidBrush(renk)) e.Graphics.FillEllipse(b, Tema.S(1), Tema.S(1), Tema.S(11), Tema.S(11)); };
+            sat.Nokta = new Panel { Size = Tema.S(14, 14), BackColor = Renk.Zemin, ForeColor = Gruplar.KodRengi(kod) };
+            sat.Nokta.Paint += (s, e) => { Tema.Kaliteli(e.Graphics); using (var b = new SolidBrush(sat.Nokta.ForeColor)) e.Graphics.FillEllipse(b, Tema.S(1), Tema.S(1), Tema.S(11), Tema.S(11)); };
             sat.Ad = new Giris { Text = ad, Width = g - Tema.S(76), Ipucu = "Grup adı, ör. Öğretmenler odası" };
             sat.Ad.Kutu.MaxLength = 30;
             sat.Sil = new Buton("", Ik.Sil, ButonTuru.Sade) { Size = Tema.S(38, 38), AccessibleName = "Grubu sil" };

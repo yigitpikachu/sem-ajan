@@ -301,7 +301,7 @@ namespace Sem.Yonetici
     class PvIncelemeListesi : CizimListesi
     {
         public event Action<PvSayfaSonuc> Isaret; public event Action<PvSayfaSonuc, Rectangle> Sec;
-        readonly ToolTip ipucu = new ToolTip { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 20000 }; string sonIpucu = "";
+        readonly Ipucu ipucu = new Ipucu { ShowAlways = true, InitialDelay = 300, AutoPopDelay = 20000 }; string sonIpucu = "";
         public PvIncelemeListesi() { ItemHeight = Tema.S(Olcu.ListeSatiri); AccessibleName = "Okunan evrak"; }
         protected override void Dispose(bool d) { if (d) ipucu.Dispose(); base.Dispose(d); }
         int Gen => Math.Min(Width, Parent?.Width ?? Width) - Tema.S(12);
