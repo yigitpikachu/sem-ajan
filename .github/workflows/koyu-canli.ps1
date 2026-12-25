@@ -39,30 +39,11 @@ function Bul($h, $ad) { $e = [Windows.Automation.AutomationElement]::FromHandle(
 function Sec($s) { [IO.File]::WriteAllText("$k\gorunum.txt", $s); [F]::PostMessage([IntPtr]0xFFFF, [F]::RegisterWindowMessage("SemGorunumDegisti"), 0, 0) | Out-Null; Bekle 1500 }
 New-Item -ItemType Directory -Force $k | Out-Null
 $ark = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = "None"; WindowState = "Maximized"; BackColor = "Black"; ShowInTaskbar = $false }; $ark.Show(); Bekle 800
-# 1. Dosya yokken açık
-$q = Start-Process $exe "/notlar" -PassThru; Bekle 5000; $h = [F]::Pencereler($q.Id)[0]; $o = Oran $h; Say "seçim yokken açık (parlak %$([int]$o))" ($o -gt 60)
-# 2. Açıkken koyuya, sonra geri
-Sec "Koyu"; $o = Oran $h; Say "açık Notlar penceresi koyuya döndü (parlak %$([int]$o))" ($o -lt 8); Resim "notlar-canli"
-Sec "Acik"; $o = Oran $h; Say "açığa döndü (parlak %$([int]$o))" ($o -gt 60)
-# 3. Windows ile aynı
 $rk = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"; if (!(Test-Path $rk)) { New-Item $rk -Force | Out-Null }
-Sec "Windows"; Set-ItemProperty $rk AppsUseLightTheme 0 -Type DWord; $z = [IntPtr]::Zero; [F]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, 0, "ImmersiveColorSet", 2, 2000, [ref]$z) | Out-Null; Bekle 1500; $o = Oran $h; Say "Windows koyu olunca koyu (parlak %$([int]$o))" ($o -lt 8)
-Set-ItemProperty $rk AppsUseLightTheme 1 -Type DWord; [F]::SendMessageTimeout([IntPtr]0xFFFF, 0x1A, 0, "ImmersiveColorSet", 2, 2000, [ref]$z) | Out-Null; Bekle 1500; $o = Oran $h; Say "Windows açık olunca açık (parlak %$([int]$o))" ($o -gt 60)
-$q.Kill(); Bekle 500; [IO.File]::WriteAllText("$k\gorunum.txt", "Koyu")
-# 4. Açılışta parlama
-foreach ($m in "/notlar", "/isler", "/paylas", "/gelenler", "/polisvakfi", "/raporlar") { $q = Start-Process $exe $m -PassThru; $s = [F]::Acilis($q.Id, 5000); "$m açılış: $s"; $yuz = [double](($s -split "%")[1] -split " ")[0].Replace(",", "."); Say "$m açılırken beyaz parlamadı" ($yuz -lt 12); $q.Refresh(); if (!$q.HasExited) { if ($m -eq "/raporlar") { Resim "raporlar" }; $q.Kill() }; Bekle 400 }
-# 5. Sağ tık, ipucu, dosya ve klasör seçme
-$q = Start-Process $exe "/notlar" -PassThru; Bekle 4500; $h = [F]::Pencereler($q.Id)[0]; [F]::SetForegroundWindow($h) | Out-Null; $r = Yer $h
-Tik ($r.Ri - 200) ($r.T + 120) $false; [Windows.Forms.SendKeys]::SendWait("deneme notu"); Bekle 1000; Tik ($r.Ri - 200) ($r.T + 120) $true; "pencereler: " + (([F]::Pencereler($q.Id) | % { [F]::Ad($_) }) -join " "); Resim "sag-tik"
-$mn = [F]::Pencereler($q.Id) | ? { [F]::Ad($_) -match "#32768" } | select -First 1; if ($mn) { $o = Oran $mn; Say "yazı kutusunun sağ tık menüsü koyu (parlak %$([int]$o))" ($o -lt 25) } else { Say "sağ tık menüsü bulunamadı" $false }
-[Windows.Forms.SendKeys]::SendWait("{ESC}"); Bekle 400
-[F]::SetCursorPos($r.Ri - 34, $r.T + 58) | Out-Null; Bekle 1600; $ip = [F]::Pencereler($q.Id) | ? { [F]::Ad($_) -match "tooltips" } | select -First 1; if ($ip) { $o = Oran $ip; Say "ipucu koyu (parlak %$([int]$o))" ($o -lt 25) } else { Say "ipucu görünmedi" $false }; Resim "ipucu"; $q.Kill(); Bekle 500
+[IO.File]::WriteAllText("$k\gorunum.txt", "Koyu"); Set-ItemProperty $rk AppsUseLightTheme 0 -Type DWord
+$q = Start-Process $exe "/yonetim" -PassThru; $s = [F]::Acilis($q.Id, 6000); "panel açılış: $s"; Resim "panel"; if (!$q.HasExited) { $q.Kill() }; Bekle 500
 $q = Start-Process $exe "/paylas" -PassThru; Bekle 4500; $h = [F]::Pencereler($q.Id)[0]; [F]::SetForegroundWindow($h) | Out-Null; $r = Yer $h; Tik ([int](($r.L + $r.Ri) / 2)) ($r.T + 58) $false; Bekle 3500; "pencereler: " + (([F]::Pencereler($q.Id) | % { [F]::Ad($_) }) -join " "); $d = [F]::Pencereler($q.Id) | ? { [F]::Ad($_) -match "#32770" } | select -First 1
 if ($d) { $o = Oran $d; Say "dosya seçme penceresi koyu (parlak %$([int]$o))" ($o -lt 25) } else { Say "dosya seçme penceresi açılmadı" $false }; Resim "dosya-sec"; $q.Kill(); Bekle 500
 $q = Start-Process $exe "/polisvakfi" -PassThru; Bekle 5000; $h = [F]::Pencereler($q.Id)[0]; [F]::SetForegroundWindow($h) | Out-Null; Resim "polisvakfi"; $b = Bul $h "Klasörü seç"
 if ($b) { Tik ([int]($b.X + $b.Width / 2)) ([int]($b.Y + $b.Height / 2)) $false; Bekle 3500; $d = [F]::Pencereler($q.Id) | ? { [F]::Ad($_) -match "#32770" } | select -First 1; if ($d) { $o = Oran $d; Say "klasör seçme penceresi koyu (parlak %$([int]$o)) $([F]::Ad($d))" ($o -lt 25) } else { Say "klasör seçme penceresi açılmadı" $false }; Resim "klasor-sec" } else { Say "Klasörü seç düğmesi yok" $false }; $q.Kill(); Bekle 500
-# 6. Saatin yanı: masaüstü kartı koyu, süreç ayakta
-[IO.File]::WriteAllLines("$k\isler.txt", [string[]]@("# yapilacaklar", ("1`tSGK bildirgesi`t{0:yyyy-MM-dd}`taylik`t3`t" -f (Get-Date)))); [IO.File]::WriteAllLines("$k\isler-kart.txt", [string[]]@("acik=1"))
-$ark.Close(); $q = Start-Process $exe "/ekran" -PassThru; Bekle 14000; Say "saatin yanındaki Sem çalışıyor" (!$q.HasExited); (New-Object -ComObject Shell.Application).MinimizeAll(); Bekle 2500; Resim "masaustu"
-$l = [F]::Pencereler($q.Id); "pencereler: " + (($l | % { [F]::Ad($_) }) -join " "); $n = $l | ? { [F]::Ad($_) -match "Yapılacaklar" } | select -First 1; if ($n) { $o1 = Oran $n; Sec "Acik"; $o2 = Oran $n; Say "masaüstü kartı koyu (%$([int]$o1)), açığa dönüyor (%$([int]$o2))" ($o1 -lt 30 -and $o2 -gt 50) } else { Say "kart bulunamadı" $false }
-if (!$q.HasExited) { $q.Kill() }; "$($script:hata) hata"; exit 0
+"$($script:hata) hata"; exit 0

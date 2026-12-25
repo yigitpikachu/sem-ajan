@@ -11,7 +11,7 @@ public static class T {
 $exe = (Resolve-Path "src\Sem\bin\Release\net48\Sem.exe").Path; $env:SEM_ONIZLEME = "1"
 function Ciz($tema, $d) { $env:SEM_ONIZLEME_TEMA = $tema; Start-Process $exe "/onizleme", $d -PassThru -RedirectStandardOutput "$d.txt" }
 $env:SEM_ONIZLEME_TEMA = ""; $dv = Start-Process $exe "/onizleme --davranis dv" -PassThru -RedirectStandardOutput "dv.txt"
-$s = @((Ciz "koyu" "koyu"), (Ciz "koyu-canli" "canli"), $dv); $s | Wait-Process -Timeout 500
+$s = Ciz "koyu" "koyu"; $s | Wait-Process -Timeout 300; $s = Ciz "koyu-canli" "canli"; $s, $dv | Wait-Process -Timeout 300
 "DAVRANIS"; Get-Content dv.txt -Encoding UTF8 | Select-String "KALDI|denetim," | % { "$_" }
 "HATALAR"; Get-Content koyu.txt, canli.txt -Encoding UTF8 | Select-String "^HATA" | % { "$_".Substring(0, [Math]::Min(200, "$_".Length)) }
 $l = Get-ChildItem koyu\*.png; "resim: $($l.Count)"
