@@ -115,7 +115,7 @@ namespace Sem.Ajan
                 g.TranslateTransform(pay, pay);
                 float yaricap = Math.Min(Tema.S(20), boy.Height / 2f);
                 var kutu = new RectangleF(0, 0, boy.Width, boy.Height);
-                for (int i = Tema.S(20); i > 0; i -= Math.Max(1, Tema.S(1)))
+                for (float i = Tema.S(20), adim = i / 20; i > 0.01f; i -= adim)
                     using (var yol = Tema.Yuvarlak(new RectangleF(-i / 2f, -i / 2f + Tema.S(3), boy.Width + i, boy.Height + i), yaricap + i / 2f))
                     using (var b = new SolidBrush(Color.FromArgb(v.Koyu ? 7 : 3, 0, 0, 0))) g.FillPath(b, yol);
                 using (var yol = Tema.Yuvarlak(kutu, yaricap)) using (var b = new SolidBrush(p.Zemin)) g.FillPath(b, yol);

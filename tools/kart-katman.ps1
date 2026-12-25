@@ -46,7 +46,7 @@ function Bak([string]$ad, [bool]$gorunmeli) {
 function WinD { foreach ($t in @(@(0x5B, 0), @(0x44, 0), @(0x44, 2), @(0x5B, 2))) { [W]::keybd_event($t[0], 0, $t[1], [UIntPtr]::Zero) } }
 $kabuk = New-Object -ComObject Shell.Application
 "Windows " + [Environment]::OSVersion.Version + ", explorer: " + @(Get-Process explorer -ErrorAction SilentlyContinue).Count
-$kabuk.MinimizeAll(); Bekle 2500; Bak "masaüstü boş" $true
+$kabuk.ToggleDesktop(); Bekle 2500; Bak "masaüstü boş" $true
 $np = Start-Process notepad -PassThru -WindowStyle Maximized; Bekle 3000; Bak "program açık" $false
 $kabuk.ToggleDesktop(); Bekle 2500; Bak "Masaüstünü göster" $true
 $kabuk.ToggleDesktop(); Bekle 2500; Bak "program geri geldi" $false
@@ -61,5 +61,15 @@ $np3 = Start-Process notepad -PassThru -WindowStyle Maximized; Bekle 3000; Bak "
 $kabuk = New-Object -ComObject Shell.Application; $kabuk.ToggleDesktop(); Bekle 2500; Bak "sonra Masaüstünü göster" $true
 $cpu = (Get-Process -Id $PID).TotalProcessorTime; 1..6 | ForEach-Object { $tur.GetMethod("Denetle").Invoke($kart, @()) | Out-Null }; "6 denetim (1 dakikalık iş): {0:0} ms işlemci" -f ((Get-Process -Id $PID).TotalProcessorTime - $cpu).TotalMilliseconds
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+Bekle 800
+# Genişletme ve "yapıldı": 5 saniye "Geri al" süresi, sonra listeye yazılır
+$bolge = $asm.GetType("Sem.Ajan.KartBolge"); $tikla = $tur.GetMethod("Tikla", [Reflection.BindingFlags]"Instance,NonPublic")
+function Tikla([string]$b, [string]$id) { $t = $tikla.GetParameters()[0].ParameterType; $tikla.Invoke($kart, @([Activator]::CreateInstance($t, @([Enum]::Parse($bolge, $b), $id)))) | Out-Null }
+function Yapildi { (Get-Content "$veri\isler.txt" -Encoding UTF8 | Where-Object { $_ -like "1`t*" }).Split("`t")[5] -ne "" }
+function Say([string]$ad, [bool]$dogru) { if (!$dogru) { $script:hata++ }; $(if ($dogru) { "TAMAM " } else { "HATA  " }) + $ad }
+$h = $kart.Height; Tikla "Ac" ""; Bekle 600; Say "genişledi ($h -> $($kart.Height))" ($kart.Height -gt $h); Bak "geniş kart" $true
+Tikla "Isaret" "1"; Bekle 1500; Say "geri al süresinde yazılmadı" (!(Yapildi)); Bak "işaretli" $true
+Tikla "GeriAl" "1"; Bekle 5500; Say "geri alındı" (!(Yapildi))
+Tikla "Isaret" "1"; Bekle 6200; Say "yapıldı listeye yazıldı" (Yapildi); Bak "yapıldıktan sonra" $true
 $kart.Close(); $eski.Close()
 if ($script:hata) { "$($script:hata) HATA"; exit 1 } else { "Hepsi tamam" }
