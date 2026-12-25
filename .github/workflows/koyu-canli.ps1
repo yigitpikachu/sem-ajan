@@ -43,15 +43,10 @@ $ark = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = "None"; Wind
 $bz = New-Object Windows.Forms.Label -Property @{ BackColor = "White"; Left = 60; Top = 60; Width = 560; Height = 420; Font = (New-Object Drawing.Font "Segoe UI", 22); Text = "Arkada kalan belge yazısı" }; $ark.Controls.Add($bz); $ark.Show(); Bekle 800
 $yrd = (Resolve-Path ".github\workflows\koyu-yardimci.ps1").Path; $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 function Yardimci($ne) { Start-Process $ps "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$yrd`" `"$exe`" $ne" -PassThru }
-foreach ($t in "Koyu", "Acik") {
-  [IO.File]::WriteAllText("$k\gorunum.txt", $t)
-  foreach ($n in "duyuru", "duyuru-uzun", "tepsi") { [F]::SetCursorPos(5, 5) | Out-Null; $q = Yardimci $n; Bekle 5000; if ($n -eq "tepsi") { [F]::SetCursorPos(460, 330) | Out-Null; Bekle 700 }; Resim "$n-$t"; if (!$q.HasExited) { $q.Kill() }; Bekle 400 }
-}
-Get-Content "$env:TEMP\yardimci.log" -ErrorAction SilentlyContinue
 $ark.Close()
 # Panel: once kurulu degilken ne goruluyor
 [IO.File]::WriteAllText("$k\gorunum.txt", "Koyu")
-$q = Start-Process $exe "/yonetim" -PassThru; Bekle 6000; "kurulu degilken: cikti=" + $q.HasExited + " pencereler " + (([F]::Pencereler($q.Id) | % { [F]::Ad($_) }) -join " "); Resim "panel-kurulu-degil"; if (!$q.HasExited) { $q.Kill() }; Bekle 500
+$q = Start-Process $exe "/yonetim" -PassThru; Bekle 6000; "kurulu degilken: cikti=" + $q.HasExited + " pencereler " + (([F]::Pencereler($q.Id) | % { [F]::Ad($_) }) -join " "); if ($q.HasExited) { "cikis kodu " + $q.ExitCode }; Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-1) } -ErrorAction SilentlyContinue | select -First 6 | % { "--- " + $_.ProviderName; $_.Message }; Get-ChildItem "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar" -ErrorAction SilentlyContinue | % Name; Get-ChildItem $k | % Name; Resim "panel-kurulu-degil"; if (!$q.HasExited) { $q.Kill() }; Bekle 500
 Get-Content "$k\panel.log" -Encoding UTF8 -ErrorAction SilentlyContinue | select -Last 12
 # Yalniz bu gecici makinede uydurma sifre ve bilgisayar listesi
 $asm = [Reflection.Assembly]::LoadFrom($exe); $a = $asm.GetType("Sem.Ortak.Sifreleme").GetMethod("AnahtarUret").Invoke($null, @("deneme1234"))
@@ -61,10 +56,10 @@ $dk = $asm.GetType("Sem.Yonetici.Depo").GetProperty("Klasor").GetValue($null); $
 foreach ($t in "Koyu", "Acik") {
   [IO.File]::WriteAllText("$k\gorunum.txt", $t)
   $q = Start-Process $exe "/yonetim" -PassThru; Bekle 5000; $h = [F]::Pencereler($q.Id) | select -First 1
-  if (!$h) { Say "giris penceresi yok $t" $false; Resim "panel-yok-$t"; $q.Kill(); continue }
+  if (!$h) { Say "giris penceresi yok $t" $false; Resim "panel-yok-$t"; if (!$q.HasExited) { $q.Kill() }; continue }
   [F]::SetForegroundWindow($h) | Out-Null; Bekle 1500; Resim "giris-$t"; [Windows.Forms.SendKeys]::SendWait("deneme1234{ENTER}")
   $s = [F]::Acilis($q.Id, 6000); "panel acilis ${t}: $s"; $h = [F]::Pencereler($q.Id) | ? { $r = Yer $_; $r.Ri - $r.L -gt 700 } | select -First 1
-  if (!$h) { Say "panel yok $t" $false; Resim "panel-yok-$t"; Get-Content "$k\panel.log" -Encoding UTF8 | select -Last 12; $q.Kill(); continue }
+  if (!$h) { Say "panel yok $t" $false; Resim "panel-yok-$t"; Get-Content "$k\panel.log" -Encoding UTF8 | select -Last 12; if (!$q.HasExited) { $q.Kill() }; continue }
   [F]::SetForegroundWindow($h) | Out-Null; Bekle 6000; Resim "panel-$t"; "parlak panel $t %{0:0.0}" -f (Oran $h)
   foreach ($m in "Duyurular", "Yapılacaklar", "Raporlar", "Sağlık", "Yazıcı", "İnternet ve ağ", "Sorunlar", "Lisanslar", "Etkinlik", "Ayarlar") {
     if ($t -eq "Acik" -and $m -ne "Sağlık") { continue }
@@ -73,7 +68,7 @@ foreach ($t in "Koyu", "Acik") {
     foreach ($x in [F]::Pencereler($q.Id)) { if ($x -ne $h) { [F]::PostMessage($x, 0x10, 0, 0) | Out-Null; Bekle 600 } }
   }
   if ($t -eq "Koyu") { Sec "Acik"; "canli acik %{0:0.0}" -f (Oran $h); Resim "canli-acik"; Sec "Koyu"; "canli koyu %{0:0.0}" -f (Oran $h); Resim "canli-koyu" }
-  $q.Kill(); Bekle 800
+  if (!$q.HasExited) { $q.Kill() }; Bekle 800
 }
 Get-Content "$k\panel.log" -Encoding UTF8 -ErrorAction SilentlyContinue | select -Last 20
 "$($script:hata) hata"; exit 0
