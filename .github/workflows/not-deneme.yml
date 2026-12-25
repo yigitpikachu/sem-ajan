@@ -1,0 +1,17 @@
+# Geçici: not kartını ve hızlı notu gerçek Windows'ta dener (yayından önce kaldırılır).
+name: Not denemesi
+on:
+  push:
+    branches: ['claude/project-thread-kjcof7']
+permissions:
+  contents: read
+jobs:
+  kart:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build src/Sem/Sem.csproj -c Release -v q
+      - run: powershell -ExecutionPolicy Bypass -File tools\kart-katman.ps1 -Cikti kart
+      - if: always()
+        run: powershell -ExecutionPolicy Bypass -File .github\workflows\not-deneme.ps1
