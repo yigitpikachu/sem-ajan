@@ -36,7 +36,7 @@ namespace Sem.Yonetici
             Icerik.Controls.AddRange(new Control[] { tablo, kart, ekle, duzenle, sil, yapildi });
             Icerik.Layout += (s, e) => Diz();
             kart.Acik = IslerDeposu.Kart().Acik;
-            kart.Degisti += (s, e) => { var k = IslerDeposu.Kart(); IslerDeposu.KartYaz(kart.Acik, k.X, k.Y, k.Genis); if (kart.Acik && !IslerDeposu.Var) IslerDeposu.Yaz(new IsKaydi[0]); };
+            kart.Degisti += (s, e) => { var k = IslerDeposu.Kart(); IslerDeposu.KartYaz(kart.Acik, k.X, k.Y, k.Genis); if (kart.Acik && !IslerDeposu.Var) Degistir(x => { }); };
             l.SelectedIndexChanged += (s, e) => Dugmeler();
             l.DoubleClick += (s, e) => Duzenle();
             ekle.Click += (s, e) => { var k = IsDuzenleForm.Sor(this, null, this.pcler); if (k == null) return; Dene(() => IslerDeposu.Ekle(k, !yonetim)); kart.Acik = IslerDeposu.Kart().Acik; };

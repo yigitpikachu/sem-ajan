@@ -33,13 +33,26 @@ namespace Sem.Yonetici
             }
         }
 
-        /// <summary>Oku gibi, ama dosya varken okunamazsa boş liste yerine hata verir.</summary>
+        /// <summary>Güncel liste, yoksa hata. Dosya başka bir programda kilitliyse yedeğe geçilmez: eski liste asıl dosyanın üstüne yazılıp son işleri silerdi.
+        /// Yedek yalnız asıl dosya yok ya da boşken (yazma yarıda kalmış) okunur.</summary>
         public static List<IsKaydi> OkuKesin()
         {
-            if (!Var) return new List<IsKaydi>();
-            var s = Depo.GuvenliOku(Yol("isler.txt"));
-            if (s.Length == 0) throw new IOException("Liste okunamadı.");
-            return IsMantik.Oku(s);
+            foreach (var f in new[] { Yol("isler.txt"), Yol("isler.txt.yedek") })
+            {
+                var s = SatirlarKesin(f);
+                if (s.Any(x => x.Trim() != "")) return IsMantik.Oku(s);
+            }
+            return new List<IsKaydi>();
+        }
+
+        /// <summary>Dosya yoksa boş; kilitliyse kısa süre yeniden dener, sonra hata verir.</summary>
+        static string[] SatirlarKesin(string f)
+        {
+            for (int i = 0; ; i++)
+                try { return File.ReadAllLines(f, System.Text.Encoding.UTF8); }
+                catch (FileNotFoundException) { return new string[0]; }
+                catch (DirectoryNotFoundException) { return new string[0]; }
+                catch (Exception e) when (i < 5 && (e is IOException || e is UnauthorizedAccessException)) { Thread.Sleep(40); }
         }
 
         /// <summary>Kart açık mı, ekrandaki yeri ve genişletilmiş mi ("acik=1", "x=…", "y=…", "genis=1").</summary>

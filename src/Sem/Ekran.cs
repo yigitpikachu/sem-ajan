@@ -280,8 +280,9 @@ namespace Sem.Ajan
                 menu?.Dispose();
                 duvarBekci.Dispose();
                 kartZaman.Dispose();
-                kart?.Dispose();
-                notKarti?.Dispose(); notKisayol.Dispose(); foreach (var o in notOlaylari) o.Dispose();
+                // Güncellemede pencere kapanış olayı gelmez: "geri al" süresindeki işaret yitmesin
+                if (kart != null) { if (!kart.IsDisposed) try { kart.Kaydet(true); } catch (Exception e) { Gunluk.Yaz("Yapılacaklar kartı: " + e.Message); } kart.Dispose(); }
+                NotPaneli.HepsiniKaydet(); notKarti?.Dispose(); notKisayol.Dispose(); foreach (var o in notOlaylari) o.Dispose();
                 gizli.Dispose();
             }
             base.Dispose(disposing);

@@ -160,22 +160,22 @@ namespace Sem.Ajan
             }
         }
 
-        /// <summary>"Geri al" süresi dolan işaretleri kaydeder. Kaydedilemezse iş yeniden işaretsiz görünür.</summary>
+        /// <summary>"Geri al" süresi dolan işaretleri kaydeder. Kaydedilemeyen (liste kilitli, hizmet yeniden başlıyor) işaretli kalır, 10 saniye sonra yeniden denenir.</summary>
         internal void Kaydet(bool hepsi)
         {
             var biten = bekleyen.Where(x => hepsi || x.Bitis <= DateTime.UtcNow).ToList();
-            bekleyen.RemoveAll(biten.Contains); if (bekleyen.Count == 0) geriAl.Stop();
-            if (biten.Count == 0) return;
-            try
-            {
-                // Hizmet dosyayı yenileyene kadar satır işaretli kalır; hizmete ulaşılamadıysa işaret kalkar
-                foreach (var x in biten.Where(x => x.Gonderilen)) if (uzakIsaretle == null || !uzakIsaretle(x.Id, x.Gun)) hal.Isaretli.Remove(x.Id);
-                if (biten.Any(x => !x.Gonderilen)) IslerDeposu.Degistir(l => { foreach (var x in biten.Where(x => !x.Gonderilen)) IsMantik.YapildiGun(l, x.Id, x.Gun, DateTime.Today); });
-            }
-            catch (IOException) { } catch (UnauthorizedAccessException) { }
-            foreach (var x in biten.Where(x => !x.Gonderilen)) hal.Isaretli.Remove(x.Id);
-            if (biten.All(x => x.Gonderilen)) { if (!IsDisposed && !Disposing) Bas(); return; }
-            if (IsDisposed || Disposing) return;
+            if (biten.Count == 0) { if (bekleyen.Count == 0) geriAl.Stop(); return; }
+            bekleyen.RemoveAll(biten.Contains);
+            // Hizmet dosyayı yenileyene kadar gönderilen iş işaretli görünür
+            var kalan = biten.Where(x => x.Gonderilen && (uzakIsaretle == null || !uzakIsaretle(x.Id, x.Gun))).ToList();
+            var kendi = biten.Where(x => !x.Gonderilen).ToList(); bool yazildi = false;
+            if (kendi.Count > 0)
+                try { IslerDeposu.Degistir(l => { foreach (var x in kendi) IsMantik.YapildiGun(l, x.Id, x.Gun, DateTime.Today); }); yazildi = true; }
+                catch (IOException) { kalan.AddRange(kendi); } catch (UnauthorizedAccessException) { kalan.AddRange(kendi); }
+            bekleyen.AddRange(kalan.Select(x => (x.Id, x.Gun, x.Gonderilen, DateTime.UtcNow.AddSeconds(10))));
+            if (bekleyen.Count == 0) geriAl.Stop();
+            if (IsDisposed || Disposing || !yazildi) return;
+            foreach (var x in kendi) hal.Isaretli.Remove(x.Id);
             damga = null; try { Yukle(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             Boyutla(true);
         }
