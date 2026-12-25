@@ -20,6 +20,7 @@ namespace Sem.Yonetici
             public int Toplam = -1, Biten, Hatali;          // Toplam: gönderim bitince belli olur
             public readonly List<string> Hatalar = new List<string>();
             public bool Bildirildi;
+            public Action<string> PcBitti;                    // işi hatasız biten bilgisayarın adı
         }
 
         class TakipKaydi { public IsGrubu Grup; public string Pc; public DateTime Kayit = DateTime.Now; }
@@ -104,7 +105,7 @@ namespace Sem.Yonetici
                     if (takip.TryGetValue(anahtar, out t))
                     {
                         takip.Remove(anahtar);
-                        if (hata) { t.Grup.Hatali++; t.Grup.Hatalar.Add(p.Baslik); } else t.Grup.Biten++;
+                        if (hata) { t.Grup.Hatali++; t.Grup.Hatalar.Add(p.Baslik); } else { t.Grup.Biten++; var is_ = t.Grup.PcBitti; var ad = p.Ad; if (is_ != null) System.Threading.Tasks.Task.Run(() => is_(ad)); }
                         if (t.Grup.Toplam > 0 && t.Grup.Biten + t.Grup.Hatali >= t.Grup.Toplam && !t.Grup.Bildirildi) { t.Grup.Bildirildi = true; bildir.Add(t.Grup); }
                     }
                     else

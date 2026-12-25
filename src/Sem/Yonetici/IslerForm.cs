@@ -43,7 +43,9 @@ namespace Sem.Yonetici
         /// <summary>Dosya yeniden okunup değiştirilir: kart bu arada bir işi işaretlemiş olabilir.</summary>
         void Degistir(Action<List<IsKaydi>> is_)
         {
-            var l = IslerDeposu.Oku(); is_(l); IslerDeposu.Yaz(l); Listele();
+            try { var l = IslerDeposu.Oku(); is_(l); IslerDeposu.Yaz(l); }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { MesajKutusu.Bilgi(this, "Kaydedilemedi", "Değişiklik kaydedilemedi, yeniden deneyin. " + e.Message, true); }
+            Listele();
         }
 
         void Duzenle()

@@ -704,7 +704,7 @@ namespace Sem.Yonetici
                 if (l.Count == 0 || IslerDeposu.Kart().Acik || ayarlar.IsBildirim == bugun || DateTime.Now.Hour < 8) return;
                 ayarlar.IsBildirim = bugun; ayarlar.Yaz();
                 var metin = string.Join(", ", l.Take(3).Select(x => x.Is.Ad + " (" + Sem.Mantik.IsMantik.Kalan(x.Gun, DateTime.Today) + ")")) + (l.Count > 3 ? " ve " + (l.Count - 3) + " iş daha" : "");
-                new Sem.Ajan.BildirimForm("Yapılacaklar", metin, Ik.Takvim, Renk.Turuncu, () => Guvenli(() => { PaneliAc(); using (var f = new IslerForm()) f.ShowDialog(this); IsKontrol(); })).Show();
+                new Sem.Ajan.BildirimForm("Yapılacaklar", metin, Ik.Takvim, Renk.Turuncu, () => Guvenli(() => { if (!Yetki()) return; PaneliAc(); using (var f = new IslerForm()) f.ShowDialog(this); IsKontrol(); })).Show();
             }
             catch (Exception e) { if ((DateTime.Now - sonIsKontrol).TotalHours > 1) { sonIsKontrol = DateTime.Now; Kaydet("Yapılacaklar okunamadı: " + e.Message, 2); } }
         }
@@ -1883,14 +1883,14 @@ namespace Sem.Yonetici
 
         /// <summary>Komutu bilgisayarlara aynı anda gönderir; sonucu tost olarak ve Etkinlik sayfasında gösterir.
         /// Bilgisayar işi arka plana aldıysa ("is" kimliği) "başladı" denir, bitince ayrıca bildirilir.</summary>
-        void Uygula(string islem, List<Pc> hedef, Func<Pc, Mesaj> uret, int zamanAsimiMs = 8000, Action<Pc> basarili = null, int paralel = 16, Action bitti = null)
+        void Uygula(string islem, List<Pc> hedef, Func<Pc, Mesaj> uret, int zamanAsimiMs = 8000, Action<Pc> basarili = null, int paralel = 16, Action bitti = null, Action<string> isBitti = null)
         {
             if (hedef == null || hedef.Count == 0) return;
             var atlanan = Atlananlar(hedef); sonHedefListe = null;
             var atlaNot = AtlananNotu(atlanan.Count);
             Kaydet(islem + ": " + string.Join(", ", hedef.Select(p => p.Baslik)));
             Tost(islem + ": " + hedef.Count + " bilgisayara gönderiliyor…" + atlaNot);
-            var grup = new IsGrubu { Islem = islem };
+            var grup = new IsGrubu { Islem = islem, PcBitti = isBitti };
             Task.Run(() =>
             {
                 int ok = 0, basladi = 0, bekleyen = 0; var hatalar = new List<string>();
@@ -2394,7 +2394,7 @@ namespace Sem.Yonetici
             {
                 if (!string.IsNullOrEmpty(hata)) Kaydet("Yazıcı sürücüsü alınamadı: " + hata, 2);
                 var secim = MK.Sor(this, "Sürücü alınamadı", "Bu bilgisayardaki Canon yazıcının sürücüsü okunamadı (ayrıntı Etkinlik sayfasında).\n\nCanon'un sitesinden indirdiğiniz sürücü klasörünü seçerek de kurabilirsiniz.", "Klasör seç");
-                if (secim == true) YaziciKurElle(h);
+                if (secim == true) YaziciKurElle(h, sabitle);
                 return;
             }
             string ad = paket["ad"], surucu = paket["surucu"], ip = paket["ip"];
@@ -2408,8 +2408,18 @@ namespace Sem.Yonetici
                 h.Count + " bilgisayara bu bilgisayardaki sürücünün aynısı kurulacak.", "Kur") != true) return;
             var veri = paket.Veri;
             Uygula("Yazıcı kur", h, p => { var m = new Mesaj("YAZICI_KUR") { Veri = veri }; m["ip"] = ip; m["ad"] = ad; m["surucu"] = surucu; return m; }, 180000,
-                sabitle ? p => { try { var a = new Mesaj("AYAR"); a["yazici_kilit"] = "1"; a["yazici_ip"] = YaziciForm.VarsayilanIp; var c = Baglanti.Gonder(p.Ip, a, 8000); Kaydet(p.Baslik + ": yazıcı sabitleme " + (c.Tamam ? "açıldı" : "açılamadı, " + c["aciklama"]), c.Tamam ? 0 : 2); } catch (Exception e) { Kaydet(p.Baslik + ": yazıcı sabitlenemedi, " + e.Message, 2); } } : (Action<Pc>)null);
+                isBitti: sabitle ? KurulunceSabitle(h, ip) : null);
         }
+
+        /// <summary>Sabitleme diğer yazıcıları sildiği için yalnız kurulum hatasız bitince gönderilir.</summary>
+        Action<string> KurulunceSabitle(List<Pc> h, string ip) => pcAd =>
+        {
+            var p = h.FirstOrDefault(x => x.Ad.Equals(pcAd, StringComparison.OrdinalIgnoreCase)); if (p == null) return;
+            string sorun = "";
+            try { var a = new Mesaj("AYAR"); a["yazici_kilit"] = "1"; a["yazici_ip"] = ip; var c = Baglanti.Gonder(p.Ip, a, 8000); if (!c.Tamam) sorun = c["aciklama"]; }
+            catch (Exception e) { sorun = e.Message; }
+            Kaydet(p.Baslik + (sorun == "" ? ": yazıcı sabitlendi" : ": yazıcı sabitlenemedi, " + sorun), sorun == "" ? 0 : 2);
+        };
 
         void YaziciSabitle()
         {
@@ -2426,14 +2436,15 @@ namespace Sem.Yonetici
             Uygula(ac ? "Yazıcıyı sabitle" : "Yazıcı serbest", h, p => { var m = new Mesaj("AYAR"); m["yazici_kilit"] = ac ? "1" : "0"; m["yazici_ip"] = YaziciForm.VarsayilanIp; return m; });
         }
 
-        void YaziciKurElle(List<Pc> h)
+        void YaziciKurElle(List<Pc> h, bool sabitle = false)
         {
             using (var f = new YaziciForm(h.Count))
             {
                 if (f.ShowDialog(this) != DialogResult.OK) return;
                 var veri = f.Paket;
                 string ip = f.Ip, ad = f.Ad, surucu = f.Surucu;
-                Uygula("Yazıcı kur", h, p => { var m = new Mesaj("YAZICI_KUR") { Veri = veri }; m["ip"] = ip; m["ad"] = ad; m["surucu"] = surucu; return m; }, 180000);
+                Uygula("Yazıcı kur", h, p => { var m = new Mesaj("YAZICI_KUR") { Veri = veri }; m["ip"] = ip; m["ad"] = ad; m["surucu"] = surucu; return m; }, 180000,
+                    isBitti: sabitle ? KurulunceSabitle(h, ip) : null);
             }
         }
 

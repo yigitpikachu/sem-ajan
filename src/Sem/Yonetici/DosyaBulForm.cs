@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Sem.Arayuz;
@@ -41,6 +42,7 @@ namespace Sem.Yonetici
             getir.Click += (s, e) => Getir();
             klasorAc.Click += (s, e) => { try { System.Diagnostics.Process.Start("explorer.exe", "\"" + inenKlasor + "\""); } catch { } };
             Shown += (s, e) => ara.Focus();
+            Icerik.PerformLayout();
         }
 
         void Diz()
@@ -61,6 +63,8 @@ namespace Sem.Yonetici
             var aranan = ara.Text.Trim();
             if (DosyaAramaMantik.Kelimeler(aranan).Sum(x => x.Length) < 2) { DurumYaz("En az iki harf yazın.", true); return; }
             if (pcler.Count == 0) { DurumYaz("Açık bilgisayar yok.", true); return; }
+            if (!bul.Enabled) return; // süren arama bitmeden yenisi bilgisayarlara ikinci tarama açar
+            bul.Enabled = false;
             int no = ++sira, biten = 0, toplam = pcler.Count;
             var bulunan = new List<TabloSatiri>(); var sorunlu = new List<string>(); var yarim = new List<string>();
             tablo.Liste.BosBaslik = "Aranıyor…"; tablo.Doldur(bulunan); klasorAc.Visible = false; getir.Enabled = false; Diz();
@@ -81,11 +85,11 @@ namespace Sem.Yonetici
                             else
                             {
                                 if (c["yarim"] == "1") yarim.Add(pc.Baslik);
-                                bulunan.AddRange(c["liste"].Split('\n').Select(x => Satir(pc, x)).Where(x => x != null));
+                                bulunan.AddRange(Encoding.UTF8.GetString(c.Veri ?? new byte[0]).Split('\n').Select(x => Satir(pc, x)).Where(x => x != null));
                                 tablo.Doldur(bulunan);
                             }
                             if (biten < toplam) { DurumYaz("Aranıyor, " + biten + "/" + toplam + " bilgisayar bitti, " + bulunan.Count + " dosya"); return; }
-                            tablo.Liste.BosBaslik = "Dosya bulunamadı"; tablo.Liste.Invalidate();
+                            tablo.Liste.BosBaslik = "Dosya bulunamadı"; tablo.Liste.Invalidate(); bul.Enabled = !getiriliyor;
                             var ozet = bulunan.Count + " dosya bulundu.";
                             if (yarim.Count > 0) ozet += " " + string.Join(", ", yarim) + ": hepsine bakılamadı, adı daha ayrıntılı yazın.";
                             if (sorunlu.Count > 0) ozet += " Aranamadı: " + string.Join(", ", sorunlu);

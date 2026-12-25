@@ -22,6 +22,7 @@ namespace Sem.Yonetici
         public static (bool Acik, int? X, int? Y) Kart()
         {
             bool acik = false; int? x = null, y = null;
+            if (!File.Exists(Yol("isler-kart.txt"))) return (false, null, null);
             try
             {
                 foreach (var s in File.ReadAllLines(Yol("isler-kart.txt")))

@@ -1505,6 +1505,8 @@ namespace Sem.Ajan
             catch (Exception e) { Gunluk.Yaz("Kilit ekranı: " + e.Message); }
         }
 
+        static int aramaSuruyor;
+
         /// <summary>Kullanıcı klasörleri önce, sonra bütün sürücüler; adı uyan dosyalar.</summary>
         static Mesaj DosyaAra(string aranan)
         {
@@ -1524,11 +1526,15 @@ namespace Sem.Ajan
             catch { }
             foreach (var d in DriveInfo.GetDrives())
                 if (d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable)) kokler.Add(d.RootDirectory.FullName);
-            var bulunan = DosyaAramaMantik.Ara(kokler, aranan, out bool yarim);
+            // Zayıf bilgisayarda aynı anda tek tarama
+            if (Interlocked.Exchange(ref aramaSuruyor, 1) != 0) return Mesaj.Hata("Bu bilgisayarda bir arama zaten sürüyor");
+            List<FileInfo> bulunan; bool yarim;
+            try { bulunan = DosyaAramaMantik.Ara(kokler, aranan, out yarim); }
+            finally { Interlocked.Exchange(ref aramaSuruyor, 0); }
             var sb = new StringBuilder();
             foreach (var f in bulunan.OrderByDescending(x => x.LastWriteTime))
                 try { sb.Append("F|" + f.FullName + "|" + f.Length + "|" + f.LastWriteTime.ToString("dd.MM.yyyy HH:mm") + "\n"); } catch (IOException) { }
-            var r = Mesaj.Basari(); r["liste"] = sb.ToString(); r["yarim"] = yarim ? "1" : "0";
+            var r = Mesaj.Basari(); r.Veri = Encoding.UTF8.GetBytes(sb.ToString()); r["yarim"] = yarim ? "1" : "0"; // uzun liste alan sınırına takılmasın
             return r;
         }
 

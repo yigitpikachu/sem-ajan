@@ -43,7 +43,7 @@ namespace Sem.Ajan
                 if (kart == null || kart.IsDisposed) { kart = new IsKarti(); kart.Ac(); }
                 else kart.Yukle();
             }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { }
+            catch (Exception) { } // bu süreçte yakalanmayan hata pencereleri de düşürür; kart bir sonraki turda yeniden denenir
         }
 
         public Ekran()

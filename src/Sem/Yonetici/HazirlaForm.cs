@@ -41,7 +41,7 @@ namespace Sem.Yonetici
             if (i % 2 == 1) y += Tema.S(30);
             y += Tema.S(12); Baslik("Yazıcı");
             yazici = Kutu("Canon yazıcıyı bu bilgisayardaki sürücüyle kur", yaziciVar, 0, Icerik.Width); y += Tema.S(30);
-            sabitle = Kutu("Yazıcıyı sabitle (başka yazıcı eklenmesin)", yaziciVar, 0, Icerik.Width); y += Tema.S(42);
+            sabitle = Kutu("Yazıcıyı sabitle (diğer yazıcılar silinir)", yaziciVar, 0, Icerik.Width); y += Tema.S(42);
             yazici.Enabled = sabitle.Enabled = yaziciVar;
             yazici.Degisti += (s, e) => sabitle.Enabled = yazici.Acik;
             Baslik("Masaüstü");

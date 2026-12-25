@@ -92,6 +92,8 @@ namespace Sem.Ajan
             try
             {
                 var l = IslerDeposu.Oku(); var k = l.FirstOrDefault(x => x.Id == id); if (k == null) return;
+                if (MesajKutusu.Sor(this, "Yapıldı olarak işaretlensin mi?", k.Ad, "Yapıldı") != true) return;
+                l = IslerDeposu.Oku(); k = l.FirstOrDefault(x => x.Id == id); if (k == null) return;
                 IsMantik.Yapildi(k, DateTime.Today); IslerDeposu.Yaz(l); Yukle();
             }
             catch (IOException) { } catch (UnauthorizedAccessException) { }
