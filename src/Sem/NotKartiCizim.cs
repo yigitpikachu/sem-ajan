@@ -58,9 +58,7 @@ namespace Sem.Ajan
                     govde = k.Govde = string.Join("\n", govde.Split('\n').Where(s => s.Trim() == "" || !k.Cipler.Any(c => Oz(c.Bilgi.Goster) == Oz(s) || Oz(c.Bilgi.Kopya) == Oz(s)))).Trim('\n');
                     if (govde != "")
                     {
-                        int gerek = (int)Math.Ceiling(g.MeasureString(govde, Tema.Yazi(Tema.Pt.Govde), gen, StringFormat.GenericTypographic).Height);
-                        float bir = g.MeasureString("Ağ", Tema.Yazi(Tema.Pt.Govde), gen, StringFormat.GenericTypographic).Height;
-                        k.GovdeH = Math.Min(gerek, (int)Math.Ceiling(bir * satir)) + 1;
+                        var f = Tema.Yazi(Tema.Pt.Govde); k.GovdeH = Math.Min(Tema.OlcYukseklik(g, govde, f, gen), Tema.OlcYukseklik(g, "Ağ", f, gen) * satir) + 1;
                     }
                     k.H = Tema.S(Kenar) + (baslik != "" ? Tema.S(BaslikH) : 0) + k.GovdeH + (n.Gonderilen ? Tema.S(SatirH) : 0) + k.CipH + Tema.S(Kenar);
                     // Sığmayan notlar "Tüm notlar"dan açılır; ilk not sığmazsa yazısı kısalır
@@ -74,17 +72,18 @@ namespace Sem.Ajan
         public static Bitmap Ciz(NotKartHali d, int enCokYukseklik, out Size boy)
         {
             var y = Diz(d, enCokYukseklik); boy = y.Boy; int pay = IsKartiCizim.Pay; var p = d.Koyu ? IsKartiCizim.Palet.Koyu : IsKartiCizim.Palet.Acik;
-            var bmp = new Bitmap(boy.Width + pay * 2, boy.Height + pay * 2, PixelFormat.Format32bppArgb); d.Bolgeler.Clear();
-            using (var g = Graphics.FromImage(bmp))
+            d.Bolgeler.Clear();
+            using (var t = new KartTuvali(boy.Width + pay * 2, boy.Height + pay * 2))
             {
+                var g = t.G;
                 float yaricap = IsKartiCizim.Zemin(g, boy, p, d.Koyu); var kutu = new RectangleF(0, 0, boy.Width, boy.Height);
                 var durum = g.Save(); using (var yol = Tema.Yuvarlak(kutu, yaricap)) g.SetClip(yol, CombineMode.Intersect);
                 d.Bolgeler.Add((kutu, NotBolge.Govde, "", ""));
                 if (Kucuk(d)) KucukCiz(g, d, p, boy); else TamCiz(g, d, p, y);
                 g.Restore(durum); IsKartiCizim.Kenar(g, boy, p, yaricap);
                 if (d.FareUstunde) d.Bolgeler.Add((IsKartiCizim.KapatCiz(g, d.Uzerinde.Tur == NotBolge.Kapat), NotBolge.Kapat, "", ""));
+                return t.Resim();
             }
-            return bmp;
         }
 
         static void EkleCiz(Graphics g, NotKartHali d, IsKartiCizim.Palet p, float x, float orta) => d.Bolgeler.Add((IsKartiCizim.EkleCiz(g, p, x, orta, d.Uzerinde.Tur == NotBolge.Ekle), NotBolge.Ekle, "", ""));
@@ -118,7 +117,7 @@ namespace Sem.Ajan
                 else if (k != y.Notlar[0] && !(d.Uzerinde.Tur == NotBolge.Not && y.Notlar[y.Notlar.IndexOf(k) - 1].Not.Id == d.Uzerinde.Id)) IsKartiCizim.Cizgi(g, p, x, sag, k.Y);
                 float ic = k.Y + Tema.S(Kenar);
                 if (k.Baslik != "") { Yaz(g, k.Baslik, Tema.YaziKalin(Tema.Pt.Govde), p.Yazi, new RectangleF(x, ic, sag - x, Tema.S(BaslikH - 2))); ic += Tema.S(BaslikH); }
-                if (k.GovdeH > 0) { Tema.YaziCiz(g, k.Govde, Tema.Yazi(Tema.Pt.Govde), k.Baslik != "" ? p.Yazi2 : p.Yazi, new RectangleF(x, ic, sag - x, k.GovdeH), StringAlignment.Near, StringAlignment.Near, false); ic += k.GovdeH; }
+                if (k.GovdeH > 0) { KartTuvali.Yaz(g, k.Govde, Tema.Yazi(Tema.Pt.Govde), k.Baslik != "" ? p.Yazi2 : p.Yazi, new RectangleF(x, ic, sag - x, k.GovdeH), StringAlignment.Near, StringAlignment.Near, false); ic += k.GovdeH; }
                 if (k.Not.Gonderilen) { Yaz(g, "Yönetimden", Tema.Yazi(Tema.Pt.Ikincil), p.Vurgu, new RectangleF(x, ic, sag - x, Tema.S(SatirH))); ic += Tema.S(SatirH); }
                 if (k.Cipler.Count > 0) CiplerCiz(g, d, p, k, x, ic + Tema.S(8));
             }
@@ -136,7 +135,7 @@ namespace Sem.Ajan
             var r = new List<(NotBilgisi, RectangleF)>(); var f = Tema.Yazi(Tema.Pt.Ikincil); float x = 0; int satir = 0;
             foreach (var c in l)
             {
-                float w = Math.Min(gen, Math.Max(En(g, c.Goster, f), En(g, "Kopyalandı", f)) + Tema.S(36));
+                float w = Math.Min(gen, Math.Max(Tema.Olc(g, c.Goster, f), Tema.Olc(g, "Kopyalandı", f)) + Tema.S(37));
                 if (x > 0 && x + w > gen) { if (++satir == 3) break; x = 0; }
                 r.Add((c, new RectangleF(x, satir * Tema.S(CipH + 6), w, Tema.S(CipH)))); x += w + Tema.S(6);
             }
@@ -157,9 +156,6 @@ namespace Sem.Ajan
             }
         }
 
-        /// <summary>Kartın yazısı saydam zeminde GDI+ ile çizilir ve Windows'un kendi ölçüsünden geniştir: Tema.Olc ile ölçülünce numaranın sonu kesiliyordu.</summary>
-        static float En(Graphics g, string s, Font f) => (float)Math.Ceiling(g.MeasureString(s, f, int.MaxValue, StringFormat.GenericTypographic).Width) + Tema.S(3);
-
-        static void Yaz(Graphics g, string s, Font f, Color c, RectangleF r) => Tema.YaziCiz(g, s, f, c, r);
+        static void Yaz(Graphics g, string s, Font f, Color c, RectangleF r) => KartTuvali.Yaz(g, s, f, c, r);
     }
 }

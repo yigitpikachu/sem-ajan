@@ -1,5 +1,5 @@
 // Masaüstü kartının ölçüsü ve çizimi. Pencereden bağımsızdır: önizleme de aynı kodu kullanır.
-// Yazılar GDI+ ile çizilir (alfa 254): Windows'un yazı motoru saydam resimde harflerin saydamlığını bozar.
+// Kartın içi opaktır: yazılar öteki pencerelerdeki kadar net çizilebilsin (KartTuvali).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -56,11 +56,9 @@ namespace Sem.Ajan
         internal class Palet
         {
             public Color Zemin, Kenar, Yazi, Yazi2, Cizgi, Halka, Uzerinde, Vurgu, Hata, Turuncu;
-            // Yazı renkleri 254 alfa: Tema.YaziCiz bunları GDI+ ile çizer
-            static Color Y(Color c) => Color.FromArgb(254, c);
             static Color R(int x) => Color.FromArgb(x >> 16 & 255, x >> 8 & 255, x & 255);
-            public static readonly Palet Acik = new Palet { Zemin = Color.FromArgb(250, 255, 255, 255), Kenar = Color.FromArgb(28, 0, 0, 0), Yazi = Y(Renk.Yazi), Yazi2 = Y(Renk.Yazi2), Cizgi = Renk.Cizgi, Halka = Renk.AlanKenar, Uzerinde = Renk.Hover, Vurgu = Y(Renk.Vurgu), Hata = Y(Renk.HataKoyu), Turuncu = Y(Renk.TuruncuKoyu) };
-            public static readonly Palet Koyu = new Palet { Zemin = Color.FromArgb(248, 32, 34, 38), Kenar = Color.FromArgb(34, 255, 255, 255), Yazi = Y(Renk.KoyuYazi), Yazi2 = Y(Renk.KoyuYazi2), Cizgi = R(0x36393E), Halka = R(0x6B7179), Uzerinde = R(0x2D3035), Vurgu = Y(R(0x6CBBE8)), Hata = Y(R(0xFF8F87)), Turuncu = Y(R(0xF0B45C)) };
+            public static readonly Palet Acik = new Palet { Zemin = Color.White, Kenar = Color.FromArgb(28, 0, 0, 0), Yazi = Renk.Yazi, Yazi2 = Renk.Yazi2, Cizgi = Renk.Cizgi, Halka = Renk.AlanKenar, Uzerinde = Renk.Hover, Vurgu = Renk.Vurgu, Hata = Renk.HataKoyu, Turuncu = Renk.TuruncuKoyu };
+            public static readonly Palet Koyu = new Palet { Zemin = R(0x202226), Kenar = Color.FromArgb(34, 255, 255, 255), Yazi = Renk.KoyuYazi, Yazi2 = Renk.KoyuYazi2, Cizgi = R(0x36393E), Halka = R(0x6B7179), Uzerinde = R(0x2D3035), Vurgu = R(0x6CBBE8), Hata = R(0xFF8F87), Turuncu = R(0xF0B45C) };
         }
 
         /// <summary>Yaklaşan iş yok ve daraltılmış: tek satırlık küçük hâl.</summary>
@@ -108,10 +106,10 @@ namespace Sem.Ajan
         public static Bitmap Ciz(KartVerisi v, KartHali d, Size boy)
         {
             int pay = Pay; var p = v.Koyu ? Palet.Koyu : Palet.Acik;
-            var bmp = new Bitmap(boy.Width + pay * 2, boy.Height + pay * 2, PixelFormat.Format32bppArgb);
             d.Bolgeler.Clear();
-            using (var g = Graphics.FromImage(bmp))
+            using (var t = new KartTuvali(boy.Width + pay * 2, boy.Height + pay * 2))
             {
+                var g = t.G;
                 float yaricap = Zemin(g, boy, p, v.Koyu); var kutu = new RectangleF(0, 0, boy.Width, boy.Height);
                 var durum = g.Save();
                 using (var yol = Tema.Yuvarlak(kutu, yaricap)) g.SetClip(yol, CombineMode.Intersect);
@@ -120,8 +118,8 @@ namespace Sem.Ajan
                 g.Restore(durum);
                 Kenar(g, boy, p, yaricap);
                 if (d.FareUstunde && v.Kapanir) d.Bolgeler.Add((KapatCiz(g, d.Uzerinde.Tur == KartBolge.Kapat), KartBolge.Kapat, ""));
+                return t.Resim();
             }
-            return bmp;
         }
 
         // Masaüstü kartlarının ortak parçaları (Yapılacaklar ve Notlar)
@@ -259,6 +257,6 @@ namespace Sem.Ajan
         }
 
         internal static void Cizgi(Graphics g, Palet p, float x1, float x2, float y) { using (var b = new SolidBrush(p.Cizgi)) g.FillRectangle(b, x1, y, x2 - x1, 1); }
-        static void Yaz(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment hiza = StringAlignment.Near) => Tema.YaziCiz(g, s, f, c, r, hiza);
+        static void Yaz(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment hiza = StringAlignment.Near) => KartTuvali.Yaz(g, s, f, c, r, hiza);
     }
 }
