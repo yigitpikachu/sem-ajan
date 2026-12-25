@@ -159,7 +159,7 @@ namespace Sem.Yonetici
             var y = Yerler(Gen);
             if (Kutulu && !o.IsaretYok) Tema.IsaretKutusu(g, new RectangleF(b.X + Tema.S(12), b.Y + (b.Height - Tema.S(16)) / 2f, Tema.S(16), Tema.S(16)), o.Isaretli, Enabled);
             if (o.Ikon != "") Tema.Ikon(g, o.Ikon, new RectangleF(b.X + Sol, b.Y, Tema.S(16), b.Height), 16, o.Soluk ? Renk.Yazi3 : o.IkonRenk ?? Renk.Yazi2);
-            else if (o.Nokta is Color n) Tema.Nokta(g, b.X + Sol + Tema.S(4), b.Y + b.Height / 2f, n, 8);
+            else if (o.Nokta is Color n) Tema.Nokta(g, b.X + Sol + Tema.S(4), b.Y + b.Height / 2f, Renk.KoyuMu && n == Renk.Cizgi ? Renk.AlanKenar : n, 8); // soluk nokta koyuda seçilsin
             for (int i = 0; i < y.Count && i < o.Hucreler.Length; i++)
             {
                 var h = o.Hucreler[i]; bool bos = h.Metin == "";
