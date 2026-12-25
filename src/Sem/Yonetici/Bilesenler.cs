@@ -433,6 +433,8 @@ namespace Sem.Yonetici
                 m.Result = (IntPtr)1; return;
             }
             base.WndProc(ref m);
+            // Windows boş listenin zeminini çizerken yazının üstünü boyar: yazı ondan sonra da çizilir
+            if (m.Msg == 0x000F && Items.Count == 0 && !Tema.Mono) using (var g = CreateGraphics()) BosCiz(g);
         }
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
     }
