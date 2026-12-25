@@ -494,6 +494,7 @@ namespace Sem.Yonetici
             tablo.DoubleClick += (s, e) => { if (tablo.Secili != null && !tablo.SonTikKopya) VarsayilanIs(tablo.Secili); };
             Action<RKayit, string> kopya = (k, alan) => { if (alan == "tc") Kopyala(k.Tc, "TC kopyalandı: " + k.Tc); else Kopyala(k.No, "Rapor no kopyalandı: " + k.No); };
             tablo.Kopya += kopya;
+            tablo.Ogrenci += OgrenciAc;
             tablo.SelectedIndexChanged += (s, e) => { if (!listeleniyor) DenetciGoster(); };
             denetci = new RaporDenetci();
             // Gizli önizleme formunda AutoScrollPosition için panel önceden oluşturulmalı.
@@ -682,8 +683,8 @@ namespace Sem.Yonetici
                 var anahtar = OgrenciAnahtari(k);
                 gecmis = d.Kayitlar.Where(x => x.Durum != "kontrol" && OgrenciAnahtari(x) == anahtar).OrderByDescending(x => x.Tarih).ThenByDescending(x => x.Eklendi);
             }
-            denetci.Goster(k, gecmis, d != null && d.Yonetir, filtre == "adres" && ogrenciTc == "");
-            if (filtre == "adres" && k != null) denetci.VeliAc();
+            denetci.Goster(k, gecmis, d != null && d.Yonetir, filtre == "adres" && ogrenciTc == "", ogrenciTc != "");
+            if ((filtre == "adres" || ogrenciTc != "") && k != null) denetci.VeliAc();
             // Oklarla gezerken her satır için ağa sorulmasın: seçim durulunca
             if (OnizlemeDurum == null) { secimZaman.Stop(); secimZaman.Start(); }
         }
@@ -852,6 +853,7 @@ namespace Sem.Yonetici
 
             var q = RaporIstemci.Katla(ara.Text.Trim());
             bool ogr = ogrenciTc != "";
+            tablo.ProfilAcik = ogr;
             var duzen = ogr ? RaporDuzeni.Rapor : filtre == "yok" ? RaporDuzeni.Eksik : filtre == "adres" ? RaporDuzeni.Veli : RaporDuzeni.Rapor;
             if (tbas.Duzen != duzen) { tbas.Duzen = tablo.Duzen = duzen; if (!RaporSutun.Sec(duzen).Any(s => s.kod == tbas.SiraSutun)) { tbas.SiraSutun = -1; tbas.SiraTers = false; } }
             int kendi = ogr ? -1 : filtre == "sure" ? RaporSutun.Bitis : filtre == "yok" || filtre == "adres" ? RaporSutun.Ad : -1;
@@ -912,7 +914,7 @@ namespace Sem.Yonetici
                 ? "Süresi dolan " + d.Kayitlar.Count(k => k.YenisiGelmedi || k.Durum == "guncel" && k.GunKaldi < 0) + ", 30 gün içinde " + guncel.Count(k => k.GunKaldi >= 0 && k.GunKaldi <= 30) + ", 90 gün içinde " + guncel.Count(k => k.GunKaldi > 30 && k.GunKaldi <= 90)
                 : filtre == "yok" ? (d.Ogrenciler.Count == 0 ? "" : EksikOzeti(eksikler))
                 : filtre == "adres" ? "Adres ve telefon tamamlanınca listeden çıkar"
-                : filtre == "kontrol" ? "Çift tık kontrol penceresini açar" : q != "" ? liste.Count + " sonuç" : "Çift tık raporu açar";
+                : filtre == "kontrol" ? "Çift tık kontrol penceresini açar" : q != "" ? liste.Count + " sonuç" : "Ada tıklayınca profil, çift tık raporu açar";
             Diz(); DenetciGoster();
         }
 
@@ -1177,7 +1179,7 @@ namespace Sem.Yonetici
             else
             {
                 m.Ekle("Raporu aç", Ik.Goz, () => Ac(k)).Ekle("Yazdır…", Ik.Yazdir, () => Yazdir(k)).Ekle("Masaüstüne kaydet", Ik.Indir, () => Kaydet(k));
-                if (ogrenciTc == "") m.Ekle("Öğrencinin bütün raporları", Ik.Belge, () => OgrenciAc(k));
+                if (ogrenciTc == "") m.Ekle("Öğrenci profili", Ik.Kisi, () => OgrenciAc(k));
                 bool tcVar = k.Tc != "" && !k.Tc.StartsWith("AD:"), noVar = k.Tur == "RAM" && k.No != "";
                 if (tcVar || noVar) m.Ayrac();
                 if (tcVar) m.Ekle("TC kimlik no kopyala", Ik.Kopyala, () => Kopyala(k.Tc, "TC kopyalandı: " + k.Tc));

@@ -21,7 +21,7 @@ namespace Sem.Yonetici
         readonly Panel kaydirma = new Panel { AutoScroll = true, BackColor = Renk.Zemin };
         public readonly Panel Kutu;
         RKayit k; List<RKayit> gecmis = new List<RKayit>();
-        bool yonetir, veliDuzeni;
+        bool yonetir, veliDuzeni, profil;
         public readonly Buton AcBtn, YazdirBtn, KaydetBtn, IsaretBtn, VeliBtn;
         public event Action<RKayit, string> Kopya;     // (kayıt, "tc" / "no")
         public event Action<RKayit> Sec, Ac, Yazdir, Kaydet, Kontrol, Eslestir, Incelendi, Gecmis;
@@ -107,8 +107,9 @@ namespace Sem.Yonetici
         /// <summary>Bölüm açık kaldıysa yeni seçilen öğrencinin bilgisini ister (form, seçim durulunca çağırır).</summary>
         public void VeliSor() { if (VeliGorunur && veliAcik && !veliVar && veliHata == "") VeliIste?.Invoke(k); }
 
-        public void Goster(RKayit kayit, IEnumerable<RKayit> ogrenciRaporlari, bool yonetir, bool veliDuzeni)
+        public void Goster(RKayit kayit, IEnumerable<RKayit> ogrenciRaporlari, bool yonetir, bool veliDuzeni, bool profil = false)
         {
+            this.profil = profil;
             bool ayni = k?.Id == kayit?.Id;
             k = kayit; this.yonetir = yonetir; this.veliDuzeni = veliDuzeni && k != null && !k.ListeSatiri && k.Durum != "kontrol";
             gecmis = ogrenciRaporlari?.ToList() ?? new List<RKayit>();
@@ -353,6 +354,18 @@ namespace Sem.Yonetici
                     y += h;
                 }
 
+                // Profil: öğrencinin iki rapor türünde şu anki durumu (listede hangi satır seçili olursa olsun)
+                if (profil && !k.ListeSatiri)
+                {
+                    Bolum("Öğrenci", dugme);
+                    foreach (var tur in new[] { "RAM", "ÇÖZGER" })
+                    {
+                        var (metin, renk) = TurDurumu(gecmis, tur);
+                        Satir(tur, metin, renk);
+                    }
+                    y += Tema.S(8);
+                }
+
                 bool tcVar = k.Tc != "" && !k.Tc.StartsWith("AD:");
                 Bolum(k.ListeSatiri ? "Öğrenci" : "Rapor", dugme);
                 if (!k.ListeSatiri)
@@ -415,7 +428,7 @@ namespace Sem.Yonetici
                 if (!ciz && VeliBtn.Visible != veliDugme) VeliBtn.Visible = veliDugme;
 
                 // Öğrencinin diğer raporları
-                if (!kontrol && !k.ListeSatiri)
+                if (!kontrol && !k.ListeSatiri && !profil) // profilde hepsi zaten soldaki listede
                 {
                     var diger = gecmis.Where(r => r.Id != k.Id).ToList();
                     Bolum("Diğer raporları", true);
@@ -453,6 +466,18 @@ namespace Sem.Yonetici
                 return (int)Math.Ceiling(y + Tema.S(14));
             }
             finally { if (g == null) olc.Dispose(); }
+        }
+
+        /// <summary>Bir rapor türünde öğrencinin durumu: geçerli olanın bitişi, yoksa en sonuncusunun dolduğu ya da hiç olmadığı.</summary>
+        static (string, Color) TurDurumu(List<RKayit> raporlar, string tur)
+        {
+            var l = raporlar.Where(r => r.Tur == tur).ToList();
+            if (l.Count == 0) return ("Yok", Renk.TuruncuKoyu);
+            var r0 = l.Where(r => r.Durum == "guncel").OrderByDescending(r => r.Surekli).ThenByDescending(r => r.SonGun ?? DateTime.MinValue).FirstOrDefault();
+            if (r0 == null) return ("Geçerli raporu yok", Renk.HataKoyu);
+            var (metin, renk, dikkat) = RaporTablosu.Durum(r0);
+            var bit = r0.Surekli ? "" : RaporTablosu.BitisTarihi(r0);
+            return (bit != "" ? metin + ", " + bit : metin, dikkat ? renk : Renk.Yazi);
         }
 
         static string Buyuk(string s) => s.Length > 0 ? char.ToUpper(s[0], Tr) + s.Substring(1) : s;

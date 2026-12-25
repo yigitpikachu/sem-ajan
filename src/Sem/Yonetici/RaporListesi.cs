@@ -107,6 +107,11 @@ namespace Sem.Yonetici
         public string BosBaslik = "Rapor yok", BosAlt = "";
         /// <summary>Rapor no hücresine tıklanınca: (kayıt, "no").</summary>
         public event Action<RKayit, string> Kopya;
+        /// <summary>Öğrencinin adına tıklandı: profili (bütün raporları) açılır.</summary>
+        public event Action<RKayit> Ogrenci;
+        /// <summary>Zaten profildeyken ad tıklanabilir görünmez.</summary>
+        public bool ProfilAcik;
+        bool adUstunde; int adSatir = -1;
         RaporDuzeni duzen;
         public RaporDuzeni Duzen { get => duzen; set { if (duzen != value) { duzen = value; Invalidate(); } } }
         string kopyalandi = "";              // kısa süre "Kopyalandı" yazan satırın kimliği
@@ -137,16 +142,28 @@ namespace Sem.Yonetici
             return p.X >= s.X - Tema.S(4) && p.X <= s.X + w + Tema.S(24);
         }
 
+        bool AdHucresi(int i, Point p)
+        {
+            if (ProfilAcik || i < 0 || i >= Items.Count) return false;
+            var k = (RKayit)Items[i];
+            if (k.ListeSatiri || k.Durum == "kontrol" || k.Ad == "") return false;
+            var s = RaporSutun.Bul(duzen, Gen).FirstOrDefault(x => x.kod == RaporSutun.Ad).alan;
+            if (s.Width <= 0) return false;
+            float w = Math.Min(s.Width, TextRenderer.MeasureText(k.Ad, Tema.Yazi(Tema.Pt.Govde), new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width);
+            return p.X >= s.X && p.X <= s.X + w;
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int i = IndexFromPoint(e.Location);
-            bool no = NoHucresi(i, e.Location);
+            bool no = NoHucresi(i, e.Location), ad = AdHucresi(i, e.Location);
             if (no != noUstunde) { noUstunde = no; SatirYenile(i); }
-            var imlec = no ? Cursors.Hand : Cursors.Default; if (Cursor != imlec) Cursor = imlec;
+            if (ad != adUstunde || ad && i != adSatir) { int once = adSatir; adUstunde = ad; adSatir = i; SatirYenile(once); SatirYenile(i); }
+            var imlec = no || ad ? Cursors.Hand : Cursors.Default; if (Cursor != imlec) Cursor = imlec;
             IpucuGoster(SigmayanYazi(i, e.Location));
             base.OnMouseMove(e);
         }
-        protected override void OnMouseLeave(EventArgs e) { noUstunde = false; IpucuGoster(""); base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { noUstunde = false; if (adUstunde) { adUstunde = false; SatirYenile(adSatir); } IpucuGoster(""); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             int i = IndexFromPoint(e.Location);
@@ -159,6 +176,11 @@ namespace Sem.Yonetici
                 Kopya?.Invoke(k, "no");
             }
             base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && AdHucresi(i, e.Location))
+            {
+                SonTikKopya = true; adUstunde = false; // çift tıklanırsa rapor açılmasın
+                Ogrenci?.Invoke((RKayit)Items[i]);
+            }
         }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); SatirYenile(SelectedIndex); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); SatirYenile(SelectedIndex); }
@@ -260,7 +282,7 @@ namespace Sem.Yonetici
                 if (metin == "") { if (kod != RaporSutun.Egitim) Tema.YaziCiz(g, "—", Tema.Yazi(Tema.Pt.Govde), Renk.Yazi3, h); continue; }
                 bool kopyaUst = kod == RaporSutun.No && ust && noUstunde;
                 var f = kalin || sec && kod == RaporSutun.Ad ? Tema.YaziKalin(Tema.Pt.Govde) : Tema.Yazi(Tema.Pt.Govde);
-                Tema.YaziCiz(g, metin, f, kopyaUst ? Renk.Vurgu : renk, h);
+                Tema.YaziCiz(g, metin, f, kopyaUst || kod == RaporSutun.Ad && adUstunde && e.Index == adSatir ? Renk.Vurgu : renk, h);
                 if (kod == RaporSutun.No && ust)
                 {
                     float w = Tema.Olc(g, metin, f);
