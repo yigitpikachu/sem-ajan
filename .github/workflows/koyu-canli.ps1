@@ -44,34 +44,9 @@ $ark = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = "None"; Wind
 $bz = New-Object Windows.Forms.Label -Property @{ BackColor = "White"; Left = 60; Top = 60; Width = 560; Height = 420; Font = (New-Object Drawing.Font "Segoe UI", 22); Text = "Arkada kalan belge yazısı" }; $ark.Controls.Add($bz); $ark.Show(); Bekle 800
 $yrd = (Resolve-Path ".github\workflows\koyu-yardimci.ps1").Path; $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 function Yardimci($ne) { Start-Process $ps "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$yrd`" `"$exe`" $ne" -PassThru }
-$ark.Close()
-# Panel: once kurulu degilken ne goruluyor
-[IO.File]::WriteAllText("$k\gorunum.txt", "Koyu")
-$q = Start-Process $exe "/yonetim" -PassThru; Bekle 6000; "kurulu degilken: cikti=" + $q.HasExited + " pencereler " + (([F]::Pencereler($q.Id) | % { [F]::Ad($_) }) -join " "); if ($q.HasExited) { "cikis kodu " + $q.ExitCode }; Get-WinEvent -FilterHashtable @{ LogName = "Application"; StartTime = (Get-Date).AddMinutes(-1) } -ErrorAction SilentlyContinue | select -First 6 | % { "--- " + $_.ProviderName; $_.Message }; Get-ChildItem "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar" -ErrorAction SilentlyContinue | % Name; Get-ChildItem $k | % Name; Resim "panel-kurulu-degil"; if (!$q.HasExited) { $q.Kill() }; Bekle 500
-Get-Content "$k\panel.log" -Encoding UTF8 -ErrorAction SilentlyContinue | select -Last 12
-# Yalniz bu gecici makinede uydurma sifre ve bilgisayar listesi
-$asm = [Reflection.Assembly]::LoadFrom($exe); $a = $asm.GetType("Sem.Ortak.Sifreleme").GetMethod("AnahtarUret").Invoke($null, @("deneme1234"))
-New-Item -ItemType Directory -Force "$env:ProgramData\Sem" | Out-Null; [IO.File]::WriteAllText("$env:ProgramData\Sem\ajan.ini", "anahtar=" + [Convert]::ToBase64String($a) + "`r`nyonetici=1`r`n")
-$dk = $asm.GetType("Sem.Yonetici.Depo").GetProperty("Klasor").GetValue($null); $tab = "`t"
-[IO.File]::WriteAllLines("$dk\bilgisayarlar.txt", [string[]]@("PC-1${tab}10.255.0.1${tab}${tab}Öğretmen odası${tab}${tab}", "PC-2${tab}10.255.0.2${tab}${tab}İdare${tab}${tab}", "PC-3${tab}10.255.0.3${tab}${tab}Fizyoterapi${tab}${tab}"))
-[IO.File]::WriteAllText("$k\gorunum.txt", "Koyu")
-Get-Process Sem -ErrorAction SilentlyContinue | Stop-Process -Force
-# Gercek kuruluma en yakin hal: Program Files + Windows hizmeti
-"--- hizmetle"
-$kd = "$env:ProgramFiles\Sem"; New-Item -ItemType Directory -Force $kd | Out-Null; Copy-Item (Join-Path (Split-Path $exe) "*") $kd -Recurse -Force; $kexe = "$kd\Sem.exe"
-New-Service SemAjanDeneme -BinaryPathName "`"$kexe`" /servis" -StartupType Manual | Out-Null; sc.exe start SemAjanDeneme | Out-Null; Bekle 12000
-Say "hizmet calisiyor" ((Get-Service SemAjanDeneme).Status -eq "Running")
-"Sem surecleri: " + ((Get-CimInstance Win32_Process -Filter "Name='Sem.exe'" | % { $_.CommandLine }) -join " || ")
-if (!(Get-CimInstance Win32_Process -Filter "Name='Sem.exe'" | ? CommandLine -match "/ekran")) { "ekran elle aciliyor"; Start-Process $kexe "/ekran" | Out-Null; Bekle 5000 }
-Say "/ekran acik kaldi" ([bool](Get-CimInstance Win32_Process -Filter "Name='Sem.exe'" | ? CommandLine -match "/ekran"))
-foreach ($m in "raporlar", "isler", "notlar", "gelenler", "paylas") { $q = Start-Process $kexe "/$m" -PassThru; Bekle 4500; $h = if (!$q.HasExited) { [F]::Pencereler($q.Id) | select -First 1 }; Say "/$m acildi" ([bool]$h); if ($h) { [F]::SetForegroundWindow($h) | Out-Null; Bekle 300; "parlak /$m %{0:0.0}" -f (Oran $h) }; Resim "hizmetle-$m"; if (!$q.HasExited) { $q.Kill() }; Bekle 300 }
-$q = Start-Process $kexe "/yonetim" -PassThru; Bekle 5000; $h = [F]::Pencereler($q.Id) | select -First 1; [F]::SetForegroundWindow($h) | Out-Null; Bekle 800; [Windows.Forms.SendKeys]::SendWait("deneme1234{ENTER}"); Bekle 16000
-$h = [F]::Pencereler($q.Id) | ? { $r = Yer $_; $r.Ri - $r.L -gt 700 } | select -First 1; Say "panel hizmetle acildi" ([bool]$h); if ($h) { [F]::SetForegroundWindow($h) | Out-Null; Bekle 500; Resim "hizmetle-panel"
-  foreach ($m in "Sağlık", "Yazıcı", "İnternet ve ağ") { $b = Bul $h $m; if ($b) { Tik ([int]($b.X + 30)) ([int]($b.Y + $b.Height / 2)) $false; Bekle 5000; Resim ("hizmetle-" + $m.Replace(" ", "_")) } } }; if (!$q.HasExited) { $q.Kill() }
-Get-ChildItem "$env:ProgramData\Sem" -Filter *.log | % { [IO.File]::ReadAllLines($_.FullName) | select -Last 15 }
 # Uzaktan baglanti bandi acikken goruntu degisiyor
 Sec "Acik"; $q = Start-Process $ps "-NoProfile -Sta -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$yrd`" `"$exe`" bant" -PassThru; Bekle 5000
 foreach ($t in "Acik", "Koyu") { Sec $t; foreach ($x in [F]::Pencereler($q.Id)) { $r = Yer $x; if ($r.T -lt 60 -and ($r.B - $r.T) -lt 60) { "bant ${t}: parlak %{0:0.0} genislik {1}" -f (Oran $x), ($r.Ri - $r.L) } }; Resim "bant-$t" }; if (!$q.HasExited) { $q.Kill() }
 Get-Content "$env:TEMP\yardimci.log" -ErrorAction SilentlyContinue
-sc.exe stop SemAjanDeneme | Out-Null; Get-Process Sem -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process Sem -ErrorAction SilentlyContinue | Stop-Process -Force
 "$($script:hata) hata"; exit 0

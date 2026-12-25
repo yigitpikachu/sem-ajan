@@ -2,7 +2,7 @@
 try {
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $fl = [Reflection.BindingFlags]"Static,Instance,Public,NonPublic"
 $asm = [Reflection.Assembly]::LoadFrom($exe); [Windows.Forms.Application]::EnableVisualStyles(); [Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false)
-$asm.GetType("Sem.Arayuz.Gorunus").GetMethod("Baslat", $fl).Invoke($null, $null)
+$asm.GetType("Sem.Arayuz.Gorunus").GetMethod("Baslat", $fl).Invoke($null, @($true))
 if ($ne -eq "tepsi") {
   $m = [Activator]::CreateInstance($asm.GetType("Sem.Arayuz.TepsiMenusu")); $d = $asm.GetType("Sem.Ajan.Ekran").GetMethod("TepsiDoldur", $fl); $p = New-Object object[] $d.GetParameters().Count; $p[0] = $m; [void]$d.Invoke($null, $p)
   $f = New-Object Windows.Forms.Form -Property @{ ShowInTaskbar = $false; FormBorderStyle = "None"; Width = 1; Height = 1; TopMost = $true }
