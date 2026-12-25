@@ -558,7 +558,7 @@ namespace Sem.Yonetici
         public void Goster(string ad) { acilacak = ad; BekleyeniAc(); }
         void BekleyeniAc()
         {
-            if (acilacak == "") return;
+            if (!tarandi || acilacak == "") return; // klasörler okunmadan bölüm belli olmaz
             var s = satirlar.FirstOrDefault(x => PvYazi.AyniAd(x.Kisi.Ad, acilacak)); if (s == null) return;
             var ad = acilacak; acilacak = "";
             if (s.Evde != evde) { if (BolumIstendi != null) BolumIstendi(s.Evde); else Bolum(s.Evde); }
