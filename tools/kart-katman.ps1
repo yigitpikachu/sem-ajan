@@ -48,7 +48,9 @@ $kabuk = New-Object -ComObject Shell.Application
 "Windows " + [Environment]::OSVersion.Version + ", explorer: " + @(Get-Process explorer -ErrorAction SilentlyContinue).Count
 $kabuk.ToggleDesktop(); Bekle 2500; Bak "masaüstü boş" $true
 $np = Start-Process notepad -PassThru -WindowStyle Maximized; Bekle 3000; Bak "program açık" $false
-$kabuk.ToggleDesktop(); Bekle 2500; Bak "Masaüstünü göster" $true
+# Ekranda hiç pencere yokken verilen ilk komutun ardından kabuk ilk basışı yutabiliyor: masaüstü gerçekten öne gelmediyse yeniden basılır
+$kabuk.ToggleDesktop(); Bekle 2500; if (@("Progman", "WorkerW") -notcontains [W]::Sinif([W]::GetForegroundWindow())) { "  (masaüstü öne gelmedi, yeniden)"; $kabuk.ToggleDesktop(); Bekle 2500 }
+Bak "Masaüstünü göster" $true
 $kabuk.ToggleDesktop(); Bekle 2500; Bak "program geri geldi" $false
 WinD; Bekle 2500; Bak "Win+D" $true
 WinD; Bekle 2500; Bak "Win+D ile geri" $false

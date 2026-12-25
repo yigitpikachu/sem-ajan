@@ -25,3 +25,11 @@ jobs:
           name: kart-${{ matrix.os }}
           path: kart/*.png
           retention-days: 5
+      - if: always()
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in 3, 12, 13) {
+            $b = New-Object Drawing.Bitmap "$pwd\kart\$n.png"; $k = $b.Clone((New-Object Drawing.Rectangle ($b.Width - 350), 0, 350, 280), $b.PixelFormat); $m = New-Object IO.MemoryStream
+            $k.Save($m, [Drawing.Imaging.ImageFormat]::Png); "RESIM$n " + [Convert]::ToBase64String($m.ToArray())
+          }
