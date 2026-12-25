@@ -16,8 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: dotnet build src/Sem/Sem.csproj -c Release -v q
-      - run: |
-          foreach ($t in 'bos','eski','kart','kart-eski') { powershell -ExecutionPolicy Bypass -File .github\workflows\iz.ps1 $t }
       - run: powershell -ExecutionPolicy Bypass -File tools\kart-katman.ps1 -Cikti kart
       - if: always()
         run: powershell -ExecutionPolicy Bypass -File .github\workflows\hizmet-deneme.ps1

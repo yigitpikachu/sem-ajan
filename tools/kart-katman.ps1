@@ -29,17 +29,14 @@ $b = Get-Date
 [IO.File]::WriteAllLines("$veri\isler-kart.txt", [string[]]@("acik=1"))
 $tur = $asm.GetType("Sem.Ajan.IsKarti")
 $kart = [Activator]::CreateInstance($tur, [object[]]@($false, $null)); $tur.GetMethod("Ac").Invoke($kart, @()) | Out-Null
-# Karşılaştırma: 1.9.36'daki yol (bir kez en alta konur, izlenmez)
-$eski = New-Object Windows.Forms.Form -Property @{ FormBorderStyle = "None"; ShowInTaskbar = $false; StartPosition = "Manual"; Location = "60,60"; Size = "200,120"; BackColor = "Orange" }
-$eski.Show(); [W]::SetWindowPos($eski.Handle, [IntPtr]1, 0, 0, 0, 0, 0x13) | Out-Null
 function Bekle([int]$ms) { $s = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $s) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 } }
 $script:hata = 0; $script:no = 0
 function Bak([string]$ad, [bool]$gorunmeli) {
   $script:no++; $o = $kart.Left + [int]($kart.Width / 2); $y = $kart.Top + [int]($kart.Height / 2)
-  $u = [W]::Ust($o, $y); $var = $u -eq $kart.Handle; $e = [W]::Ust(160, 120) -eq $eski.Handle
+  $u = [W]::Ust($o, $y); $var = $u -eq $kart.Handle
   $on = [W]::GetForegroundWindow(); $ht = ([W]::GetWindowLong($kart.Handle, -20) -band 8) -ne 0
   if ($var -ne $gorunmeli) { $script:hata++ }
-  "{0} {1}: kart {2} (üstte: {3}, önde: {4}, hep üstte: {5}); eski yöntem {6}" -f $(if ($var -eq $gorunmeli) { "TAMAM" } else { "HATA " }), $ad, $(if ($var) { "görünüyor" } else { "görünmüyor" }), [W]::Sinif($u), [W]::Sinif($on), $ht, $(if ($e) { "görünüyor" } else { "görünmüyor" })
+  "{0} {1}: kart {2} (üstte: {3}, önde: {4}, hep üstte: {5})" -f $(if ($var -eq $gorunmeli) { "TAMAM" } else { "HATA " }), $ad, $(if ($var) { "görünüyor" } else { "görünmüyor" }), [W]::Sinif($u), [W]::Sinif($on), $ht
   $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $r = New-Object Drawing.Bitmap $s.Width, $s.Height
   try { $g = [Drawing.Graphics]::FromImage($r); $g.CopyFromScreen(0, 0, 0, 0, $r.Size); $g.Dispose(); $r.Save("$Cikti\$($script:no).png") } catch { "  (ekran resmi alınamadı)" } finally { $r.Dispose() }
 }
@@ -48,9 +45,7 @@ $kabuk = New-Object -ComObject Shell.Application
 "Windows " + [Environment]::OSVersion.Version + ", explorer: " + @(Get-Process explorer -ErrorAction SilentlyContinue).Count
 $kabuk.ToggleDesktop(); Bekle 2500; Bak "masaüstü boş" $true
 $np = Start-Process notepad -PassThru -WindowStyle Maximized; Bekle 3000; Bak "program açık" $false
-# Ekranda hiç pencere yokken verilen ilk komutun ardından kabuk ilk basışı yutabiliyor: masaüstü gerçekten öne gelmediyse yeniden basılır
-$kabuk.ToggleDesktop(); Bekle 2500; if (@("Progman", "WorkerW") -notcontains [W]::Sinif([W]::GetForegroundWindow())) { "  (masaüstü öne gelmedi, yeniden)"; $kabuk.ToggleDesktop(); Bekle 2500 }
-Bak "Masaüstünü göster" $true
+$kabuk.ToggleDesktop(); Bekle 2500; Bak "Masaüstünü göster" $true
 $kabuk.ToggleDesktop(); Bekle 2500; Bak "program geri geldi" $false
 WinD; Bekle 2500; Bak "Win+D" $true
 WinD; Bekle 2500; Bak "Win+D ile geri" $false
@@ -73,5 +68,5 @@ $h = $kart.Height; Tikla "Ac" ""; Bekle 600; Say "genişledi ($h -> $($kart.Heig
 Tikla "Isaret" "1"; Bekle 1500; Say "geri al süresinde yazılmadı" (!(Yapildi)); Bak "işaretli" $true
 Tikla "GeriAl" "1"; Bekle 5500; Say "geri alındı" (!(Yapildi))
 Tikla "Isaret" "1"; Bekle 6200; Say "yapıldı listeye yazıldı" (Yapildi); Bak "yapıldıktan sonra" $true
-$kart.Close(); $eski.Close()
+$kart.Close()
 if ($script:hata) { "$($script:hata) HATA"; exit 1 } else { "Hepsi tamam" }

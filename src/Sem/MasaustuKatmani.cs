@@ -33,8 +33,8 @@ namespace Sem.Ajan
         readonly Form pencere;
         readonly OlayIsleyici isleyici; // çöp toplayıcı silmesin
         readonly IntPtr kancaOn, kancaKucult;
-        // Kabuk sırayı olaydan biraz sonra değiştirir: olaydan sonra üç kez bakılır, sonra durur
-        static readonly int[] Araliklar = { 60, 300, 1000 };
+        // Kabuk sırayı olaydan biraz sonra değiştirir: olaydan sonra dört kez bakılır, sonra durur
+        static readonly int[] Araliklar = { 15, 100, 400, 1200 };
         readonly Timer zaman = new Timer(); int adim;
 
         public MasaustuKatmani(Form f)
