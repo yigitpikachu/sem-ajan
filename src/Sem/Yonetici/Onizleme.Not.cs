@@ -51,7 +51,7 @@ namespace Sem.Arayuz
             var resimler = new List<Bitmap>();
             Bitmap Kart(NotBolge ust = NotBolge.Yok, int kac = 0) { var h = NotKartHali.Kur(NotDeposu.Liste(), koyu); if (ust != NotBolge.Yok) { h.FareUstunde = true; NotKartiCizim.Ciz(h, Tema.S(700), out _).Dispose(); var b = h.Bolgeler.Where(x => x.Tur == ust).Skip(kac).First(); h.Uzerinde = (b.Tur, b.Id, b.Kopya); } return NotKartiCizim.Ciz(h, Tema.S(700), out _); }
             NotOrtami(9, () => { File.WriteAllLines(NotDeposu.GelenDosya(), new[] { "# d" }.Concat(NotMantik.GonderSatirlari(new[] { new NotKaydi { Id = "gelen", Metin = "Cuma günü 16.00'da kısa toplantı var, etüt odasında olacağız.", Degisme = DateTime.UtcNow, Pcler = { "PC" } } }, "PC"))); resimler.Add(Kart(NotBolge.Kopya)); });
-            NotOrtami(0, () => { NotDeposu.MetinYaz("k", "Kargo firması\nTakip adresi https://kargo.example.com/gonderi/takip/2026/ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijk?dil=tr burada\n0532 000 00 11\nTR00 0000 0000 0000 0000 0000 01", null); resimler.Add(Kart()); }); NotOrtami(0, () => resimler.Add(Kart()));
+            NotOrtami(0, () => { NotDeposu.MetinYaz("k", "Kargo firması\n0532 000 00 11\nTR00 0000 0000 0000 0000 0000 01", null); resimler.Add(Kart()); }); NotOrtami(0, () => resimler.Add(Kart()));
             int ara = Tema.S(12), kenar = Tema.S(24); var r = new Bitmap(resimler[0].Width + Math.Max(resimler[1].Width, resimler[2].Width) + ara + 2 * kenar, Math.Max(resimler[0].Height, resimler[1].Height + resimler[2].Height + ara) + 2 * kenar);
             using (var g = Graphics.FromImage(r))
             {
