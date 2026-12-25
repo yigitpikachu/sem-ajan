@@ -77,7 +77,7 @@ Get-Content "$k\panel.log" -Encoding UTF8 -ErrorAction SilentlyContinue | select
 # Gercek kuruluma en yakin hal: Program Files + Windows hizmeti
 "--- hizmetle"
 $kd = "$env:ProgramFiles\Sem"; New-Item -ItemType Directory -Force $kd | Out-Null; Copy-Item (Join-Path (Split-Path $exe) "*") $kd -Recurse -Force; $kexe = "$kd\Sem.exe"
-sc.exe create SemAjanDeneme binPath= "`"$kexe`" /servis" start= demand | Out-Null; sc.exe start SemAjanDeneme | Out-Null; Bekle 12000
+New-Service SemAjanDeneme -BinaryPathName "`"$kexe`" /servis" -StartupType Manual | Out-Null; sc.exe start SemAjanDeneme | Out-Null; Bekle 12000
 Say "hizmet calisiyor" ((Get-Service SemAjanDeneme).Status -eq "Running")
 "Sem surecleri: " + ((Get-CimInstance Win32_Process -Filter "Name='Sem.exe'" | % { $_.CommandLine }) -join " || ")
 if (!(Get-CimInstance Win32_Process -Filter "Name='Sem.exe'" | ? CommandLine -match "/ekran")) { "ekran elle aciliyor"; Start-Process $kexe "/ekran" | Out-Null; Bekle 5000 }
