@@ -1,4 +1,6 @@
-// Masaüstündeki hatırlatıcı kart: yaklaşan işler ve süresi dolan rapor sayısı. Üstte durmaz; sürüklenir, kapatılır.
+// Masaüstündeki hatırlatıcı kart: yaklaşan ve ileri tarihli işler, süresi dolan rapor sayısı.
+// Kendi resmini bir kez çizip Windows'a verir (katmanlı pencere): görünürken yeniden çizim ve işlemci kullanımı olmaz.
+// Masaüstünün hemen üstünde, programların altında durur (MasaustuKatmani). Sürüklenir; odak almaz.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -14,118 +16,246 @@ namespace Sem.Ajan
 {
     class IsKarti : Form
     {
-        const int EnCok = 5;
-        readonly ToolTip ipucu = new ToolTip();
-        List<(IsKaydi Is, DateTime Gun)> isler = new List<(IsKaydi, DateTime)>();
-        (int Gecen, int Yaklasan) rapor;
-        string gosterilen;
-        Point? tutulan;
+        [StructLayout(LayoutKind.Sequential)] struct NOKTA { public int x, y; }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)] struct KARISIM { public byte Op, Flags, Alpha, Format; }
+        [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref NOKTA konum, ref NOKTA boyut, IntPtr src, ref NOKTA srcKonum, int renk, ref KARISIM k, int bayrak);
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string ad);
+        const int WM_MOUSEACTIVATE = 0x21, WM_DISPLAYCHANGE = 0x7E, WM_SETTINGCHANGE = 0x1A;
+        const int AcilmaMs = 180, GeriAlMs = 5000;
 
-        public IsKarti()
+        /// <summary>İşleri panel gönderir (başka bilgisayar): kart kapatılamaz, rapor sayısı gösterilmez.</summary>
+        readonly bool uzak;
+        /// <summary>Başka bilgisayardaki kartta işaretlenen iş hizmete bildirilir; gönderilemezse false.</summary>
+        readonly Func<string, DateTime, bool> uzakIsaretle;
+        readonly KartHali hal = new KartHali();
+        readonly ToolTip ipucu = new ToolTip { InitialDelay = 600 };
+        readonly List<(string Id, DateTime Gun, DateTime Bitis)> bekleyen = new List<(string, DateTime, DateTime)>();
+        readonly Timer geriAl = new Timer { Interval = 500 }, acilma = new Timer { Interval = 15 };
+        readonly int gorevCubuguMesaji;
+        MasaustuKatmani katman;
+        KartVerisi veri = new KartVerisi();
+        string damga;
+        /// <summary>Tam genişlikteki kartın sol üst köşesi. Küçük hâl, ekranın sağındaysa bunun sağ kenarına hizalanır.</summary>
+        Point yer;
+        Size boy, bas, son; DateTime acilmaBas;
+        Point? tutulan; Point tutulanYer; bool suruklendi;
+
+        public bool Uzak => uzak;
+
+        public IsKarti(bool uzak = false, Func<string, DateTime, bool> uzakIsaretle = null)
         {
-            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; DoubleBuffered = true;
-            BackColor = Renk.Zemin; Width = Tema.S(300); AccessibleName = "Yapılacaklar kartı";
-            MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) tutulan = e.Location; };
-            MouseMove += (s, e) => { if (tutulan != null) Location = new Point(Left + e.X - tutulan.Value.X, Top + e.Y - tutulan.Value.Y); };
-            MouseUp += (s, e) => { if (tutulan == null) return; tutulan = null; IslerDeposu.KartYaz(true, Left, Top); };
+            this.uzak = uzak; this.uzakIsaretle = uzakIsaretle;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
+            Text = AccessibleName = "Yapılacaklar kartı";
+            geriAl.Tick += (s, e) => Kaydet(false);
+            acilma.Tick += (s, e) => AcilmaAdimi();
+            try { gorevCubuguMesaji = RegisterWindowMessage("TaskbarCreated"); } catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
         }
 
         protected override bool ShowWithoutActivation => true;
-        protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80; return p; } } // Alt+Tab'da görünmez
+        protected override CreateParams CreateParams
+        {
+            get { var p = base.CreateParams; p.ExStyle |= 0x80000 /*LAYERED*/ | 0x80 /*TOOLWINDOW: Alt+Tab'da yok*/ | 0x8000000 /*NOACTIVATE*/; return p; }
+        }
 
-        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr sonra, int x, int y, int cx, int cy, uint bayrak);
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_MOUSEACTIVATE) { m.Result = (IntPtr)3; return; } // MA_NOACTIVATE: tıklayınca öne gelmesin, çalışılan program odağını yitirmesin
+            base.WndProc(ref m);
+            // Explorer yeniden başladı, ekran ya da görev çubuğu değişti: yer ve sıra yeniden kurulur
+            if (m.Msg == WM_DISPLAYCHANGE || m.Msg == WM_SETTINGCHANGE || (gorevCubuguMesaji != 0 && m.Msg == gorevCubuguMesaji))
+            {
+                if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(() => { if (IsDisposed || tutulan != null) return; Yukle(); Boyutla(false); katman?.Yakinda(); }));
+            }
+        }
 
-        /// <summary>Kaydedilen yere (ekranda değilse sağ üste) öbür pencerelerin altında açılır.</summary>
+        /// <summary>Kaydedilen yerde, programların altında açılır.</summary>
         public void Ac()
         {
-            Yukle();
             var k = IslerDeposu.Kart(); var alan = Screen.PrimaryScreen.WorkingArea;
-            var yer = new Point(k.X ?? alan.Right - Width - Tema.S(20), k.Y ?? alan.Top + Tema.S(20));
-            if (!Screen.AllScreens.Any(e => e.WorkingArea.IntersectsWith(new Rectangle(yer, new Size(Width, Tema.S(40)))))) yer = new Point(alan.Right - Width - Tema.S(20), alan.Top + Tema.S(20));
-            Location = yer; Show();
-            try { SetWindowPos(Handle, new IntPtr(1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); } catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
+            hal.Genis = k.Genis;
+            yer = new Point(k.X ?? alan.Right - IsKartiCizim.TamGenislik - Tema.S(20), k.Y ?? alan.Top + Tema.S(20));
+            Yukle(); Boyutla(false);
+            Show();
+            katman = new MasaustuKatmani(this); katman.Denetle(); katman.Yakinda();
         }
 
-        /// <summary>Dosyalar ya da gün değiştiyse kartı yeniden kurar.</summary>
-        public void Yukle()
+        /// <summary>10 saniyede bir: dosyalar, gün ya da tema değiştiyse yeniden çizer; masaüstü sırasını denetler.</summary>
+        public void Denetle() { if (Yukle()) Boyutla(false); katman?.Denetle(); }
+
+        /// <summary>Değişen bir şey varsa okur ve true döner.</summary>
+        public bool Yukle()
         {
-            var yeni = IslerDeposu.Oku(); var r = IslerDeposu.Rapor();
-            var ozet = DateTime.Today.Ticks + "|" + r.Gecen + "|" + r.Yaklasan + "|" + string.Join("|", yeni.Select(IsMantik.Satir));
-            if (ozet == gosterilen) return;
-            gosterilen = ozet; rapor = r; isler = IsMantik.Yaklasanlar(yeni, DateTime.Today);
-            Kur();
+            bool koyu = Duvar.WindowsKoyu();
+            var yeni = DateTime.Today.Ticks + "|" + koyu + "|" + IslerDeposu.KartDamgasi();
+            if (yeni == damga) return false;
+            var l = uzak ? IslerDeposu.UzakOku() : IslerDeposu.OkuKesin();
+            veri = KartVerisi.Kur(l, uzak ? (0, 0) : IslerDeposu.Rapor(), uzak, koyu);
+            damga = yeni;
+            hal.Isaretli.IntersectWith(bekleyen.Select(x => x.Id));
+            return true;
         }
 
-        void Kur()
+        // ------------------------------------------------------------------ Yer, boy, çizim
+        Rectangle Alan() => Screen.FromRectangle(new Rectangle(yer, new Size(IsKartiCizim.TamGenislik, Tema.S(60)))).WorkingArea;
+
+        /// <summary>Kartın ekrandaki yeri: kaydedilen yer değişmeden, ekrana sığacak biçimde.</summary>
+        Point Kose(Size b)
         {
-            SuspendLayout();
-            foreach (var c in Controls.Cast<Control>().ToList()) { Controls.Remove(c); c.Dispose(); }
-            var kapat = new Buton("", Ik.Kapat, ButonTuru.Sade) { Size = Tema.S(26, 26), Location = new Point(Width - Tema.S(34), Tema.S(8)), AccessibleName = "Kartı kapat" };
-            ipucu.SetToolTip(kapat, "Kapat (panelde Yapılacaklar'dan yeniden açılır)");
-            kapat.Click += (s, e) => { IslerDeposu.KartYaz(false, Left, Top); Close(); };
-            Controls.Add(kapat);
-            int y = Tema.S(44) + Math.Min(isler.Count, EnCok) * Tema.S(44);
-            for (int i = 0; i < Math.Min(isler.Count, EnCok); i++)
+            var a = Alan(); int tam = IsKartiCizim.TamGenislik, kenar = Tema.S(8);
+            int x = yer.X + tam / 2 > a.Left + a.Width / 2 ? yer.X + tam - b.Width : yer.X;
+            return new Point(Math.Max(a.Left + kenar, Math.Min(x, a.Right - b.Width - kenar)), Math.Max(a.Top + kenar, Math.Min(yer.Y, a.Bottom - b.Height - kenar)));
+        }
+
+        void Boyutla(bool canli)
+        {
+            son = IsKartiCizim.Olc(veri, hal, Alan().Height - Tema.S(16));
+            acilma.Stop();
+            if (canli && boy != son && Visible && SystemInformation.UIEffectsEnabled) { bas = boy; acilmaBas = DateTime.UtcNow; acilma.Start(); return; }
+            boy = son; Bas();
+        }
+
+        void AcilmaAdimi()
+        {
+            double t = Math.Min(1, (DateTime.UtcNow - acilmaBas).TotalMilliseconds / AcilmaMs), e = 1 - Math.Pow(1 - t, 4);
+            boy = t >= 1 ? son : new Size((int)Math.Round(bas.Width + (son.Width - bas.Width) * e), (int)Math.Round(bas.Height + (son.Height - bas.Height) * e));
+            if (t >= 1) acilma.Stop();
+            Bas();
+        }
+
+        /// <summary>Resmi çizer ve pencereye verir. Windows resmi saklar: bir sonraki değişikliğe kadar iş yapılmaz.</summary>
+        void Bas()
+        {
+            if (IsDisposed) return;
+            int pay = IsKartiCizim.Pay; var k = Kose(boy);
+            using (var resim = IsKartiCizim.Ciz(veri, hal, boy))
             {
-                var k = isler[i].Is;
-                var b = new Buton("", Ik.Tik, ButonTuru.Ikincil) { Size = Tema.S(30, 30), Location = new Point(Width - Tema.S(42), Tema.S(44) + i * Tema.S(44) + Tema.S(6)), AccessibleName = k.Ad + " yapıldı" };
-                ipucu.SetToolTip(b, "Yapıldı olarak işaretle");
-                b.Click += (s, e) => BeginInvoke((Action)(() => Isaretle(k.Id)));
-                Controls.Add(b);
+                SetBounds(k.X - pay, k.Y - pay, resim.Width, resim.Height);
+                AccessibleDescription = veri.Yakin.Count == 0 ? "Yaklaşan iş yok" : string.Join(", ", veri.Yakin.Select(x => x.Is.Ad + " " + IsMantik.Kalan(x.Gun, veri.Bugun)));
+                try
+                {
+                    var ekran = GetDC(IntPtr.Zero); var dc = CreateCompatibleDC(ekran);
+                    var hb = resim.GetHbitmap(Color.FromArgb(0)); var eski = SelectObject(dc, hb);
+                    try
+                    {
+                        var konum = new NOKTA { x = k.X - pay, y = k.Y - pay }; var boyut = new NOKTA { x = resim.Width, y = resim.Height }; var sifir = new NOKTA();
+                        var kar = new KARISIM { Alpha = 255, Format = 1 };
+                        UpdateLayeredWindow(Handle, ekran, ref konum, ref boyut, dc, ref sifir, 0, ref kar, 2);
+                    }
+                    finally { SelectObject(dc, eski); DeleteObject(hb); DeleteDC(dc); ReleaseDC(IntPtr.Zero, ekran); }
+                }
+                catch (DllNotFoundException) { } catch (EntryPointNotFoundException) { }
             }
-            if (isler.Count == 0 || isler.Count > EnCok) y += Tema.S(26);
-            if (rapor.Gecen + rapor.Yaklasan > 0) y += Tema.S(12) + Tema.S(20) * RaporSatirlari().Count;
-            Height = y + Tema.S(10);
-            ResumeLayout(); Invalidate();
         }
 
-        List<(string Metin, Color Renk)> RaporSatirlari()
+        // ------------------------------------------------------------------ Fare
+        (KartBolge Tur, string Id) Bul(Point p)
         {
-            var l = new List<(string, Color)>();
-            if (rapor.Gecen > 0) l.Add((rapor.Gecen + " raporun süresi doldu", Renk.HataKoyu));
-            if (rapor.Yaklasan > 0) l.Add((rapor.Yaklasan + " raporun süresi 30 gün içinde doluyor", Renk.TuruncuKoyu));
-            return l;
+            int pay = IsKartiCizim.Pay; var n = new PointF(p.X - pay, p.Y - pay);
+            for (int i = hal.Bolgeler.Count - 1; i >= 0; i--) if (hal.Bolgeler[i].Alan.Contains(n)) return (hal.Bolgeler[i].Tur, hal.Bolgeler[i].Id);
+            return (KartBolge.Yok, "");
         }
 
-        void Isaretle(string id)
+        void Uzerinde(bool ustunde, (KartBolge Tur, string Id) b)
         {
+            if (ustunde == hal.FareUstunde && b == hal.Uzerinde) return;
+            hal.FareUstunde = ustunde; hal.Uzerinde = b;
+            Cursor = b.Tur == KartBolge.Yok || b.Tur == KartBolge.Govde ? Cursors.Default : Cursors.Hand;
+            ipucu.SetToolTip(this, b.Tur == KartBolge.Isaret ? "Yapıldı olarak işaretle" : b.Tur == KartBolge.Kapat ? "Kapat (panelde Yapılacaklar'dan yeniden açılır)" : "");
+            if (!acilma.Enabled) Bas();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (tutulan != null)
+            {
+                var i = Cursor.Position; int dx = i.X - tutulan.Value.X, dy = i.Y - tutulan.Value.Y;
+                if (!suruklendi && Math.Abs(dx) + Math.Abs(dy) < Tema.S(5)) return;
+                suruklendi = true;
+                Location = new Point(tutulanYer.X + dx, tutulanYer.Y + dy);
+                return;
+            }
+            Uzerinde(true, Bul(e.Location));
+        }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (tutulan == null) Uzerinde(false, (KartBolge.Yok, "")); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button != MouseButtons.Left || acilma.Enabled) return; tutulan = Cursor.Position; tutulanYer = Location; suruklendi = false; }
+        protected override void OnMouseCaptureChanged(EventArgs e) { base.OnMouseCaptureChanged(e); if (!Capture && tutulan != null && !suruklendi) tutulan = null; }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (tutulan == null || e.Button != MouseButtons.Left) { base.OnMouseUp(e); return; }
+            bool birak = suruklendi; tutulan = null; suruklendi = false;
+            if (birak) { Birak(); return; }
+            Tikla(Bul(e.Location));
+        }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            int yeni = Math.Max(0, Math.Min(hal.KaydirmaSiniri, hal.Kaydirma - Math.Sign(e.Delta) * Tema.S(48)));
+            if (yeni != hal.Kaydirma && !acilma.Enabled) { hal.Kaydirma = yeni; Bas(); }
+        }
+
+        void Birak()
+        {
+            int pay = IsKartiCizim.Pay, tam = IsKartiCizim.TamGenislik; var kose = new Point(Left + pay, Top + pay);
+            var a = Screen.FromRectangle(new Rectangle(kose, boy)).WorkingArea;
+            // Küçük hâl sürüklendiyse tam kartın yeri: ekranın sağ yarısında sağ kenarlar, solda sol kenarlar aynıdır
+            int sagdan = kose.X + boy.Width - tam;
+            yer = new Point(boy.Width < tam && sagdan + tam / 2 > a.Left + a.Width / 2 ? sagdan : kose.X, kose.Y);
+            yer = Kose(new Size(tam, boy.Height));
+            DurumYaz(!uzak); Boyutla(false); katman?.Yakinda();
+        }
+
+        void DurumYaz(bool acik) { IslerDeposu.KartYaz(acik, yer.X, yer.Y, hal.Genis); }
+
+        internal void Tikla((KartBolge Tur, string Id) b)
+        {
+            switch (b.Tur)
+            {
+                case KartBolge.Ac: hal.Genis = !hal.Genis; hal.Kaydirma = 0; DurumYaz(!uzak); Boyutla(true); break;
+                case KartBolge.Isaret:
+                    var x = veri.Yakin.FirstOrDefault(y => y.Is.Id == b.Id); if (x.Is == null) break;
+                    hal.Isaretli.Add(b.Id); bekleyen.Add((b.Id, x.Gun, DateTime.UtcNow.AddMilliseconds(GeriAlMs))); geriAl.Start(); Bas(); break;
+                case KartBolge.GeriAl: hal.Isaretli.Remove(b.Id); bekleyen.RemoveAll(y => y.Id == b.Id); Bas(); break;
+                case KartBolge.Kapat: DurumYaz(false); Close(); break;
+            }
+        }
+
+        /// <summary>"Geri al" süresi dolan işaretleri kaydeder. Kaydedilemezse iş yeniden işaretsiz görünür.</summary>
+        internal void Kaydet(bool hepsi)
+        {
+            var biten = bekleyen.Where(x => hepsi || x.Bitis <= DateTime.UtcNow).ToList();
+            bekleyen.RemoveAll(biten.Contains); if (bekleyen.Count == 0) geriAl.Stop();
+            if (biten.Count == 0) return;
             try
             {
-                var l = IslerDeposu.Oku(); var k = l.FirstOrDefault(x => x.Id == id); if (k == null) return;
-                if (MesajKutusu.Sor(this, "Yapıldı olarak işaretlensin mi?", k.Ad, "Yapıldı") != true) return;
-                l = IslerDeposu.Oku(); k = l.FirstOrDefault(x => x.Id == id); if (k == null) return;
-                IsMantik.Yapildi(k, DateTime.Today); IslerDeposu.Yaz(l); Yukle();
+                if (uzak)
+                {
+                    // Hizmet dosyayı yenileyene kadar satır işaretli kalır; hizmete ulaşılamadıysa işaret kalkar
+                    foreach (var x in biten) if (uzakIsaretle == null || !uzakIsaretle(x.Id, x.Gun)) hal.Isaretli.Remove(x.Id);
+                    if (!IsDisposed) Bas();
+                    return;
+                }
+                IslerDeposu.Degistir(l => { foreach (var x in biten) IsMantik.YapildiGun(l, x.Id, x.Gun, DateTime.Today); });
             }
             catch (IOException) { } catch (UnauthorizedAccessException) { }
+            foreach (var x in biten) hal.Isaretli.Remove(x.Id);
+            if (IsDisposed || Disposing) return;
+            damga = null; try { Yukle(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            Boyutla(true);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnFormClosing(FormClosingEventArgs e) { Kaydet(true); base.OnFormClosing(e); }
+        protected override void Dispose(bool disposing)
         {
-            var g = e.Graphics; Tema.Kaliteli(g);
-            using (var p = new Pen(Renk.Cizgi)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
-            int x = Tema.S(14), gen = Width - x * 2;
-            Tema.YaziCiz(g, "Yapılacaklar", Tema.YaziKalin(Tema.Pt.Baslik), Renk.Yazi, new RectangleF(x, Tema.S(8), gen - Tema.S(30), Tema.S(28)));
-            int y = Tema.S(44);
-            foreach (var i in isler.Take(EnCok))
-            {
-                using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, x, y, Width - x, y);
-                Tema.YaziCiz(g, i.Is.Ad, Tema.Yazi(Tema.Pt.Govde), Renk.Yazi, new RectangleF(x, y + Tema.S(3), gen - Tema.S(34), Tema.S(20)));
-                Tema.YaziCiz(g, IsMantik.Kalan(i.Gun, DateTime.Today), Tema.Yazi(Tema.Pt.Ikincil), i.Gun < DateTime.Today ? Renk.HataKoyu : Renk.TuruncuKoyu, new RectangleF(x, y + Tema.S(22), gen - Tema.S(34), Tema.S(18)));
-                y += Tema.S(44);
-            }
-            if (isler.Count == 0 || isler.Count > EnCok)
-            {
-                Tema.YaziCiz(g, isler.Count == 0 ? "Yaklaşan iş yok." : (isler.Count - EnCok) + " iş daha var (panelde Yapılacaklar).", Tema.Yazi(Tema.Pt.Ikincil), Renk.Yazi2, new RectangleF(x, y, gen, Tema.S(24)));
-                y += Tema.S(26);
-            }
-            if (rapor.Gecen + rapor.Yaklasan > 0)
-            {
-                using (var p = new Pen(Renk.Cizgi)) g.DrawLine(p, x, y + Tema.S(4), Width - x, y + Tema.S(4));
-                int sy = y + Tema.S(9);
-                foreach (var m in RaporSatirlari()) { Tema.YaziCiz(g, m.Metin, Tema.Yazi(Tema.Pt.Ikincil), m.Renk, new RectangleF(x, sy, gen, Tema.S(20))); sy += Tema.S(20); }
-            }
+            if (disposing) { katman?.Dispose(); geriAl.Dispose(); acilma.Dispose(); ipucu.Dispose(); }
+            base.Dispose(disposing);
         }
-
-        protected override void Dispose(bool disposing) { if (disposing) ipucu.Dispose(); base.Dispose(disposing); }
     }
 }

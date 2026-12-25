@@ -346,7 +346,8 @@ namespace Sem.Yonetici
 
 namespace Sem.Yonetici
 {
-    /// <summary>Yan yana seçenekler (ör. grup seçimi). Sığmayanlar alt satıra geçer, denetim uzar. Klavye: sol/sağ ok.</summary>
+    /// <summary>Yan yana seçenekler (ör. grup seçimi). Sığmayanlar alt satıra geçer, denetim uzar. Klavye: sol/sağ ok.
+    /// coklu: birden çok seçenek seçilebilir (<see cref="Secililer"/>); oklarla gezilir, boşlukla seçilir.</summary>
     class HapSecici : OdakliDenetim
     {
         readonly (string Metin, Color Renk)[] secenekler;
@@ -355,8 +356,14 @@ namespace Sem.Yonetici
         public event EventHandler Degisti;
         public int Secili { get => secili; set { secili = value; Invalidate(); Degisti?.Invoke(this, EventArgs.Empty); } }
 
-        public HapSecici(params (string, Color)[] secenekler) : base(AccessibleRole.RadioButton)
+        public readonly HashSet<int> Secililer = new HashSet<int>();
+        readonly bool coklu;
+        void Degistir(int i) { if (!Secililer.Remove(i)) Secililer.Add(i); secili = i; Invalidate(); Degisti?.Invoke(this, EventArgs.Empty); }
+
+        public HapSecici(params (string, Color)[] secenekler) : this(false, secenekler) { }
+        public HapSecici(bool coklu, (string, Color)[] secenekler) : base(coklu ? AccessibleRole.CheckButton : AccessibleRole.RadioButton)
         {
+            this.coklu = coklu;
             this.secenekler = secenekler; Height = Tema.S(Olcu.Buton); Cursor = Cursors.Hand;
         }
 
@@ -379,20 +386,21 @@ namespace Sem.Yonetici
         {
             if (e.KeyCode == Keys.Left && secili > 0) { Secili--; e.Handled = true; }
             else if (e.KeyCode == Keys.Right && secili < secenekler.Length - 1) { Secili++; e.Handled = true; }
+            else if (coklu && e.KeyCode == Keys.Space && secili < secenekler.Length) { Degistir(secili); e.Handled = true; }
             base.OnKeyDown(e);
         }
         protected override void OnMouseMove(MouseEventArgs e) { int i = alanlar.FindIndex(a => a.Contains(e.Location)); if (i != uzerinde) { uzerinde = i; Invalidate(); } }
         protected override void OnMouseLeave(EventArgs e) { uzerinde = -1; Invalidate(); }
-        protected override void OnMouseUp(MouseEventArgs e) { int i = alanlar.FindIndex(a => a.Contains(e.Location)); if (i >= 0) Secili = i; }
+        protected override void OnMouseUp(MouseEventArgs e) { int i = alanlar.FindIndex(a => a.Contains(e.Location)); if (i < 0) return; if (coklu) Degistir(i); else Secili = i; }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; Tema.Kaliteli(g);
             for (int i = 0; i < alanlar.Count; i++)
             {
-                var (metin, renk) = secenekler[i]; bool s = i == secili; var r = alanlar[i];
+                var (metin, renk) = secenekler[i]; bool s = coklu ? Secililer.Contains(i) : i == secili; var r = alanlar[i];
                 Tema.Doldur(g, r, Tema.S(Olcu.Yaricap), s ? Renk.VurguZemin : i == uzerinde ? Renk.Hover : Renk.Yuzey, s ? Renk.Vurgu : Renk.CizgiKoyu);
-                if (s && OdakGorunur) Tema.OdakCiz(g, r, Tema.S(Olcu.Yaricap));
+                if (i == secili && OdakGorunur) Tema.OdakCiz(g, r, Tema.S(Olcu.Yaricap));
                 float tx = r.X + Tema.S(12);
                 if (renk != Color.Empty)
                 {

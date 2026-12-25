@@ -34,16 +34,19 @@ namespace Sem.Ajan
 
         IsKarti kart;
         readonly System.Windows.Forms.Timer kartZaman;
+        string kartHatasi;
         void KartDenetle()
         {
             try
             {
-                bool acik = Yonetici.IslerDeposu.Kart().Acik;
-                if (!acik) { kart?.Close(); kart = null; return; }
-                if (kart == null || kart.IsDisposed) { kart = new IsKarti(); kart.Ac(); }
-                else kart.Yukle();
+                // Panelin bilgisayarında kullanıcının açtığı kart; öbürlerinde panelin bu bilgisayara gönderdiği işler
+                bool yerel = Yonetici.IslerDeposu.Kart().Acik, uzak = !yerel && Yonetici.IslerDeposu.UzakVar;
+                if (kart != null && (kart.IsDisposed || !yerel && !uzak || kart.Uzak != uzak)) { if (!kart.IsDisposed) kart.Close(); kart.Dispose(); kart = null; }
+                if (!yerel && !uzak) return;
+                if (kart == null) { kart = new IsKarti(uzak, (id, gun) => { var i = Sem.Mantik.IsMantik.Isaret(id, gun).Split('|'); return Gonder("IS_YAPILDI", i[0], i[1]); }); kart.Ac(); }
+                else kart.Denetle();
             }
-            catch (Exception) { } // bu süreçte yakalanmayan hata pencereleri de düşürür; kart bir sonraki turda yeniden denenir
+            catch (Exception e) { if (kartHatasi != e.Message) { kartHatasi = e.Message; Gunluk.Yaz("Yapılacaklar kartı: " + e.Message); } } // bu süreçte yakalanmayan hata pencereleri de düşürür; kart bir sonraki turda yeniden denenir
         }
 
         public Ekran()
@@ -53,9 +56,10 @@ namespace Sem.Ajan
             duvarBekci = new System.Windows.Forms.Timer { Interval = 60000 };
             duvarBekci.Tick += (s, e) => { if (duvarKip != "" && (duvarGunu != DateTime.Today || (duvarTon == "otomatik" && Duvar.WindowsKoyu() != duvarKoyuCizildi))) DuvarCiz(); DuvarKontrol(false); };
             duvarBekci.Start();
-            // Yapılacaklar kartı: yalnız panelin bu kullanıcıda açtırdığı bilgisayarda (küçük iki dosya okunur)
-            kartZaman = new System.Windows.Forms.Timer { Interval = 10000 };
-            kartZaman.Tick += (s, e) => KartDenetle();
+            // Yapılacaklar kartı: panelde açıldıysa ya da panel bu bilgisayara iş gönderdiyse
+            // İlk bakış oturum açılır açılmaz, sonra 10 saniyede bir (yalnız dosya zamanlarına bakılır)
+            kartZaman = new System.Windows.Forms.Timer { Interval = 1500 };
+            kartZaman.Tick += (s, e) => { kartZaman.Interval = 10000; KartDenetle(); };
             kartZaman.Start();
             new Thread(Dongu) { IsBackground = true }.Start();
             try { GonderMenusu(); } catch { }
@@ -372,6 +376,9 @@ namespace Sem.Ajan
                 }
                 case "TUS_GOSTERGE":
                     try { TusGostergesi.Ayarla(gizli, p.Length > 1 && p[1] == "1", p.Length > 2 && p[2] == "1"); } catch (Exception e) { Gunluk.Yaz("Tuş göstergesi: " + e.Message); }
+                    break;
+                case "IS_KART":
+                    KartDenetle();
                     break;
                 case "KABUK":
                     try { KlasikMenu(p.Length > 1 && p[1] == "1"); } catch (Exception e) { Gunluk.Yaz("Klasik menü: " + e.Message); }

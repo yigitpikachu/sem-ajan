@@ -783,6 +783,9 @@ namespace Sem.Ajan
                     });
                     break;
                 }
+                case "IS_YAPILDI":
+                    IsYapildi(p.Length > 1 ? p[1] : "", p.Length > 2 ? p[2] : "");
+                    break;
                 case "IPTAL":
                 {
                     // Şifre denemesi sınırlı: 5 yanlış → 5 dakika kilit

@@ -103,6 +103,9 @@ namespace Sem.Ortak
             return f == 0;
         }
 
+        /// <summary>Metnin kısa özeti (değişti mi karşılaştırması için).</summary>
+        public static string Ozet(string s) { using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(s)), 0, 8).Replace("-", ""); }
+
         static byte[] Turet(byte[] anahtar, string amac)
         {
             using (var h = new HMACSHA256(anahtar)) return h.ComputeHash(Encoding.UTF8.GetBytes(amac));

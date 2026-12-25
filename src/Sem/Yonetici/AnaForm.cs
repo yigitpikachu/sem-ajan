@@ -241,7 +241,7 @@ namespace Sem.Yonetici
             menuPolis.Click += (s, e) => SayfaGoster(9);
             menuEvde.Click += (s, e) => SayfaGoster(10);
             menuPaylas.Click += (s, e) => PaylasAc();
-            menuIs.Click += (s, e) => Guvenli(() => { if (!Yetki()) return; using (var f = new IslerForm()) f.ShowDialog(this); IsKontrol(); });
+            menuIs.Click += (s, e) => Guvenli(() => { if (!Yetki()) return; using (var f = new IslerForm(IsPcleri())) f.ShowDialog(this); IsKontrol(); });
             menuGuncelle.Click += (s, e) => Guvenli(Guncellemeler);
             menuAyar.Click += (s, e) => Guvenli(AyarlariAc);
 
@@ -690,6 +690,41 @@ namespace Sem.Yonetici
         bool gecisHatasiKaydedildi;
         KartPanel surumKarti;
 
+        /// <summary>Yapılacaklar kartı: bilgisayarda işaretlenenleri listeye işler, o bilgisayara seçilen işleri gönderir (değiştiyse).</summary>
+        void IsKartEsitle(Pc p, Mesaj d)
+        {
+            if (!d.Alan.ContainsKey("is_kart") || !IslerDeposu.Var) return; // eski sürüm ya da Yapılacaklar hiç kullanılmamış
+            bool bu = p.Ip == "127.0.0.1" || p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var isaret = d["is_yapilan"].Split(';').Where(x => Sem.Mantik.IsMantik.IsaretOku(x) != null).ToList();
+                var biten = new List<string>();
+                if (isaret.Count > 0)
+                    IslerDeposu.Degistir(l =>
+                    {
+                        foreach (var x in isaret)
+                        {
+                            var i = Sem.Mantik.IsMantik.IsaretOku(x).Value;
+                            if (Sem.Mantik.IsMantik.YapildiGun(l, i.Id, i.Gun, DateTime.Today)) biten.Add(l.First(k => k.Id == i.Id).Ad);
+                        }
+                    });
+                foreach (var ad in biten) Kaydet(p.Baslik + ": \"" + ad + "\" yapıldı işaretlendi", 1);
+                var satirlar = bu ? new List<string>() : Sem.Mantik.IsMantik.KartSatirlari(IslerDeposu.OkuKesin(), p.Ad);
+                // Damgada panelin bilgisayarı da yazar: iş göndermeyen ikinci bir panel, öbürünün gönderdiği kartı kaldırmaz
+                string on = Environment.MachineName + ":", damga = satirlar.Count == 0 ? "" : on + Sifreleme.Ozet(string.Join("\n", satirlar));
+                if (isaret.Count == 0 && (damga == d["is_kart"] || damga == "" && !d["is_kart"].StartsWith(on, StringComparison.OrdinalIgnoreCase))) return;
+                var m = new Mesaj("IS_KART") { Veri = System.Text.Encoding.UTF8.GetBytes(string.Join("\n", satirlar)) };
+                m["damga"] = damga; m["onay"] = string.Join(";", isaret);
+                try { Baglanti.Gonder(p.Ip, m, 3000); } catch { }
+            }
+            catch (IOException) { } // liste o an kullanılıyor ya da bilgisayar kapandı: bir sonraki yenilemede
+        }
+
+        List<(string Ad, string Baslik)> IsPcleri()
+        {
+            lock (pcKilit) return pcler.Where(p => p.Ip != "127.0.0.1" && !p.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)).OrderBy(p => Gruplar.Sira(p.Grup)).ThenBy(p => p.Baslik).Select(p => (p.Ad, p.Baslik)).ToList();
+        }
+
         DateTime sonIsKontrol;
         /// <summary>Yapılacaklar: menüdeki sayı; kart kapalıysa günde bir kez köşede hatırlatma.</summary>
         void IsKontrol()
@@ -704,7 +739,7 @@ namespace Sem.Yonetici
                 if (l.Count == 0 || IslerDeposu.Kart().Acik || ayarlar.IsBildirim == bugun || DateTime.Now.Hour < 8) return;
                 ayarlar.IsBildirim = bugun; ayarlar.Yaz();
                 var metin = string.Join(", ", l.Take(3).Select(x => x.Is.Ad + " (" + Sem.Mantik.IsMantik.Kalan(x.Gun, DateTime.Today) + ")")) + (l.Count > 3 ? " ve " + (l.Count - 3) + " iş daha" : "");
-                new Sem.Ajan.BildirimForm("Yapılacaklar", metin, Ik.Takvim, Renk.Turuncu, () => Guvenli(() => { if (!Yetki()) return; PaneliAc(); using (var f = new IslerForm()) f.ShowDialog(this); IsKontrol(); })).Show();
+                new Sem.Ajan.BildirimForm("Yapılacaklar", metin, Ik.Takvim, Renk.Turuncu, () => Guvenli(() => { if (!Yetki()) return; PaneliAc(); using (var f = new IslerForm(IsPcleri())) f.ShowDialog(this); IsKontrol(); })).Show();
             }
             catch (Exception e) { if ((DateTime.Now - sonIsKontrol).TotalHours > 1) { sonIsKontrol = DateTime.Now; Kaydet("Yapılacaklar okunamadı: " + e.Message, 2); } }
         }
@@ -1502,6 +1537,7 @@ namespace Sem.Yonetici
                             if (plan != null) AcKapEsitle(acKap, plan, p, d);
                             // Toplantı modu, bekleyen duyurular (açılan bilgisayarlara)
                             EkDurumIsle(p, d);
+                            IsKartEsitle(p, d);
                             // Öğretmenden gelen sorun bildirimi
                             if (d["sorun"] != "") foreach (var not in Izleme.SorunlariAl(p, d["sorun"])) SorunGeldi(p.Baslik, not);
                             if (d["yonetici"] == "1" && d.Alan.ContainsKey("internet")) IzlemeUyarilari(d);

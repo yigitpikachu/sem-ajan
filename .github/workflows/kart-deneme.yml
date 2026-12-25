@@ -1,0 +1,25 @@
+# Geçici: masaüstü kartının pencere sırasını gerçek Windows'ta dener (yayından önce kaldırılır).
+name: Kart denemesi
+on:
+  push:
+    branches: ['claude/project-thread-5s6o1p']
+permissions:
+  contents: read
+jobs:
+  kart:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build src/Sem/Sem.csproj -c Release -v q
+      - run: powershell -ExecutionPolicy Bypass -File tools\kart-katman.ps1 -Cikti kart
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kart-${{ matrix.os }}
+          path: kart/*.png
+          retention-days: 5
