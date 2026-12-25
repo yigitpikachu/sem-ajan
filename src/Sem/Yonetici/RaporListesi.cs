@@ -111,7 +111,7 @@ namespace Sem.Yonetici
         public event Action<RKayit> Ogrenci;
         /// <summary>Zaten profildeyken ad tıklanabilir görünmez.</summary>
         public bool ProfilAcik;
-        bool adUstunde; int adSatir = -1;
+        bool adUstunde; int adSatir = -1, adTik = int.MinValue;
         RaporDuzeni duzen;
         public RaporDuzeni Duzen { get => duzen; set { if (duzen != value) { duzen = value; Invalidate(); } } }
         string kopyalandi = "";              // kısa süre "Kopyalandı" yazan satırın kimliği
@@ -168,7 +168,8 @@ namespace Sem.Yonetici
         {
             int i = IndexFromPoint(e.Location);
             if (e.Button == MouseButtons.Right && i >= 0 && i < Items.Count) SelectedIndex = i;
-            SonTikKopya = false;
+            // Ada çift tıklamanın ikinci basışı profildeki satıra düşer: rapor açılmasın
+            SonTikKopya = e.Clicks > 1 && unchecked(Environment.TickCount - adTik) <= SystemInformation.DoubleClickTime;
             if (e.Button == MouseButtons.Left && NoHucresi(i, e.Location))
             {
                 var k = (RKayit)Items[i];
@@ -178,7 +179,7 @@ namespace Sem.Yonetici
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left && AdHucresi(i, e.Location))
             {
-                SonTikKopya = true; adUstunde = false; // çift tıklanırsa rapor açılmasın
+                SonTikKopya = true; adUstunde = false; adTik = Environment.TickCount; // çift tıklanırsa rapor açılmasın
                 Ogrenci?.Invoke((RKayit)Items[i]);
             }
         }

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Sem.Mantik;
 using Sem.Ajan;
 using Sem.Ortak;
 
@@ -11,21 +12,57 @@ namespace Sem.Rapor
 {
     public static partial class RaporArsivi
     {
-        /// <summary>Yedek bilgisayarına sorulabilen komutlar (yalnız okuma).</summary>
-        public static readonly string[] YedektenKomutlar = { "RAPOR_DURUM", "RAPOR_DOSYA", "RAPOR_FOTO" };
+        /// <summary>Bu bilgisayarın yedeği artık geçerli değil (rapor bilgisayarı başka bir yedek seçti): okumaya cevap vermez.</summary>
+        static string YedekGecersizDosya => Path.Combine(AjanAyar.Klasor, "rapor-yedek-gecersiz");
+        /// <summary>İzinli bilgisayarın bildiği güncel yedek bilgisayarı (rapor bilgisayarı açıkken öğrenilir).</summary>
+        static string YedekAdiDosya => Path.Combine(AjanAyar.Klasor, "rapor-yedek-adi.txt");
+
+        public static void YedekAdiKaydet(string ad)
+        {
+            try { if (!File.Exists(YedekAdiDosya) || File.ReadAllText(YedekAdiDosya) != ad) { Directory.CreateDirectory(AjanAyar.Klasor); File.WriteAllText(YedekAdiDosya, ad ?? ""); } }
+            catch (Exception e) { Gunluk("Yedek adı yazılamadı: " + e.Message); }
+        }
+        static string YedekAdiOku() { try { return File.Exists(YedekAdiDosya) ? File.ReadAllText(YedekAdiDosya).Trim() : ""; } catch { return ""; } }
+
+        /// <summary>Yedek bilgisayarı: yedekten okuma kayıtlarını rapor bilgisayarına verir (bir kopyası .alindi olarak kalır).</summary>
+        static Mesaj YedekErisimVer()
+        {
+            var r = Mesaj.Basari();
+            lock (erisimKilit)
+                if (File.Exists(YedekErisimDosya))
+                {
+                    r.Veri = File.ReadAllBytes(YedekErisimDosya);
+                    File.AppendAllText(YedekErisimDosya + ".alindi", Encoding.UTF8.GetString(r.Veri), new UTF8Encoding(false));
+                    File.Delete(YedekErisimDosya);
+                }
+            return r;
+        }
+
+        /// <summary>Rapor bilgisayarı: yedekten yapılan açma ve yazdırmalar erişim kaydına eklenir.</summary>
+        static void YedekErisimAl(string ip, byte[] anahtar)
+        {
+            try
+            {
+                var c = Ag.Gonder(ip, anahtar, new Mesaj("RAPOR_YEDEK_ERISIM"), 15000);
+                if (c.Tamam && c.Veri != null && c.Veri.Length > 0)
+                    lock (erisimKilit) File.AppendAllText(ErisimDosya(DateTime.Now), Encoding.UTF8.GetString(c.Veri), new UTF8Encoding(false));
+            }
+            catch (Exception e) { Gunluk("Yedek erişim kaydı alınamadı: " + e.Message); }
+        }
+
         static string YedekErisimDosya => Path.Combine(AjanAyar.Klasor, "rapor-yedek-erisim.txt"); // yedek kopyanın dışında durur
-        static string yedekOkunanIp = "";
+        static string yedekOkunanIp = "", yedekOkunanAd = "";
 
         /// <summary>Yedek bilgisayarı: kopyadan cevap verir. İzinler rapor bilgisayarından kopyalanan ayardakilerdir.</summary>
         static Mesaj YedektenOku(Mesaj m, string pc, bool yonetici)
         {
             var dizinYolu = Path.Combine(YedekKopya, "dizin.json");
-            if (ayar.Acik || !File.Exists(dizinYolu)) return Mesaj.Hata("Bu bilgisayarda rapor yedeği yok.");
+            if (ayar.Acik || !File.Exists(dizinYolu) || File.Exists(YedekGecersizDosya)) return Mesaj.Hata("Bu bilgisayarda rapor yedeği yok.");
             var kopya = Oku<RaporAyar>(Path.Combine(YedekKopya, "ayar.json")) ?? new RaporAyar();
             bool panel = m["pencere"] != "1" && pc != "" && (yonetici || pc.Equals(kopya.PanelAd ?? "", StringComparison.OrdinalIgnoreCase));
-            var izin = panel ? "tam" : IzinBul(kopya.Izinler, pc);
+            var izin = panel ? "tam" : RaporIzin.Bul(kopya.Izinler, pc);
             if (izin == "") return Mesaj.Hata("Bu bilgisayarın raporlara erişim izni yok. İzni yönetim panelinden verilebilir.");
-            if (Array.IndexOf(YedektenKomutlar, m.Komut) < 0) return Mesaj.Hata("Rapor bilgisayarı kapalı: şu an yalnız rapor açılıp yazdırılabilir.");
+            if (!RaporIzin.YedektenOkunur(m.Komut)) return Mesaj.Hata("Rapor bilgisayarı kapalı: şu an yalnız rapor açılıp yazdırılabilir.");
 
             var l = (Oku<List<RaporKayit>>(dizinYolu) ?? new List<RaporKayit>()).Where(k => k.Durum == "guncel" || k.Durum == "eski").ToList();
             foreach (var k in l) Doldur(k);
@@ -76,30 +113,27 @@ namespace Sem.Rapor
         }
 
         /// <summary>
-        /// Rapor bilgisayarına ulaşılamayınca yedeği tutan bilgisayarı arar. Yalnız yedekten geldiğini söyleyen cevap kabul edilir
-        /// (eski sürümler bu isteği kendi arşivine sorulmuş sanar). Bulunamazsa null.
+        /// Rapor bilgisayarına bağlanılamayınca güncel yedek bilgisayarına sorulur (yalnız o: eski yedeklerin bayat
+        /// listesi ve izinleri kullanılmasın). Cevap yoksa ya da yedek bilinmiyorsa null.
         /// </summary>
-        public static Mesaj YedektenSor(Mesaj m, byte[] anahtar, string kapaliAd, int zaman)
+        public static Mesaj YedektenSor(Mesaj m, byte[] anahtar, int zaman)
         {
-            if (Array.IndexOf(YedektenKomutlar, m.Komut) < 0 || anahtar == null) return null;
+            var ad = YedekAdiOku();
+            if (ad == "" || anahtar == null || !RaporIzin.YedektenOkunur(m.Komut)) return null;
             m["yedekten"] = "1";
             try
             {
+                Mesaj Gecerli(Mesaj c) => c != null && (c["yedekten"] == "1" || c["aciklama"].StartsWith("Bu rapor yedekte yok")) ? c : null;
                 // Bu bilgisayar yedeğin kendisi olabilir (hizmet içinden çağrılır)
-                if (File.Exists(Path.Combine(YedekKopya, "dizin.json"))) { var y = Isle(m, ""); if (y != null && y.Tamam && y["yedekten"] == "1") return y; }
-                Mesaj Dene(string ip, int sure)
-                {
-                    try { var c = Ag.Gonder(ip, anahtar, m, sure); return c != null && (c["yedekten"] == "1" || c["aciklama"].StartsWith("Bu rapor yedekte yok")) ? c : null; }
-                    catch { return null; }
-                }
-                var cevap = yedekOkunanIp != "" ? Dene(yedekOkunanIp, zaman) : null;
+                if (ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) return Gecerli(Isle(m, ""));
+                Mesaj Dene(string ip) { try { return Gecerli(Ag.Gonder(ip, anahtar, m, zaman)); } catch { return null; } }
+                var cevap = yedekOkunanIp != "" && yedekOkunanAd == ad ? Dene(yedekOkunanIp) : null;
                 if (cevap != null) return cevap;
-                foreach (var k in Kesif.Sor(1500).Where(k => !k.Ad.Equals(kapaliAd, StringComparison.OrdinalIgnoreCase) && !k.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)))
-                {
-                    cevap = Dene(k.Ip, zaman);
-                    if (cevap != null) { yedekOkunanIp = k.Ip; return cevap; }
-                }
-                return null;
+                var k = Kesif.Sor(1500).FirstOrDefault(x => x.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase));
+                if (k == null) return null;
+                cevap = Dene(k.Ip);
+                if (cevap != null) { yedekOkunanIp = k.Ip; yedekOkunanAd = ad; }
+                return cevap;
             }
             finally { m.Alan.Remove("yedekten"); }
         }

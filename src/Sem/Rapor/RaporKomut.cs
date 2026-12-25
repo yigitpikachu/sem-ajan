@@ -67,7 +67,7 @@ namespace Sem.Rapor
                 case "RAPOR_SIMDI": return Izinli(yetki, true) ?? Uyandir();
                 case "RAPOR_ATLANAN": return Izinli(yetki, true) ?? Kaydet(Atlanan(m["id"], m["islem"]), kim, kullanici, "atlananlar: " + m["islem"], m["id"]);
                 // ---- Yalnız yönetim paneli
-                case "RAPOR_IZINLER": if (!panel) return Mesaj.Hata(PanelYok); ayar.Izinler = m["izinler"]; AyarKaydet(); return Mesaj.Basari();
+                case "RAPOR_IZINLER": if (!panel) return Mesaj.Hata(PanelYok); ayar.Izinler = m["izinler"]; AyarKaydet(); yedekIste = true; uyandir.Set(); return Mesaj.Basari(); // yedek de hemen öğrensin
                 case "RAPOR_GIRIS": return !panel ? Mesaj.Hata(PanelYok) : Giris(m);
                 case "RAPOR_GRUPLAR": return !panel ? Mesaj.Hata(PanelYok) : Gruplar();
                 case "RAPOR_GRUP": if (!panel) return Mesaj.Hata(PanelYok); ayar.PanelAd = pc; return GrupSec(m);
@@ -79,6 +79,7 @@ namespace Sem.Rapor
                         if (kimden == "" || pc == "" || m["pencere"] == "1") return Mesaj.Hata("Gönderen bilinmiyor");
                         var sev = m["seviye"];
                         if (sev != "gor" && sev != "yonet") return Mesaj.Hata("Geçersiz izin");
+                        if (m.Alan.ContainsKey("yedek")) YedekAdiKaydet(m["yedek"]);
                         var hedef = kimden + "|" + pc + "|" + sev;
                         if (KisayolHedef() == hedef) return Mesaj.Basari();
                         try { Kisayol(hedef); } catch (Exception e) { return Mesaj.Hata(e.Message); }
@@ -93,7 +94,11 @@ namespace Sem.Rapor
                     {
                         if (!panel) return Mesaj.Hata(PanelYok);
                         var p = m["hedef"].Split('|');
+                        string eskiIp = ayar.YedekIp, eskiAd = ayar.YedekAd ?? "";
                         ayar.YedekIp = p.Length == 2 ? p[0] : ""; ayar.YedekAd = p.Length == 2 ? p[1] : "";
+                        // Eski yedek bayat listeyi ve izinleri sunmasın (kopyası silinmez)
+                        if (eskiAd != "" && !eskiAd.Equals(ayar.YedekAd, StringComparison.OrdinalIgnoreCase))
+                            ThreadPool.QueueUserWorkItem(_ => { try { Ag.Gonder(eskiIp, AjanAyar.Oku().Anahtar, new Mesaj("RAPOR_YEDEK_BIRAK"), 8000); } catch (Exception e) { Gunluk("Eski yedeğe bildirilemedi: " + e.Message); } });
                         if (ayar.YedekAd == "") { ayar.SonYedek = ""; yedekHata = ""; }
                         AyarKaydet(); yedekIste = true; uyandir.Set();
                         return Mesaj.Basari();
@@ -117,6 +122,8 @@ namespace Sem.Rapor
                 // ---- Yedek bilgisayarı: yalnız yedeğini tuttuğu rapor bilgisayarından
                 case "RAPOR_YEDEK_LISTE": return m["pencere"] == "1" ? Mesaj.Hata("Yetki yok") : YedekListe(pc, m["sahiplik"]);
                 case "RAPOR_YEDEK_YAZ": return !YedekKaynagi(pc, m) ? Mesaj.Hata("Bu bilgisayar başka bir rapor bilgisayarının yedeği.") : YedekYaz(m["yol"], m.Veri, m["zaman"]);
+                case "RAPOR_YEDEK_BIRAK": if (!YedekKaynagi(pc, m)) return Mesaj.Hata("Yetki yok"); File.WriteAllText(YedekGecersizDosya, ""); return Mesaj.Basari();
+                case "RAPOR_YEDEK_ERISIM": return !YedekKaynagi(pc, m) ? Mesaj.Hata("Yetki yok") : YedekErisimVer();
                 case "RAPOR_YEDEK_AL": return !YedekKaynagi(pc, m) ? Mesaj.Hata("Bu bilgisayar başka bir rapor bilgisayarının yedeği.") : YedekAl(m["yol"]);
             }
             return null;
@@ -148,18 +155,7 @@ namespace Sem.Rapor
         /// <summary>Raporlar penceresinin bilgisayarı için yetki: "", "gor", "yonet".</summary>
         static string Yetki(string pc)
         {
-            return IzinBul(ayar.Izinler, pc);
-        }
-
-        static string IzinBul(string izinler, string pc)
-        {
-            if (string.IsNullOrEmpty(pc)) return "";
-            foreach (var x in (izinler ?? "").Split(';'))
-            {
-                var p = x.Split('=');
-                if (p.Length == 2 && p[0].Equals(pc, StringComparison.OrdinalIgnoreCase)) return p[1];
-            }
-            return "";
+            return Mantik.RaporIzin.Bul(ayar.Izinler, pc);
         }
 
         // ------------------------------------------------------------------ Gönderenin gerçek kimliği (IP → bilgisayar adı)
@@ -219,6 +215,7 @@ namespace Sem.Rapor
                 return Mesaj.Hata("Bu bilgisayar " + ayar.YedekKaynak + " bilgisayarının yedeğini tutuyor.");
             if (!kaynakPc.Equals(ayar.YedekKaynak ?? "", StringComparison.OrdinalIgnoreCase) || s != ayar.YedekSahiplik)
             { ayar.YedekKaynak = kaynakPc; ayar.YedekSahiplik = s; AyarKaydet(); }
+            try { File.Delete(YedekGecersizDosya); } catch { } // yeniden yedek seçildi
             Directory.CreateDirectory(YedekKopya);
             try { KlasoruKoru(YedekKopya); } catch { }
             // Eski sürümlerin kopyaladığı Telegram oturumu yedekte tutulmaz

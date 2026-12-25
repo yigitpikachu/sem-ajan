@@ -904,23 +904,29 @@ namespace Sem.Ajan
                 else
                 {
                     zaman = Math.Max(5000, Math.Min(120000, zaman));
-                    try
-                    {
                     try { cevap = Ag.Gonder(ip, Ayar.Anahtar, m, zaman); }
-                    catch (Exception) when (!(Ayar.Anahtar == null))
+                    catch (Exception ilk) when (!(Ayar.Anahtar == null))
                     {
+                        bool baglanamadi = ilk is TimeoutException || ilk is System.Net.Sockets.SocketException;
                         // Adres değişmiş olabilir (DHCP): adıyla bulunur
                         var k = Kesif.Sor(1500).FirstOrDefault(x => x.Ad.Equals(ad, StringComparison.OrdinalIgnoreCase));
-                        if (k == null) throw new Exception(ad + " (rapor bilgisayarı) kapalı ya da ağda görünmüyor.");
+                        if (k == null)
+                        {
+                            // Yalnız bağlantı hiç kurulamadıysa ve ağda da yoksa: yedek bilgisayarındaki kopyadan (salt okuma).
+                            // Açık ama yavaş bilgisayarda (bağlandıktan sonraki hata) yedeğe geçilmez.
+                            cevap = baglanamadi ? Rapor.RaporArsivi.YedektenSor(m, Ayar.Anahtar, zaman) : null;
+                            if (cevap == null) throw new Exception(ad + " (rapor bilgisayarı) kapalı ya da ağda görünmüyor.");
+                        }
+                        else {
                         cevap = Ag.Gonder(k.Ip, Ayar.Anahtar, m, zaman);
                         try { Rapor.RaporArsivi.Kisayol(k.Ip + Rapor.RaporArsivi.KisayolHedef().Substring(ip.Length)); } catch { }
+                        }
                     }
-                    }
-                    catch (Exception)
+                    // Güncel yedek bilgisayarının adı rapor bilgisayarı açıkken öğrenilir
+                    if (m.Komut == "RAPOR_DURUM" && cevap.Tamam && cevap["yedekten"] != "1" && cevap.Veri != null)
                     {
-                        // Rapor bilgisayarı kapalı: yedek bilgisayarındaki kopyadan (yalnız okuma)
-                        cevap = Rapor.RaporArsivi.YedektenSor(m, Ayar.Anahtar, ad, zaman);
-                        if (cevap == null) throw;
+                        var y = System.Text.RegularExpressions.Regex.Match(Encoding.UTF8.GetString(cevap.Veri), "\"yedekAd\":\"([^\"\\\\]*)\"");
+                        if (y.Success) Rapor.RaporArsivi.YedekAdiKaydet(y.Groups[1].Value);
                     }
                 }
             }

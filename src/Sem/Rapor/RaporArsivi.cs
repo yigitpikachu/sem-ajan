@@ -305,7 +305,7 @@ namespace Sem.Rapor
                 if (!izin.TryGetValue(k.Ad ?? "", out var sev) || k.Ad.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
-                    var c = Ag.Gonder(k.Ip, anahtar, new Mesaj("RAPOR_KISAYOL_HOST") { ["seviye"] = sev }, 8000);
+                    var c = Ag.Gonder(k.Ip, anahtar, new Mesaj("RAPOR_KISAYOL_HOST") { ["seviye"] = sev, ["yedek"] = ayar.YedekAd ?? "" }, 8000);
                     if (!c.Tamam && !c["aciklama"].StartsWith("Bilinmeyen")) Gunluk("Kısayol " + k.Ad + ": " + c["aciklama"]);
                 }
                 catch (Exception e) { Gunluk("Kısayol " + k.Ad + ": " + e.Message); }
@@ -1730,6 +1730,7 @@ namespace Sem.Rapor
                 if (c["aciklama"].StartsWith("SAHIPLIK:") && int.TryParse(c["aciklama"].Substring(9), out s)) { SahiplikGordu(s, yedekAd); return; }
                 throw new Exception(c["aciklama"].Contains("Bilinmeyen") ? yedekAd + " bilgisayarındaki Sem güncellenmeli" : c["aciklama"]);
             }
+            YedekErisimAl(ip, anahtar);
             var orada = new HashSet<string>(Encoding.UTF8.GetString(c.Veri ?? new byte[0]).Split('\n').Where(x => x != ""));
             var gidecek = VeriListesi(Veri).Where(x => !orada.Contains(x)).ToList();
             int n = 0;
