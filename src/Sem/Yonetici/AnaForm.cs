@@ -2303,8 +2303,8 @@ namespace Sem.Yonetici
         {
             var h = Hedefler(); if (h == null) return;
             int s = MK.Secim(this, "Duvar kâğıdı", "Seçili bilgisayarların duvar kâğıdı ve kilit ekranı. Biri değiştirirse program geri getirir.",
-                ("Otomatik", "Mevsime göre değişir, özel günlerde (23 Nisan, 2 Nisan, 24 Kasım…) o güne özel tasarım", Ik.Parilti),
-                ("Kurumsal", "Sade, logolu tasarım", Ik.Ev),
+                ("Otomatik", "Mevsim manzarası; özel günlerde (23 Nisan, 2 Nisan, 24 Kasım…) o güne özel tasarım", Ik.Parilti),
+                ("Kurumsal", "Mevsim manzarası, 15 günde bir değişir", Ik.Ev),
                 ("Gece", "Çok koyu, neredeyse siyah; yalnızca seçtiğiniz bilgisayarlara", Ik.Yildiz),
                 ("Bilgisayardan resim seç…", "JPG, PNG ya da BMP", Ik.Resim));
             if (s < 0) return;
@@ -2329,9 +2329,9 @@ namespace Sem.Yonetici
                 return;
             }
             int o3 = MK.Secim(this, "Renk", "Duvar kâğıdı açık mı koyu mu olsun?",
-                ("Otomatik", "Bilgisayar Windows'ta koyu temadaysa koyu, değilse açık", Ik.Parilti),
-                ("Koyu", "Gece mavisi zemin, göz yormaz", Ik.Yildiz),
-                ("Açık", "Aydınlık, sıcak tonlar", Ik.Gunes));
+                ("Otomatik", "Windows koyu temadaysa akşam manzarası, değilse sırayla", Ik.Parilti),
+                ("Koyu", "Hep gece ve akşam manzarası, göz yormaz", Ik.Yildiz),
+                ("Mevsim sırası", "Gündüz ve akşam manzaraları 15 günde bir döner", Ik.Gunes));
             if (o3 < 0) return;
             string kip = s == 0 ? "otomatik" : "kurumsal", ton = o3 == 0 ? "otomatik" : o3 == 1 ? "koyu" : "";
             Uygula("Duvar kâğıdı: " + (s == 0 ? "otomatik" : "kurumsal") + (ton == "koyu" ? ", koyu" : ton == "otomatik" ? ", tema" : ""), h, p => { var m = new Mesaj("DUVAR_TASARIM"); m["kip"] = kip; m["oda"] = o2 == 0 ? "1" : "0"; m["ton"] = ton; m["kilit"] = "1"; m["koru"] = "1"; return m; }, 30000);

@@ -10,7 +10,7 @@ using System.Linq;
 
 namespace Sem.Arayuz
 {
-    public static class Duvar
+    public static partial class Duvar
     {
         public class Tasarim
         {
@@ -22,6 +22,7 @@ namespace Sem.Arayuz
             public bool BuyukTarih;
             public string Tarih = "";
             public float LogoOpak = 0; // 0: varsayılan
+            public Sahne Sahne;         // doluysa manzara çizilir
         }
 
         static readonly Color Mavi = Color.FromArgb(37, 170, 225), Yesil = Color.FromArgb(140, 198, 63), Turuncu = Color.FromArgb(251, 176, 64), Pembe = Color.FromArgb(236, 0, 140);
@@ -52,9 +53,9 @@ namespace Sem.Arayuz
 
         public static Tasarim Sec(string kip, DateTime t)
         {
-            if (kip == "otomatik") return OzelGun(t) ?? Mevsim(t);
+            if (kip == "otomatik") return OzelGun(t) ?? Manzara(t);
             if (kip == "gece") return Gece();
-            return Kurumsal();
+            return Manzara(t);
         }
 
         /// <summary>
@@ -64,6 +65,7 @@ namespace Sem.Arayuz
         public static Tasarim Koyulastir(Tasarim t)
         {
             if (t.Koyu) return t;
+            if (t.Sahne != null) return Manzara(t.Sahne.Mevsim, 2);
             var gece = Color.FromArgb(13, 16, 23);
             return new Tasarim
             {
@@ -96,48 +98,6 @@ namespace Sem.Arayuz
             Vurgu = Color.FromArgb(70, 128, 168), LogoOpak = 0.5f,
             Lekeler = new[] { Color.FromArgb(12, 28, 48), Color.FromArgb(10, 22, 34), Color.FromArgb(20, 16, 34), Color.FromArgb(9, 14, 22) },
         };
-
-        public static Tasarim Kurumsal() => new Tasarim
-        {
-            Kod = "kurumsal", Ust = Kurum, Baslik = "Sevgi ve Emek\nile Mutluluk", Alt = "",
-            Zemin = Color.FromArgb(246, 245, 241), Yazi = Murekkep, Yazi2 = Color.FromArgb(108, 114, 124), Vurgu = Mavi,
-            Lekeler = new[] { Color.FromArgb(150, 210, 238), Color.FromArgb(196, 228, 160), Color.FromArgb(253, 214, 160), Color.FromArgb(214, 236, 250) },
-        };
-
-        public static Tasarim Mevsim(DateTime t)
-        {
-            switch (t.Month)
-            {
-                case 12: case 1: case 2:
-                    return new Tasarim
-                    {
-                        Kod = "kis", Ust = "KIŞ", Baslik = "Sıcacık bir kış\ndileriz", Alt = Motto, Motif = "kar",
-                        Zemin = Color.FromArgb(238, 243, 249), Yazi = Color.FromArgb(24, 36, 58), Yazi2 = Color.FromArgb(96, 112, 136), Vurgu = Color.FromArgb(70, 130, 210),
-                        Lekeler = new[] { Color.FromArgb(178, 206, 240), Color.FromArgb(206, 196, 240), Color.FromArgb(230, 240, 252), Color.FromArgb(160, 214, 236) },
-                    };
-                case 3: case 4: case 5:
-                    return new Tasarim
-                    {
-                        Kod = "ilkbahar", Ust = "İLKBAHAR", Baslik = "Her şey yeniden\nyeşeriyor", Alt = Motto, Motif = "cicek",
-                        Zemin = Color.FromArgb(247, 248, 240), Yazi = Color.FromArgb(28, 44, 30), Yazi2 = Color.FromArgb(104, 118, 100), Vurgu = Color.FromArgb(110, 170, 50),
-                        Lekeler = new[] { Color.FromArgb(200, 232, 160), Color.FromArgb(250, 200, 222), Color.FromArgb(255, 236, 180), Color.FromArgb(180, 224, 200) },
-                    };
-                case 6: case 7: case 8:
-                    return new Tasarim
-                    {
-                        Kod = "yaz", Ust = "YAZ", Baslik = "Güneşli günler,\nmutlu çocuklar", Alt = Motto, Motif = "gunes",
-                        Zemin = Color.FromArgb(252, 247, 238), Yazi = Color.FromArgb(48, 30, 18), Yazi2 = Color.FromArgb(130, 108, 92), Vurgu = Color.FromArgb(240, 140, 40),
-                        Lekeler = new[] { Color.FromArgb(255, 210, 150), Color.FromArgb(255, 180, 160), Color.FromArgb(170, 226, 230), Color.FromArgb(255, 232, 170) },
-                    };
-                default:
-                    return new Tasarim
-                    {
-                        Kod = "sonbahar", Ust = "SONBAHAR", Baslik = "Yeni bir dönem,\nyeni umutlar", Alt = Motto, Motif = "yaprak",
-                        Zemin = Color.FromArgb(249, 244, 236), Yazi = Color.FromArgb(52, 32, 20), Yazi2 = Color.FromArgb(134, 110, 92), Vurgu = Color.FromArgb(206, 110, 40),
-                        Lekeler = new[] { Color.FromArgb(244, 196, 150), Color.FromArgb(230, 170, 120), Color.FromArgb(214, 206, 150), Color.FromArgb(250, 220, 180) },
-                    };
-            }
-        }
 
         /// <summary>O güne ait özel gün tasarımı; yoksa null.</summary>
         public static Tasarim OzelGun(DateTime t)
@@ -206,6 +166,7 @@ namespace Sem.Arayuz
         /// <summary>Duvar kâğıdını çizer. oda boş değilse sağ üstte "Bu bilgisayar: …" etiketi çıkar.</summary>
         public static Bitmap Ciz(Tasarim t, int w, int h, string oda, Image logo)
         {
+            if (t.Sahne != null) return ManzaraCiz(t, w, h, oda, logo);
             var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
             float s = h / 1080f;
             using (var g = Graphics.FromImage(bmp))
