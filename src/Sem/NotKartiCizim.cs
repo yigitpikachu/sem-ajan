@@ -136,7 +136,7 @@ namespace Sem.Ajan
             foreach (var c in k.Cipler)
             {
                 bool tamam = d.Kopyalanan == c.Kopya, uzerinde = d.Uzerinde.Tur == NotBolge.Kopya && d.Uzerinde.Id == k.Not.Id && d.Uzerinde.Kopya == c.Kopya;
-                float w = Math.Min(sag - x, Tema.Olc(g, c.Goster, f) + Tema.S(36)); if (sol > x && sol + w > sag) break;
+                float w = Math.Min(sag - x, Math.Max(En(g, c.Goster, f), En(g, "Kopyalandı", f)) + Tema.S(36)); if (sol > x && sol + w > sag) break;
                 var r = new RectangleF(sol, y, w, Tema.S(CipH));
                 Tema.Doldur(g, r, Tema.S(8), uzerinde ? Color.FromArgb(d.Koyu ? 60 : 34, p.Vurgu) : p.Uzerinde);
                 Tema.Ikon(g, tamam ? Ik.Tik : Ik.Kopyala, new RectangleF(r.X + Tema.S(8), r.Y, Tema.S(14), r.Height), 13, p.Vurgu, 1.8f);
@@ -144,6 +144,9 @@ namespace Sem.Ajan
                 d.Bolgeler.Add((r, NotBolge.Kopya, k.Not.Id, c.Kopya)); sol = r.Right + Tema.S(6);
             }
         }
+
+        /// <summary>Kartın yazısı saydam zeminde GDI+ ile çizilir ve Windows'un kendi ölçüsünden geniştir: Tema.Olc ile ölçülünce numaranın sonu kesiliyordu.</summary>
+        static float En(Graphics g, string s, Font f) => (float)Math.Ceiling(g.MeasureString(s, f, int.MaxValue, StringFormat.GenericTypographic).Width) + Tema.S(3);
 
         static void Yaz(Graphics g, string s, Font f, Color c, RectangleF r) => Tema.YaziCiz(g, s, f, c, r);
     }

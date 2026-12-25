@@ -37,7 +37,7 @@ $p = Start-Process $exe "/ekran" -PassThru; Bekle 14000; "pencereler: " + [F]::H
 Say "ekran çalışıyor" (!$p.HasExited)
 Tus 0x77; Bekle 1500; $h = [F]::Bul($p.Id, "Yeni not"); Say "F8 başka programdayken not açtı" ($h -ne 0); Say "not önde" ([F]::GetForegroundWindow() -eq $h)
 if ($h -ne 0) { Resim $h "bos" }
-[Windows.Forms.SendKeys]::SendWait("Servis {(}deneme{)}{ENTER}0532 000 00 11"); Bekle 1500; Say "yazarken kaydedildi" ((Notlar).Count -eq 1)
+[Windows.Forms.SendKeys]::SendWait("Servis {(}deneme{)}{ENTER}0532 000 00 11{ENTER}TR00 0000 0000 0000 0000 0000 01{ENTER}wifi şifre: ab12"); Bekle 1500; Say "yazarken kaydedildi" ((Notlar).Count -eq 1)
 if ($h -ne 0) { Resim $h "dolu" }
 Tus 0x1B; Bekle 1200; Say "Esc kapattı" ([F]::Bul($p.Id, "Yeni not") -eq 0)
 Tus 0x77; Bekle 1000; Tus 0x1B; Bekle 800; Say "boş not kaydedilmedi" ((Notlar).Count -eq 1)
@@ -51,7 +51,7 @@ if ($n -ne 0) { Resim $n "kart" }
 $kabuk.ToggleDesktop(); Bekle 2500; Say "program geri gelince altta" (!(Ustte $n) -and !(Ustte $y))
 $kabuk.ToggleDesktop(); Bekle 2500
 # Karttaki nota tıklama: panel açılır; dışına tıklayınca kaydedip kapanır
-Tik ($a.L + 90) ($a.T + 75); $h = [F]::Bul($p.Id, "Notlar"); Say "nota tıklayınca panel açıldı" ($h -ne 0); Say "panel önde" ([F]::GetForegroundWindow() -eq $h)
+Tik ($a.L + 90) ($a.T + 78); $h = [F]::Bul($p.Id, "Notlar"); Say "nota tıklayınca panel açıldı" ($h -ne 0); Say "panel önde" ([F]::GetForegroundWindow() -eq $h)
 [Windows.Forms.SendKeys]::SendWait("^{END}{ENTER}eklenen"); Bekle 200; Tik 60 500; Bekle 800
 Say "dışına tıklayınca kapandı" ([F]::Bul($p.Id, "Notlar") -eq 0); $b64 = (Notlar) -join "`n"; Say "eklenen yazı kaydedildi" ($b64 -match "eklenen" -or $b64 -match [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("eklenen")).Substring(0, 6)); (Notlar)[0]
 # Notlar penceresi
