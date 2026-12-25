@@ -1,0 +1,20 @@
+# Geçici: koyu görünümü gerçek Windows'ta dener (yayından önce kaldırılır).
+name: Koyu deneme
+on:
+  push:
+    branches: ['claude/project-thread-o7y8n2']
+permissions:
+  contents: read
+jobs:
+  koyu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        is: [canli, resim]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build src/Sem/Sem.csproj -c Release -v q
+      - run: powershell -ExecutionPolicy Bypass -File .github\workflows\koyu-${{ matrix.is }}.ps1
