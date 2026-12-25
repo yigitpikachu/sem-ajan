@@ -24,6 +24,7 @@ namespace Sem.Ajan
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int sira);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int oz, out int deger, int boy);
         [StructLayout(LayoutKind.Sequential)] struct DIKDORTGEN { public int Sol, Ust, Sag, Alt; }
 
         const uint ONCEKI = 3, SONRAKI = 2; // GW_HWNDPREV (bir üstteki), GW_HWNDNEXT (bir alttaki)
@@ -101,12 +102,15 @@ namespace Sem.Ajan
             return son;
         }
 
+        /// <summary>Askıdaki mağaza uygulaması ya da başka sanal masaüstündeki pencere: "görünür" sayılır ama ekranda yoktur (DWMWA_CLOAKED).</summary>
+        static bool Gizli(IntPtr h) { int g; return DwmGetWindowAttribute(h, 14, out g, 4) == 0 && g != 0; }
+
         /// <summary>Altında görünen bir program penceresi var mı (kart onun üstüne çıkmış demektir).</summary>
         static bool AltindaProgramVar(IntPtr h)
         {
             int n = 0;
             for (var p = GetWindow(h, SONRAKI); p != IntPtr.Zero && n < 5000; p = GetWindow(p, SONRAKI), n++)
-                if (IsWindowVisible(p) && !IsIconic(p) && !KabukMu(p) && Kesisir(p, h)) return true;
+                if (IsWindowVisible(p) && !IsIconic(p) && !KabukMu(p) && Kesisir(p, h) && !Gizli(p)) return true;
             return false;
         }
 

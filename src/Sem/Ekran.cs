@@ -228,7 +228,8 @@ namespace Sem.Ajan
                 menu?.Dispose();
                 duvarBekci.Dispose();
                 kartZaman.Dispose();
-                kart?.Dispose();
+                // Güncellemede pencere kapanış olayı gelmez: "geri al" süresindeki işaret yitmesin
+                if (kart != null) { if (!kart.IsDisposed) try { kart.Kaydet(true); } catch (Exception e) { Gunluk.Yaz("Yapılacaklar kartı: " + e.Message); } kart.Dispose(); }
                 gizli.Dispose();
             }
             base.Dispose(disposing);

@@ -72,6 +72,10 @@ Tikla "Isaret" "1"; Bekle 6200; Say "yapıldı listeye yazıldı" (Yapildi); Bak
 New-Item -ItemType Directory -Force "$veri\yok" | Out-Null; [IO.File]::WriteAllLines("$veri\yok\isler.txt", [string[]]@("# P:1", ("u`tGönderilen iş`t{0:yyyy-MM-dd}`ttek`t3`t`t" -f $b.AddDays(2))))
 $tur.GetMethod("Denetle").Invoke($kart, @()) | Out-Null; Bekle 1000; Bak "gönderilen iş" $true; Say "gönderilen iş varken kapatılamaz" (!($tur.GetField("veri", [Reflection.BindingFlags]"Instance,NonPublic").GetValue($kart).Kapanir))
 $once = [IO.File]::ReadAllText("$veri\isler.txt"); Tikla "Isaret" "u"; Bekle 6200; Say "gönderilen iş hizmete bildirildi: $($script:giden)" ($script:giden -eq "u"); Say "kendi listesine dokunulmadı" ([IO.File]::ReadAllText("$veri\isler.txt") -eq $once)
+# Liste başka programda kilitliyken işaret kaybolmaz, kilit kalkınca yazılır
+[IO.File]::WriteAllLines("$veri\isler.txt", [string[]]@("# yapilacaklar", ("1`tSGK bildirgesi`t{0:yyyy-MM-dd}`taylik`t3`t" -f $b))); $tur.GetMethod("Denetle").Invoke($kart, @()) | Out-Null
+$kilit = [IO.File]::Open("$veri\isler.txt", "Open", "Read", "None"); Tikla "Isaret" "1"; Bekle 6500; $isaretli = $tur.GetField("hal", [Reflection.BindingFlags]"Instance,NonPublic").GetValue($kart); $isaretli = $isaretli.GetType().GetField("Isaretli", [Reflection.BindingFlags]"Instance,NonPublic,Public").GetValue($isaretli).Contains("1"); $kilit.Dispose()
+Say "kilitliyken işaret duruyor, yazılmadı" ($isaretli -and !(Yapildi)); Bekle 11000; Say "kilit kalkınca yazıldı" (Yapildi)
 Tikla "Ekle" ""; Say "artı düğmesi" ($script:ekle -eq 1)
 $kart.Close()
 if ($script:hata) { "$($script:hata) HATA"; exit 1 } else { "Hepsi tamam" }

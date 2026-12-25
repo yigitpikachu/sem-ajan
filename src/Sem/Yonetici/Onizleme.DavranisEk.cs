@@ -1,6 +1,7 @@
 // Davranış denetimi: giriş, bilgisayar ekleme ve ana pencerede klavye. Çalıştırma: Onizleme.Davranis.cs başındaki komut.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using Sem.Ortak;
@@ -149,6 +150,24 @@ namespace Sem.Arayuz
                 Beklenen("tepsi menüsünde her öğe kendi işini açıyor", string.Concat(acilan) == "pkgirs" && rapor.Text == "Raporlar");
                 Beklenen("paylaşım kapanınca yalnız gönderme ve klasör gizleniyor", paylasim.Select(o => o.Text).SequenceEqual(new[] { "Dosya gönder…", "Sem Dosyalar" }));
             }
+
+            // Yapılacaklar listesi: dosya kilitliyken eski yedek asıl listenin üstüne yazılmaz
+            var eskiKlasor = IslerDeposu.Klasor; var isKlasor = Path.Combine(Path.GetTempPath(), "sem_davranis_" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(isKlasor);
+            try
+            {
+                IslerDeposu.Klasor = isKlasor; var dosya = Path.Combine(isKlasor, "isler.txt");
+                Action<int> ekle = n => IslerDeposu.Ekle(new Sem.Mantik.IsKaydi { Id = n.ToString(), Ad = "iş " + n, Tarih = DateTime.Today }, false);
+                Func<string> idler = () => string.Join(",", IslerDeposu.OkuKesin().Select(k => k.Id));
+                ekle(1); ekle(2); ekle(3);
+                bool hata = false; using (new FileStream(dosya, FileMode.Open, FileAccess.Read, FileShare.None)) try { ekle(4); } catch (IOException) { hata = true; }
+                Beklenen("liste kilitliyken ekleme hata veriyor, iş kaybolmuyor", hata && idler() == "1,2,3");
+                var kilit = new FileStream(dosya, FileMode.Open, FileAccess.Read, FileShare.None);
+                using (new System.Threading.Timer(z => kilit.Dispose(), null, 60, -1)) ekle(4);
+                Beklenen("kısa kilitte yeniden deneyip ekliyor", idler() == "1,2,3,4");
+                File.WriteAllText(dosya, ""); Beklenen("yarım kalan dosyada yedek okunuyor", idler() == "1,2,3");
+                File.Delete(dosya); ekle(5); Beklenen("dosya yoksa yedekten sürüyor", idler() == "1,2,3,5");
+            }
+            finally { IslerDeposu.Klasor = eskiKlasor; Directory.Delete(isKlasor, true); }
         }
 
         /// <summary>Rapor pencereleri için ağa çıkmayan kanal.</summary>
