@@ -58,7 +58,7 @@ namespace Sem.Ajan
                     govde = k.Govde = string.Join("\n", govde.Split('\n').Where(s => s.Trim() == "" || !k.Cipler.Any(c => Oz(c.Bilgi.Goster) == Oz(s) || Oz(c.Bilgi.Kopya) == Oz(s)))).Trim('\n');
                     if (govde != "")
                     {
-                        var f = Tema.Yazi(Tema.Pt.Govde); k.GovdeH = Math.Min(Tema.OlcYukseklik(g, govde, f, gen), Tema.OlcYukseklik(g, "Ağ", f, gen) * satir) + 1;
+                        var f = Tema.Yazi(Tema.Pt.Govde); k.GovdeH = Math.Min(Tema.OlcYukseklik(g, govde, f, gen, true), Tema.OlcYukseklik(g, "Ağ", f, gen) * satir) + 1;
                     }
                     k.H = Tema.S(Kenar) + (baslik != "" ? Tema.S(BaslikH) : 0) + k.GovdeH + (n.Gonderilen ? Tema.S(SatirH) : 0) + k.CipH + Tema.S(Kenar);
                     // Sığmayan notlar "Tüm notlar"dan açılır; ilk not sığmazsa yazısı kısalır
@@ -117,7 +117,7 @@ namespace Sem.Ajan
                 else if (k != y.Notlar[0] && !(d.Uzerinde.Tur == NotBolge.Not && y.Notlar[y.Notlar.IndexOf(k) - 1].Not.Id == d.Uzerinde.Id)) IsKartiCizim.Cizgi(g, p, x, sag, k.Y);
                 float ic = k.Y + Tema.S(Kenar);
                 if (k.Baslik != "") { Yaz(g, k.Baslik, Tema.YaziKalin(Tema.Pt.Govde), p.Yazi, new RectangleF(x, ic, sag - x, Tema.S(BaslikH - 2))); ic += Tema.S(BaslikH); }
-                if (k.GovdeH > 0) { KartTuvali.Yaz(g, k.Govde, Tema.Yazi(Tema.Pt.Govde), k.Baslik != "" ? p.Yazi2 : p.Yazi, new RectangleF(x, ic, sag - x, k.GovdeH), StringAlignment.Near, StringAlignment.Near, false); ic += k.GovdeH; }
+                if (k.GovdeH > 0) { KartTuvali.Yaz(g, k.Govde, Tema.Yazi(Tema.Pt.Govde), k.Baslik != "" ? p.Yazi2 : p.Yazi, new RectangleF(x, ic, sag - x, k.GovdeH), StringAlignment.Near, StringAlignment.Near, false, true); ic += k.GovdeH; }
                 if (k.Not.Gonderilen) { Yaz(g, "Yönetimden", Tema.Yazi(Tema.Pt.Ikincil), p.Vurgu, new RectangleF(x, ic, sag - x, Tema.S(SatirH))); ic += Tema.S(SatirH); }
                 if (k.Cipler.Count > 0) CiplerCiz(g, d, p, k, x, ic + Tema.S(8));
             }

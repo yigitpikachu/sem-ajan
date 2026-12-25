@@ -316,10 +316,10 @@ namespace Sem.Arayuz
 
         /// <summary>
         /// Yazı çizer. Tek satır ve dikey ortalı yazı, büyük harf yüksekliğinin ortası alanın ortasına gelecek şekilde (optik) yerleşir;
-        /// düğme, çip ve satırlarda ikonla aynı orta çizgide durur.
+        /// düğme, çip ve satırlarda ikonla aynı orta çizgide durur. uzunuBol: satıra sığmayan boşluksuz yazı (internet adresi) harften bölünür.
         /// </summary>
         public static void YaziCiz(Graphics g, string metin, Font f, Color renk, RectangleF alan,
-            StringAlignment yatay = StringAlignment.Near, StringAlignment dikey = StringAlignment.Center, bool tekSatir = true)
+            StringAlignment yatay = StringAlignment.Near, StringAlignment dikey = StringAlignment.Center, bool tekSatir = true, bool uzunuBol = false)
         {
             metin = metin ?? "";
             if (metin == "") return;
@@ -338,6 +338,7 @@ namespace Sem.Arayuz
                 b |= dikey == StringAlignment.Center ? TextFormatFlags.VerticalCenter : dikey == StringAlignment.Far ? TextFormatFlags.Bottom : TextFormatFlags.Top;
                 b |= tekSatir ? TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis : TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis;
                 if (tekSatir) b |= TextFormatFlags.NoClipping;
+                else if (uzunuBol) b |= TextFormatFlags.TextBoxControl;
                 TextRenderer.DrawText(g, metin, f, Rectangle.Round(alan), renk, b);
                 return;
             }
@@ -395,9 +396,9 @@ namespace Sem.Arayuz
                  : TextRenderer.MeasureText(g, metin ?? "", f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
 
         /// <summary>Çok satırlı yazının verilen genişlikteki yüksekliği (YaziCiz ile aynı motor).</summary>
-        public static int OlcYukseklik(Graphics g, string metin, Font f, int genislik) =>
+        public static int OlcYukseklik(Graphics g, string metin, Font f, int genislik, bool uzunuBol = false) =>
             string.IsNullOrEmpty(metin) ? 0 : Mono ? (int)Math.Ceiling(g.MeasureString(metin, f, genislik, StringFormat.GenericTypographic).Height)
-                 : TextRenderer.MeasureText(g, metin, f, new Size(genislik, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.WordBreak).Height;
+                 : TextRenderer.MeasureText(g, metin, f, new Size(genislik, int.MaxValue), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.WordBreak | (uzunuBol ? TextFormatFlags.TextBoxControl : 0)).Height;
 
         public static readonly bool Mono = Type.GetType("Mono.Runtime") != null;
 

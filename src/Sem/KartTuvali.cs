@@ -31,18 +31,19 @@ namespace Sem.Ajan
             dc = CreateCompatibleDC(IntPtr.Zero); var b = new BASLIK { Boy = 40, En = en, Yuk = -boy, Duzlem = 1, Bit = 32 };
             bolum = CreateDIBSection(dc, ref b, 0, out bitler, IntPtr.Zero, 0);
             if (bolum == IntPtr.Zero) { DeleteDC(dc); throw new OutOfMemoryException("Kart çizilemedi"); }
-            eski = SelectObject(dc, bolum); resim = new Bitmap(en, boy, en * 4, PixelFormat.Format32bppPArgb, bitler);
-            G = Graphics.FromImage(resim); yazi = Graphics.FromHdc(dc); su = this;
+            eski = SelectObject(dc, bolum);
+            try { resim = new Bitmap(en, boy, en * 4, PixelFormat.Format32bppPArgb, bitler); G = Graphics.FromImage(resim); yazi = Graphics.FromHdc(dc); su = this; }
+            catch { Dispose(); throw; }
         }
 
         /// <summary>Yazı çizer; altındaki zemin opak olmalı.</summary>
-        public static void Yaz(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment yatay = StringAlignment.Near, StringAlignment dikey = StringAlignment.Center, bool tekSatir = true)
+        public static void Yaz(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment yatay = StringAlignment.Near, StringAlignment dikey = StringAlignment.Center, bool tekSatir = true, bool uzunuBol = false)
         {
-            var t = su; if (t == null || t.G != g) { Tema.YaziCiz(g, s, f, c, r, yatay, dikey, tekSatir); return; }
+            var t = su; if (t == null || t.G != g) { Tema.YaziCiz(g, s, f, c, r, yatay, dikey, tekSatir, uzunuBol); return; }
             var kirp = g.VisibleClipBounds; if (string.IsNullOrEmpty(s) || kirp.IsEmpty) return;
             g.Flush(FlushIntention.Sync);
             t.yazi.ResetClip(); using (var m = g.Transform) t.yazi.Transform = m; t.yazi.SetClip(kirp);
-            Tema.YaziCiz(t.yazi, s, f, c, r, yatay, dikey, tekSatir); t.yazi.Flush(FlushIntention.Sync); GdiFlush();
+            Tema.YaziCiz(t.yazi, s, f, c, r, yatay, dikey, tekSatir, uzunuBol); t.yazi.Flush(FlushIntention.Sync); GdiFlush();
             float pay = Tema.S(8); var a = RectangleF.Intersect(RectangleF.Inflate(r, pay, pay), kirp); a.Offset(t.yazi.Transform.OffsetX, t.yazi.Transform.OffsetY); t.Opaklastir(Rectangle.Round(a));
         }
 
@@ -62,7 +63,7 @@ namespace Sem.Ajan
 
         public void Dispose()
         {
-            if (su == this) su = null; G.Dispose(); yazi?.Dispose(); resim.Dispose();
+            if (su == this) su = null; G?.Dispose(); yazi?.Dispose(); resim?.Dispose();
             if (dc != IntPtr.Zero) { SelectObject(dc, eski); DeleteObject(bolum); DeleteDC(dc); }
         }
     }
