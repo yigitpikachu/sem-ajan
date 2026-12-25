@@ -488,6 +488,13 @@ namespace Sem.Arayuz
 
         public static bool Win11 => Environment.OSVersion.Platform == PlatformID.Win32NT && Environment.OSVersion.Version.Major >= 10 && Environment.OSVersion.Version.Build >= 22000;
 
+        /// <summary>Pencere açık ve etkin sayılır ama ekrana çıkmaz (DWMWA_CLOAK). İlk çizim bitene kadar beyaz görünmesin diye kullanılır.</summary>
+        public static bool Perdele(IntPtr h, bool perdeli)
+        {
+            if (Mono) return false;
+            try { int v = perdeli ? 1 : 0; return DwmSetWindowAttribute(h, 13, ref v, 4) == 0; } catch { return false; }
+        }
+
         [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref DwmKenar m);
         [StructLayout(LayoutKind.Sequential)] struct DwmKenar { public int Sol, Sag, Ust, Alt; }
 

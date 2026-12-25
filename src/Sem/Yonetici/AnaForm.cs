@@ -460,6 +460,7 @@ namespace Sem.Yonetici
             if (!Yetki()) return;
             gorunurIzin = true;
             if (!Visible) Show();
+            PerdeyiAc();
             if (WindowState == FormWindowState.Minimized) ShowWindow(Handle, 9); // SW_RESTORE: tam ekrandan küçültüldüyse tam ekrana döner
             Activate(); BringToFront();
             Basla();
@@ -523,8 +524,17 @@ namespace Sem.Yonetici
             if (Region != null) { var eski = Region; Region = null; eski.Dispose(); }
         }
 
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); if (!Tema.Mono) GorevCubugu.PencereyiTanit(Handle); MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; KoseleriAyarla(); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); if (!gosterildi && Renk.KoyuMu) perdeli = Tema.Perdele(Handle, true); if (!Tema.Mono) GorevCubugu.PencereyiTanit(Handle); MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; KoseleriAyarla(); }
         protected override void OnHandleDestroyed(EventArgs e) { if (!Tema.Mono) GorevCubugu.PencereyiBirak(Handle); base.OnHandleDestroyed(e); }
+        // Koyu görünümde pencere ilk çizim bitince ortaya çıkar: Windows yeni pencereyi çizilene kadar beyaz gösteriyordu
+        bool perdeli, gosterildi;
+        void PerdeyiAc()
+        {
+            gosterildi = true; if (!perdeli) return;
+            RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0400); // INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW|FRAME
+            perdeli = false; Tema.Perdele(Handle, false);
+        }
+        protected override void OnShown(EventArgs e) { try { base.OnShown(e); } finally { PerdeyiAc(); } }
         bool boyutlaniyor;
         IEnumerable<Control> BoyutPanelleri() => new Control[] { yan, sayfaPc, sayfaDuyuru, sayfaKayit, sayfaYazici, sayfaAg, sayfaSorun, sayfaLisans, sayfaSaglik, sayfaRapor, sayfaPolis, izgara }.Where(c => c != null);
         bool Gorunur => Visible && WindowState != FormWindowState.Minimized;

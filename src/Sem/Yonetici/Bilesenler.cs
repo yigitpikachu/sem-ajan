@@ -454,7 +454,7 @@ namespace Sem.Yonetici
         public DuyuruListesi()
         {
             DrawMode = DrawMode.OwnerDrawFixed; ItemHeight = Tema.S(60); BorderStyle = BorderStyle.None;
-            BackColor = Renk.Yuzey; IntegralHeight = false; Cursor = Cursors.Hand;
+            BackColor = Renk.Zemin; IntegralHeight = false; Cursor = Cursors.Hand;
         }
 
         protected override void OnDrawItem(DrawItemEventArgs e)
@@ -463,7 +463,7 @@ namespace Sem.Yonetici
             var k = (DuyuruKaydi)Items[e.Index];
             var g = e.Graphics; Tema.Kaliteli(g);
             var b0 = e.Bounds; b0.Width = Math.Min(b0.Width, Parent?.Width ?? b0.Width); // gizli kaydırma çubuğunun altına taşmasın
-            using (var b = new SolidBrush(Renk.Yuzey)) g.FillRectangle(b, b0);
+            using (var b = new SolidBrush(Renk.Zemin)) g.FillRectangle(b, b0);
             if ((e.State & DrawItemState.Selected) != 0)
                 Tema.SeciliSatir(g, new RectangleF(b0.X + Tema.S(6), b0.Y + Tema.S(1), b0.Width - Tema.S(22), b0.Height - Tema.S(3)));
             float x = b0.X + Tema.S(20), sag = Tema.S(230);
