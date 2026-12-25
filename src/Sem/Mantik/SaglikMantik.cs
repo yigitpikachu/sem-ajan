@@ -38,12 +38,18 @@ namespace Sem.Mantik
             return m.Success ? m.Value.ToUpperInvariant() : o.Kimlik != "" ? o.Kimlik : o.Baslik;
         }
         static readonly Regex Magaza = new Regex(@"^[0-9A-Z]{12}-");
-        /// <summary>Aylık toplu güncellemenin türü (Windows / .NET / önizleme); toplu değilse "".</summary>
+        static readonly Regex AyBasli = new Regex(@"^\s*20\d\d-\d\d\b");
+        static readonly Regex Derleme = new Regex(@"\(KB\d{6,8}\)\s*\(\d{5}\.\d+\)", RegexOptions.IgnoreCase);
+        /// <summary>Aylık toplu güncellemenin türü ("win" / "net", önizlemede "-on" ekli); toplu değilse "". Ekim 2025'ten beri
+        /// başlıklarda "Cumulative Update" yazmıyor: ay + .NET ya da (KB) (derleme) yapısından tanınır.</summary>
         static string Toplu(string baslik)
         {
             var b = baslik ?? "";
-            if (b.IndexOf("Cumulative Update", StringComparison.OrdinalIgnoreCase) < 0 && b.IndexOf("Toplu Güncelleştirme", StringComparison.OrdinalIgnoreCase) < 0) return "";
-            return (b.Contains(".NET") ? "net" : "win") + (b.IndexOf("Preview", StringComparison.OrdinalIgnoreCase) >= 0 || b.IndexOf("Önizleme", StringComparison.OrdinalIgnoreCase) >= 0 ? "-on" : "");
+            bool Var(string x) => b.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (Var("Security Intelligence") || Var("Güvenlik Zekası") || !Kb.IsMatch(b)) return ""; // Defender tanımları
+            bool eski = Var("Cumulative Update") || Var("Toplu Güncelleştirme"), net = Var(".NET");
+            if (!eski && !(net && AyBasli.IsMatch(b)) && !Derleme.IsMatch(b)) return "";
+            return (net ? "net" : "win") + (Var("Preview") || Var("Önizleme") ? "-on" : "");
         }
 
         /// <summary>Başarısız olup sonradan kurulamamış güncellemeler; sonradan kurulanlar sayılmaz.</summary>
@@ -57,7 +63,12 @@ namespace Sem.Mantik
             {
                 var sonBasari = g.Where(x => x.Basarili).Select(x => x.Zaman).DefaultIfEmpty(DateTime.MinValue).Max();
                 DateTime t; var tur = g.Select(x => Toplu(x.Baslik)).FirstOrDefault(x => x != "");
-                if (tur != null && topluBasari.TryGetValue(tur, out t) && t > sonBasari) sonBasari = t;
+                if (tur != null)
+                {
+                    if (topluBasari.TryGetValue(tur, out t) && t > sonBasari) sonBasari = t;
+                    // Asıl aylık güncelleme önizlemenin de yerine geçer (tersi değil)
+                    if (tur.EndsWith("-on") && topluBasari.TryGetValue(tur.Substring(0, tur.Length - 3), out t) && t > sonBasari) sonBasari = t;
+                }
                 var hata = g.Where(x => !x.Basarili && x.Zaman > sonBasari).OrderByDescending(x => x.Zaman).ToList();
                 if (hata.Count == 0) continue;
                 var kb = Kb.Match(hata[0].Baslik ?? "");

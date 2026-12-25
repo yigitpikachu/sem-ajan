@@ -97,7 +97,7 @@ namespace Sem.Yonetici
                 var m = Baglanti.Gonder(p.Ip, new Mesaj("PERF_VERI"), 60000);
                 sw.Stop();
                 if (!m.Tamam) d.Hata = HataMetni(m["aciklama"]);
-                else { SaatIsle(p, m, sw.ElapsedMilliseconds); var ol = PerfOlcum.Coz(m.Veri); d.Olcum = ol.LastOrDefault(); d.Bulgular = SaglikYoksay.Suz(p.Ad, Teshis.Incele(m, ol, "", null, null)); }
+                else { SaatIsle(p, m, sw.ElapsedMilliseconds); var ol = PerfOlcum.Coz(m.Veri); d.Olcum = ol.LastOrDefault(); d.Bulgular = Teshis.Incele(m, ol, "", null, null); } // gizlenenler doğrulamadan sonra süzülür (rozetten de düşsün)
                 try { var r = Baglanti.Gonder(p.Ip, new Mesaj("ISLEMLER"), 15000); if (r.Tamam) d.Islemler = IslemKaydi.Coz(r.Veri); } catch { }
             }
             catch (Exception e) { d.Hata = "Ulaşılamadı: " + e.Message; }

@@ -119,6 +119,18 @@ namespace Sem.Tests
     public void DotNetToplusuWindowsToplusununYerineGecmez() => Assert.Single(GuncellemeHatalari.Coz(new[] {
         T(30, false, "Cumulative Update for Windows 11 (KB5000001)"), T(2, true, "Cumulative Update for .NET Framework (KB5000003)") }));
 
+    [Theory]
+    [InlineData("2025-10 Security Update (KB5066835) (26200.6899)", "2025-11 Security Update (KB5068861) (26200.7171)", true)]
+    [InlineData("2025-10 Güvenlik Güncelleştirmesi (KB5066835) (26200.6899)", "2025-11 Güvenlik Güncelleştirmesi (KB5068861) (26200.7171)", true)]
+    [InlineData("2025-10 Preview Update (KB5067036) (26200.7019)", "2025-11 Security Update (KB5068861) (26200.7171)", true)]
+    [InlineData("2025-10 Security Update (KB5066835) (26200.6899)", "2025-11 Preview Update (KB5070311) (26200.7200)", false)]
+    [InlineData("2025-10 .NET Framework Security Update (KB5066000)", "2025-11 .NET Framework Security Update (KB5068000)", true)]
+    [InlineData("2025-10 .NET Framework Preview Update (KB5066001)", "2025-11 .NET Framework Security Update (KB5068000)", true)]
+    [InlineData("2025-10 Security Update (KB5066835) (26200.6899)", "2025-11 .NET Framework Security Update (KB5068000)", false)]
+    [InlineData("2025-10 Security Update (KB5066835) (26200.6899)", "Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (1.441.1.0)", false)]
+    public void KisaBasliklardaYerineGecme(string kalan, string kurulan, bool temizlenir) =>
+        Assert.Equal(temizlenir ? 0 : 1, GuncellemeHatalari.Coz(new[] { T(30, false, kalan), T(29, false, kalan), T(2, true, kurulan) }).Count);
+
     [Fact]
     public void MagazaUygulamasiSayilmaz() => Assert.Empty(GuncellemeHatalari.Coz(new[] { T(3, false, "9NBLGGH4NNS1-Microsoft.DesktopAppInstaller") }));
 

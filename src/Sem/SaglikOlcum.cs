@@ -180,7 +180,7 @@ namespace Sem.Ajan
                     ioP.TryGetValue(o.Ad, out var i); ioP[o.Ad] = i + (kv.Value.Io >= o.Io ? (kv.Value.Io - o.Io) / gecen / 1048576 : 0);
                 }
                 // Windows'un kendi süreçleri "kapatın" diye önerilmez
-                bool Sistem(string ad) => Sem.Yonetici.Teshis.Windows.Contains(ad.ToLowerInvariant());
+                bool Sistem(string ad) => Sem.Yonetici.Teshis.Windows.Contains(ad.ToLowerInvariant()) || Korunan.Contains(ad.ToLowerInvariant());
                 string Ust(Dictionary<string, double> d, double enAz) { var x = d.Where(v => !Sistem(v.Key)).OrderByDescending(v => v.Value).FirstOrDefault(); return x.Key != null && x.Value >= enAz ? x.Key : ""; }
                 var bilgi = new Mesaj(); try { YavasEkle(bilgi); } catch { }
                 hizlar.Sort();
