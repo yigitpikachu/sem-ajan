@@ -439,10 +439,10 @@ namespace Sem.Rapor
 
         static async Task Isle(List<TgOge> l, bool canli)
         {
-            // "rapor ad soyad" sorguları: yalnız yeni mesajlarda cevaplanır (geçmişteki eski sorgulara değil)
-            foreach (var q in l.Where(o => o.Sorgu != null))
-                if (canli) try { await SorguYanitla(q); } catch (Exception e) { Gunluk("Sorgu: " + e.Message); }
-            l = l.Where(o => o.Sorgu == null).ToList();
+            // "rapor / ram / çözger ad soyad" sorguları ve listeden seçimler: yalnız yeni mesajlarda cevaplanır (geçmişteki eski sorgulara değil)
+            foreach (var q in l.Where(o => o.Sorgu != null || o.Secim > 0))
+                if (canli) try { if (q.Secim > 0) await SecimYanitla(q); else await SorguYanitla(q); } catch (Exception e) { Gunluk("Sorgu: " + e.Message); }
+            l = l.Where(o => o.Sorgu == null && o.Secim == 0).ToList();
             var paketler = Paketle(l);
             toplam = paketler.Count; ilerleme = 0;
             foreach (var p in paketler)
@@ -780,45 +780,73 @@ namespace Sem.Rapor
         }
 
         // ------------------------------------------------------------------ Gruptan sorgu
+        static readonly Mantik.RaporSecimler secimler = new Mantik.RaporSecimler();
+        const int EnCokSecenek = 10;
+
         /// <summary>
-        /// "rapor osman kaya" / "rapor 31997196308" / "rapor 9117904": öğrencinin en son RAM ve ÇÖZGER raporu PDF olarak gruba yanıtlanır.
+        /// "rapor osman kaya" / "ram 31997196308" / "çözger 9117904": öğrencinin en son raporu PDF olarak gruba yanıtlanır
+        /// (rapor: RAM ve ÇÖZGER, ram: yalnız RAM, çözger: yalnız ÇÖZGER). Gruptaki herkes sorabilir.
         /// Ad: kelimelerin hepsi öğrencinin adında tam kelime olarak geçmeli (Türkçe harf ve büyük/küçük farkı yok). Rakam: TC ya da rapor no
-        /// (öğrenci listesindeki eski rapor no dahil). 5'ten çok öğrenci çıkarsa daha açık yazılması istenir. Her sorgu erişim kaydına yazılır.
+        /// (öğrenci listesindeki eski rapor no dahil). Birden çok öğrenci çıkarsa rapor gitmez, numaralı liste yazılır; soran kişi numarayı yazar.
+        /// 10'dan çok öğrenci çıkarsa daha açık yazılması istenir. Her sorgu erişim kaydına yazılır.
         /// </summary>
         static async Task SorguYanitla(TgOge q)
         {
             var ham = (q.Sorgu ?? "").Trim();
-            var aranan = RaporOkuyucu.AdAnahtar(ham);
-            var kim = "Telegram: " + (q.Gonderen != "" ? q.Gonderen : "?");
-            if (aranan.Replace(" ", "").Length < 3) return;
-            var uyanlar = SorguBul(ham);
+            if (RaporOkuyucu.AdAnahtar(ham).Replace(" ", "").Length < 3) return;
+            var kim = SorguKim(q);
+            var uyanlar = SorguBul(ham).OrderBy(x => x.ad, StringComparer.Create(new System.Globalization.CultureInfo("tr-TR"), true)).ToList();
             ErisimYaz(kim, "", "grup sorgusu", "\"" + ham + "\" → " + (uyanlar.Count == 0 ? "bulunamadı" : uyanlar.Count + " öğrenci"));
             // Bulunamadıysa yazı değil 🤷 tepkisi: "rapor geldi mi?" gibi sohbetler cevapla doldurulmasın
             if (uyanlar.Count == 0) { await tg.Tepki(q.Id, "🤷"); return; }
             Olay("Gruptan sorgu: \"" + ham + "\" (" + (q.Gonderen != "" ? q.Gonderen : "?") + ")", 0);
-            if (uyanlar.Count > 5)
+            secimler.Sil(q.GonderenId);
+            if (uyanlar.Count == 1) { await RaporGonder(q, kim, uyanlar[0].ad, uyanlar[0].raporlar, q.SorguTurleri); return; }
+            if (uyanlar.Count > EnCokSecenek)
             {
-                var adlar = uyanlar.Select(g => g.ad).OrderBy(x => x, StringComparer.Create(new System.Globalization.CultureInfo("tr-TR"), true)).Take(5);
-                await tg.Yanitla(q.Id, "🔍 " + uyanlar.Count + " öğrenci bulundu: " + string.Join(", ", adlar) + "…\nDaha açık yazın (ad soyad ya da TC).");
+                await tg.Yanitla(q.Id, "🔍 " + uyanlar.Count + " öğrenci bulundu: " + string.Join(", ", uyanlar.Take(5).Select(x => x.ad)) + "…\nDaha açık yazın (ad soyad ya da TC).");
                 return;
             }
-            foreach (var (anahtar, ad, raporlar) in uyanlar)
+            var liste = uyanlar.Select(x => new Mantik.RaporSecenek { Anahtar = x.anahtar, Ad = x.ad, Ek = SonRaporYazisi(x.raporlar) }).ToList();
+            var (id, zaman) = await tg.Yanitla(q.Id, "🔍 " + liste.Count + " öğrenci bulundu, numarasını yazın:\n" + Mantik.RaporSecimler.Satirlar(liste));
+            if (id > 0) secimler.Koy(q.GonderenId, q.SorguTurleri, liste, zaman, id);
+        }
+
+        /// <summary>Listeden numara yazıldı. Bekleyen listesi olmayanın yazdığı rakam sohbettir, yanıtlanmaz.</summary>
+        static async Task SecimYanitla(TgOge q)
+        {
+            var s = secimler.Sec(q.GonderenId, q.Secim, q.Tarih, q.Id, out var turler);
+            if (s == null) return;
+            List<RaporKayit> raporlar;
+            lock (kilit) raporlar = dizin.Where(k => (k.Durum == "guncel" || k.Durum == "eski") && k.Anahtar() == s.Anahtar).ToList();
+            await RaporGonder(q, SorguKim(q), s.Ad, raporlar, turler);
+        }
+
+        static string SorguKim(TgOge q) => "Telegram: " + (q.Gonderen != "" ? q.Gonderen : "?");
+
+        static string SonRaporYazisi(List<RaporKayit> l)
+        {
+            var t = l.Select(k => k.Tarih).Where(x => x != "").DefaultIfEmpty("").OrderBy(x => x, StringComparer.Ordinal).Last();
+            return t != "" ? "son rapor " + TarihTr(t) : l.Count == 0 ? "raporu yok" : "rapor tarihi yok";
+        }
+
+        /// <summary>Öğrencinin istenen türlerdeki en son raporlarını mesaja yanıt olarak gönderir.</summary>
+        static async Task RaporGonder(TgOge q, string kim, string ad, List<RaporKayit> raporlar, string[] turler)
+        {
+            bool gonderildi = false;
+            foreach (var tur in turler)
             {
-                bool gonderildi = false;
-                foreach (var tur in new[] { "RAM", "ÇÖZGER" })
-                {
-                    var son = raporlar.Where(k => k.Tur == tur).OrderByDescending(k => k.Tarih).ThenByDescending(k => k.Eklendi).FirstOrDefault();
-                    if (son == null) continue;
-                    var c = DosyaOku(son);
-                    if (c.veri == null) continue;
-                    await tg.DosyaGonder(q.Id, c.ad, c.veri, son.Ad + " · " + son.Tur + (son.Tarih != "" ? " · rapor " + TarihTr(son.Tarih) : " · tarih yok") +
-                        (son.Surekli ? " · süresiz" : son.Bitis != "" ? " · bitiş " + TarihTr(son.Bitis) : " · süre bilinmiyor") + (son.Tur == "RAM" && son.No != "" ? " · no " + son.No : ""));
-                    ErisimYaz(kim, "", "grup sorgusu: dosya gönderildi", son.Ad + " · " + son.Tur + " (" + Path.GetFileName(son.Dosya) + ")");
-                    gonderildi = true;
-                    await Task.Delay(900);
-                }
-                if (!gonderildi) await tg.Yanitla(q.Id, "📭 " + ad + ": arşivde raporu yok.");
+                var son = raporlar.Where(k => k.Tur == tur).OrderByDescending(k => k.Tarih).ThenByDescending(k => k.Eklendi).FirstOrDefault();
+                if (son == null) continue;
+                var c = DosyaOku(son);
+                if (c.veri == null) continue;
+                await tg.DosyaGonder(q.Id, c.ad, c.veri, son.Ad + " · " + son.Tur + (son.Tarih != "" ? " · rapor " + TarihTr(son.Tarih) : " · tarih yok") +
+                    (son.Surekli ? " · süresiz" : son.Bitis != "" ? " · bitiş " + TarihTr(son.Bitis) : " · süre bilinmiyor") + (son.Tur == "RAM" && son.No != "" ? " · no " + son.No : ""));
+                ErisimYaz(kim, "", "grup sorgusu: dosya gönderildi", son.Ad + " · " + son.Tur + " (" + Path.GetFileName(son.Dosya) + ")");
+                gonderildi = true;
+                await Task.Delay(900);
             }
+            if (!gonderildi) await tg.Yanitla(q.Id, "📭 " + ad + ": arşivde " + (turler.Length == 1 ? turler[0] + " " : "") + "raporu yok.");
         }
 
         /// <summary>Sorguya uyan öğrenciler: (anahtar, ad, raporları). Öğrenci listesinde olup raporu olmayanlar da döner (boş rapor listesiyle).</summary>

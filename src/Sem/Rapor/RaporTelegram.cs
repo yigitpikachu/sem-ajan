@@ -18,7 +18,10 @@ namespace Sem.Rapor
         public bool Pdf, Resim;
         public long Boyut;         // bayt (çok büyükse indirilmez, atlananlara yazılır)
         public bool Buyuk;         // 40 MB'tan büyük
-        public string Sorgu;       // "rapor osman kaya" yazıldıysa aranan (dosyasız mesaj)
+        public string Sorgu;       // "rapor osman kaya", "ram …", "çözger …" yazıldıysa aranan (dosyasız mesaj)
+        public string[] SorguTurleri; // istenen türler (RAM, ÇÖZGER)
+        public int Secim;          // listeden seçilen numara ("2"); değilse 0
+        public long GonderenId;
         public object Medya;       // Document ya da Photo
     }
 
@@ -209,13 +212,14 @@ namespace Sem.Rapor
             var r = await Dene(() => Istemci().GetMessages(grup, dizi));
             var l = new List<TgOge>();
             foreach (var mb in r.Messages)
-                if (mb is Message m) { var o = Oge(m, r); if (o != null && o.Sorgu == null && (!o.Buyuk || zorla)) l.Add(o); }
+                if (mb is Message m) { var o = Oge(m, r); if (o != null && o.Sorgu == null && o.Secim == 0 && (!o.Buyuk || zorla)) l.Add(o); }
             return l.OrderBy(x => x.Id).ToList();
         }
 
         static TgOge Oge(Message m, Messages_MessagesBase r)
         {
             var o = new TgOge { Id = m.id, Grup = m.grouped_id, Tarih = m.date.ToLocalTime() };
+            o.GonderenId = (m.from_id ?? m.peer_id)?.ID ?? 0;
             try
             {
                 var kim = r.UserOrChat(m.from_id ?? m.peer_id);
@@ -237,12 +241,19 @@ namespace Sem.Rapor
                 return o;
             }
             if (m.media is MessageMediaPhoto mp && mp.photo is Photo p) { o.Resim = true; o.Medya = p; o.DosyaAdi = "foto.jpg"; return o; }
-            // Gruptan sorgu: "rapor osman kaya", "rapor 31997196308" (hesabın kendi yazdıkları hariç)
+            // Gruptan sorgu: "rapor osman kaya", "ram 31997196308", "çözger osman kaya" ya da listeden seçim ("2").
+            // Bağlı hesabın kendi yazdıkları da sayılır: programın yanıtları bu sözcüklerle ya da yalnız rakamla başlamaz.
             var metin = (m.message ?? "").Trim();
-            if (m.media == null && !m.flags.HasFlag(Message.Flags.out_) && metin.Length > 7)
+            if (m.media == null && metin != "")
             {
-                var ilk = metin.Split(new[] { ' ' }, 2);
-                if (ilk.Length == 2 && RaporOkuyucu.Katla(ilk[0].ToUpper(new System.Globalization.CultureInfo("tr-TR"))) == "RAPOR") { o.Sorgu = ilk[1].Trim(); return o; }
+                o.Secim = Mantik.RaporSorgu.SecimNo(metin);
+                if (o.Secim > 0) return o;
+                var ilk = metin.Split(new[] { ' ', '\n', '\t' }, 2);
+                if (ilk.Length == 2)
+                {
+                    o.SorguTurleri = Mantik.RaporSorgu.Turler(RaporOkuyucu.Katla(ilk[0].ToUpper(new System.Globalization.CultureInfo("tr-TR"))));
+                    if (o.SorguTurleri != null) { o.Sorgu = ilk[1].Trim(); return o; }
+                }
             }
             return null;
         }
@@ -274,10 +285,11 @@ namespace Sem.Rapor
             }
         }
 
-        public async Task Yanitla(int mesaj, string metin)
+        /// <summary>Mesajı yanıtlar; yazılan mesajın numarasını ve sunucu saatini döndürür (yazılamadıysa numara 0).</summary>
+        public async Task<(int id, DateTime zaman)> Yanitla(int mesaj, string metin)
         {
-            try { await Dene(() => Istemci().SendMessageAsync(grup, metin, reply_to_msg_id: mesaj)); }
-            catch (Exception e) { RaporArsivi.Gunluk("Yanıt yazılamadı: " + e.Message); }
+            try { var y = await Dene(() => Istemci().SendMessageAsync(grup, metin, reply_to_msg_id: mesaj)); return (y.id, y.date.ToLocalTime()); }
+            catch (Exception e) { RaporArsivi.Gunluk("Yanıt yazılamadı: " + e.Message); return (0, DateTime.MinValue); }
         }
 
         /// <summary>Telegram'dan çıkış yapar (oturum o cihazdan silinir).</summary>
